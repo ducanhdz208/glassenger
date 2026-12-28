@@ -8,6 +8,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Friend(
     val id: String, val name: String = "", val picture: String = "", val seen: Long = 0, val note: String = "", val noteAt: Long = 0, val me: Boolean = false,
+    /** Whether the note can be answered. */
+    val answers: Boolean = false,
+    /** Of oneself: who sees the note, if that is known, and who sees a new one unless something else is chosen. */
+    val audience: String = "", val usual: String = "",
 )
 
 /** One place in the row above the chats. */

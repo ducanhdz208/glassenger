@@ -82,7 +82,7 @@ func (e *Engine) follow(ctx context.Context, client *messagix.Client) {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
-			e.fetchPeople(ctx, client)
+			e.fetchPeople(ctx, client, trayEvery)
 		}
 	}
 }

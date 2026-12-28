@@ -320,6 +320,7 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
                 Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start,
             ) {
                 val shape = remember(message.mine, line.first, line.last) { bubble(message.mine, line.first, line.last) }
+                if (message.quote.isNotEmpty()) Aside("↩ Note: ${message.quote}", Modifier.padding(horizontal = if (LocalBusy.current) 0.dp else 10.dp, vertical = 2.dp), Type.caption)
                 if (message.url.isNotEmpty()) Photo(message, address.value, shape)
                 if (message.text.isNotEmpty()) Words(message, shape)
                 else if (message.url.isEmpty()) Text(

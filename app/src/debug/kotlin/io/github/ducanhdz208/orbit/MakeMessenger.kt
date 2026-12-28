@@ -116,19 +116,32 @@ private class Pretend(private val account: String, private val page: String, pri
     }
 
     override val friends = MutableStateFlow(
-        listOf(Friend("11", "Main Account", page, me = true)) + listOf(
+        listOf(Friend("11", "Main Account", page, me = true, usual = "PUBLIC")) + listOf(
             Triple(0, "exam week 😭", 40), Triple(4, "who wants to play badminton tonight?", 200), Triple(6, "🎵 Rainy day", 3),
-        ).map { (index, note, minutes) -> Friend("${100200300L + index * 7717L}", note = note, noteAt = now - minutes * minute) } +
+        ).map { (index, note, minutes) -> Friend("${100200300L + index * 7717L}", note = note, noteAt = now - minutes * minute, answers = index != 6) } +
             listOf("Long", "Thảo Vân", "Quân", "Hải Yến", "Bách", "Diệp").mapIndexed { index, name ->
                 Friend("${900 + index}", name, seen = if (index < 3) now - (index * 9 + 4) * minute else 0, note = if (index == 1) "coffee?" else "", noteAt = now - 9 * minute)
             },
     )
 
     /** "fail" shows what happens when Facebook refuses. */
-    override suspend fun setNote(text: String): String? {
+    override suspend fun setNote(text: String, audience: String): String? {
         delay(700)
         if (text == "fail") return "The note could not be shared"
-        friends.update { list -> list.map { if (it.me) it.copy(note = text, noteAt = System.currentTimeMillis()) else it } }
+        friends.update { list -> list.map { if (it.me) it.copy(note = text, noteAt = System.currentTimeMillis(), audience = audience.ifEmpty { it.usual }) else it } }
+        return null
+    }
+
+    override suspend fun answerNote(person: String, text: String, reaction: Boolean): String? {
+        delay(500)
+        if (text == "fail") return "That was not sent"
+        val message = Message("new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis(), text = text, quote = friends.value.first { it.id == person }.note)
+        said.update { it + (person to it[person].orEmpty() + message) }
+        return null
+    }
+
+    override suspend fun refresh(): String? {
+        delay(1500)
         return null
     }
 

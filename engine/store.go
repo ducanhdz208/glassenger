@@ -96,6 +96,10 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_members", "nick", "TEXT NOT NULL DEFAULT ''"},
 	{"orbit_messages", "width", "INTEGER NOT NULL DEFAULT 0"}, // of a picture, so that its room is known before it is loaded
 	{"orbit_messages", "height", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_messages", "quote", "TEXT NOT NULL DEFAULT ''"}, // the note that was answered
+	{"orbit_tray", "story", "TEXT NOT NULL DEFAULT ''"},     // by which a note is answered, empty where that is not wanted
+	{"orbit_tray", "ends", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_tray", "audience", "TEXT NOT NULL DEFAULT ''"},  // of the own note, as far as it is known
 	{"orbit_people", "seen", "INTEGER NOT NULL DEFAULT 0"},  // when somebody was certainly there the last time
 	{"orbit_people", "asked", "INTEGER NOT NULL DEFAULT 0"}, // when Facebook was last asked for the picture
 }
@@ -148,6 +152,7 @@ type message struct {
 	Text   string
 	URL    string
 	OTID   string
+	Quote  string
 	State  int
 	Width  int64
 	Height int64
@@ -175,12 +180,13 @@ func put(tx *sql.Tx, self int64, m message) error {
 		}
 	}
 	_, err := tx.Exec(`
-		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height, quote) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (chat, id) DO UPDATE SET
 			ts = excluded.ts, kind = excluded.kind, text = excluded.text,
 			url = CASE WHEN excluded.url = '' THEN url ELSE excluded.url END,
+			quote = CASE WHEN excluded.quote = '' THEN quote ELSE excluded.quote END,
 			state = excluded.state, width = excluded.width, height = excluded.height`,
-		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State, m.Width, m.Height)
+		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State, m.Width, m.Height, m.Quote)
 	if err != nil {
 		return err
 	}
@@ -308,6 +314,7 @@ type Message struct {
 	Height int64  `json:"height"`
 	State  int    `json:"state"`
 
+	Quote     string     `json:"quote,omitempty"`
 	Reactions []Reaction `json:"reactions,omitempty"`
 }
 
@@ -398,7 +405,7 @@ func (s *archive) messages(chat int64, limit int) ([]Message, error) {
 func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 	rows, err := s.db.Query(`
 		SELECT * FROM (
-			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state,
+			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state, m.quote,
 				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
 			FROM orbit_messages m LEFT JOIN orbit_people p ON p.id = m.sender
 				LEFT JOIN orbit_members n ON n.chat = m.chat AND n.person = m.sender
@@ -412,7 +419,7 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 	for rows.Next() {
 		var m Message
 		var sender int64
-		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Sender, &m.Face); err != nil {
+		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.Sender, &m.Face); err != nil {
 			return nil, err
 		}
 		m.Mine = sender == s.self

@@ -246,7 +246,7 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 		return message{}, false
 	}
 	m := message{
-		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text,
+		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text, Quote: quoteOf(content),
 		Media: openMedia(content.GetConsumerApplication().GetPayload().GetContent(), old.Attachments),
 	}
 	var edited int64

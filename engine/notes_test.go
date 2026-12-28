@@ -34,7 +34,7 @@ func TestTheRowOfPeople(t *testing.T) {
 	now := time.Now().Unix()
 	var buckets bucketsAnswer
 	card := func(at int64, status string) string {
-		return fmt.Sprintf(`{"node":{"creation_time":%d,"story_overlays":[{"__typename":"X"},%s]}}`, at, status)
+		return fmt.Sprintf(`{"node":{"id":"c3Rvcnk=","story_card_info":{"can_viewer_text_reply":true,"reply_thread_expiration_time":"1900000000"},"creation_time":%d,"story_overlays":[{"__typename":"X"},%s]}}`, at, status)
 	}
 	body = `{"data":{"nodes":[null,{"id":"12","unified_stories_with_notes":{"edges":[` + card(now-90, `{"msgr_user_rich_status":{"id":"7","description":"older"}}`) + `,` +
 		card(now-60, `{"msgr_user_rich_status":{"id":"8","description":"hello","music_metadata":{"license_music":[{"title":{"text":"Song"}}]}}}`) + `,` + card(now, `{}`) +
@@ -47,10 +47,11 @@ func TestTheRowOfPeople(t *testing.T) {
 	if err = e.keepPeople(row, buckets.notes(), true); err != nil {
 		t.Fatal(err)
 	}
-	e.keepOwnNote(&richStatus{Description: "mine", Expires: now + 100})
+	e.keepOwnNote(&richStatus{Description: "mine", Expires: now + 100}, "PUBLIC")
+	e.keepOwnNote(&richStatus{Description: "mine", Expires: now + 100}, "") // read again, without saying for whom
 	e.present = map[int64]bool{tuan: true}
 	list := friends(t, e)
-	if len(list) != 4 || !list[0].Me || list[0].Note != "mine" || list[1].ID != "300" || list[1].Note != "" || list[1].Seen <= now*1000 || list[2].Note != "🎵 Song\nhello" {
+	if len(list) != 4 || !list[0].Me || list[0].Note != "mine" || list[0].Audience != "PUBLIC" || !list[2].Answers || list[1].ID != "300" || list[1].Note != "" || list[1].Seen <= now*1000 || list[2].Note != "🎵 Song\nhello" {
 		t.Errorf("%+v", list)
 	}
 	// When Facebook stops answering half way, the notes that are known stay.
@@ -60,7 +61,7 @@ func TestTheRowOfPeople(t *testing.T) {
 	if list = friends(t, e); len(list) != 3 || list[1].Note == "" || list[0].Note != "mine" {
 		t.Errorf("%+v", list)
 	}
-	e.keepOwnNote(nil)
+	e.keepOwnNote(nil, "")
 	if list = friends(t, e); list[0].Note != "" {
 		t.Error("the note was taken down")
 	}
@@ -85,7 +86,7 @@ func TestANoteGoesToNoMorePeopleThanChosen(t *testing.T) {
 		}
 	}
 	e := open(t)
-	if e.SetNote(strings.Repeat("😀", 31)) == nil || e.SetNote("fine") == nil {
+	if e.SetNote(strings.Repeat("😀", 31), "") == nil || e.SetNote("fine", "") == nil {
 		t.Error("one is too long, and for the other there is no connection")
 	}
 }

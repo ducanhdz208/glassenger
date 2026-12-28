@@ -60,6 +60,8 @@ data class Message(
     val width: Int = 0,
     val height: Int = 0,
     val state: Int = SENT,
+    /** The note that this answers. */
+    val quote: String = "",
     val reactions: List<Reaction> = emptyList(),
 ) {
     /** The picture is encrypted, and [Messenger.media] opens it. */
@@ -134,7 +136,13 @@ interface Messenger {
     val friends: StateFlow<List<Friend>>
 
     /** Null when it went well, otherwise what to tell the person. An empty note takes it down. */
-    suspend fun setNote(text: String): String?
+    suspend fun setNote(text: String, audience: String): String?
+
+    /** Goes into the chat with [person], together with their note. Null when it went well. */
+    suspend fun answerNote(person: String, text: String, reaction: Boolean): String?
+
+    /** Asks for the chats and the people once more. Null when it went well. */
+    suspend fun refresh(): String?
 
     fun messages(chat: String, limit: Int): Flow<List<Message>>
 

@@ -100,6 +100,10 @@ private fun Pages(account: String) {
     val saved = rememberSaveableStateHolder()
     var info by rememberSaveable { mutableStateOf(false) }
     var unlocking by rememberSaveable { mutableStateOf(false) }
+    var held by remember { mutableStateOf<Held?>(null) }
+    val hold = remember { { it: Held -> held = it } }
+    var note by remember { mutableStateOf<NotePage?>(null) }
+    val notes = remember { { page: NotePage -> note = page } }
     val unlock = remember { { unlocking = true } }
 
     val wanted by app.wanted.collectAsStateWithLifecycle()
@@ -135,7 +139,7 @@ private fun Pages(account: String) {
             },
         ) { id ->
             CompositionLocalProvider(
-                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying, open == null), LocalUnlock provides unlock,
+                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying, open == null), LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold,
             ) {
                 saved.SaveableStateProvider(id ?: "home") {
                     if (id == null) {
@@ -162,6 +166,18 @@ private fun Pages(account: String) {
             // A second tap on the same spot means the button of the chat below.
             InfoPage(chatOf(about), info) { if (info) info = false else open = null }
         }
+    }
+    held?.let { one ->
+        key(one) {
+            HeldChat(one, { chat ->
+                flying = chat.id
+                open = chat.id
+            }) { held = null }
+        }
+    }
+    NotePages(note, chats.orEmpty(), { note = it }) { id ->
+        flying = id
+        open = id
     }
     AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)), exit = fadeOut(tween(TRAVEL))) { PinPage(unlocking) { unlocking = false } }
     }

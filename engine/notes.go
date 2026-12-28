@@ -29,6 +29,7 @@ const (
 	docOwnNote    = "MWInboxTrayNoteCreationDialogQuery"
 	docNewNote    = "useMWInboxTrayCreateNoteMutation"
 	docDeleteNote = "useMWInboxTrayDeleteNoteMutation"
+	docAnswer     = "useStoriesSendReplyMutation"
 
 	noteLasts    = 24 * 60 * 60 // seconds
 	longestNote  = 60           // counted as the page does, in UTF-16
@@ -40,7 +41,7 @@ const (
 func init() {
 	for name, id := range map[string]string{
 		docTray: "28451034771148738", docBuckets: "30162604263427231", docOwnNote: "29962165820144122",
-		docNewNote: "25742693715382390", docDeleteNote: "9532619970198958",
+		docNewNote: "25742693715382390", docDeleteNote: "9532619970198958", docAnswer: "27836479672650087",
 	} {
 		graphql.GraphQLDocs[name] = graphql.GraphQLDoc{DocID: id, FriendlyName: name, NoRetry: strings.HasSuffix(name, "Mutation")}
 	}
@@ -55,6 +56,10 @@ type Friend struct {
 	Note    string `json:"note"`
 	NoteAt  int64  `json:"noteAt"`
 	Me      bool   `json:"me"`
+	Answers bool   `json:"answers"` // whether the note can be answered
+	// Of the person themself: who sees the note, if that is known, and who would see a new one.
+	Audience string `json:"audience,omitempty"`
+	Usual    string `json:"usual,omitempty"`
 }
 
 // ---- Asking ----
@@ -179,6 +184,11 @@ type bucketsAnswer struct {
 		Cards struct {
 			Edges []struct {
 				Node *struct {
+					ID   string `json:"id"`
+					Card struct {
+						Answers bool        `json:"can_viewer_text_reply"`
+						Ends    json.Number `json:"reply_thread_expiration_time"`
+					} `json:"story_card_info"`
 					Created  int64 `json:"creation_time"`
 					Overlays []struct {
 						Status *richStatus `json:"msgr_user_rich_status"`
@@ -190,8 +200,9 @@ type bucketsAnswer struct {
 }
 
 type note struct {
-	text string
-	at   int64 // thousandths
+	text     string
+	at, ends int64  // thousandths
+	story    string // empty when its owner takes no answers
 }
 
 // notes by bucket, the latest of each.
@@ -209,7 +220,14 @@ func (a *bucketsAnswer) notes() map[int64]note {
 				if overlay.Status == nil {
 					continue
 				}
-				if n := (note{overlay.Status.words(), edge.Node.Created * 1000}); n.text != "" && n.at >= found[number(bucket.ID)].at {
+				n := note{text: overlay.Status.words(), at: edge.Node.Created * 1000, ends: number(edge.Node.Card.Ends.String()) * 1000}
+				if n.ends == 0 {
+					n.ends = n.at + noteLasts*1000
+				}
+				if edge.Node.Card.Answers {
+					n.story = edge.Node.ID
+				}
+				if n.text != "" && n.at >= found[number(bucket.ID)].at {
 					found[number(bucket.ID)] = n
 				}
 			}
@@ -261,12 +279,12 @@ func readOwnNote(ctx context.Context, client *messagix.Client) (own ownNote, err
 // ---- Keeping ----
 
 // fetchPeople brings the row up to date, while somebody looks at the app and not too often.
-func (e *Engine) fetchPeople(ctx context.Context, client *messagix.Client) {
+func (e *Engine) fetchPeople(ctx context.Context, client *messagix.Client, every time.Duration) {
 	if !e.asking.TryLock() {
 		return
 	}
 	defer e.asking.Unlock()
-	if last := number(e.store.note("people asked")); time.Now().UnixMilli()-last < trayEvery.Milliseconds() {
+	if last := number(e.store.note("people asked")); time.Now().UnixMilli()-last < every.Milliseconds() {
 		return
 	}
 	// Noted before the answer: after a refusal it is not asked again at once.
@@ -308,7 +326,8 @@ func (e *Engine) fetchPeople(ctx context.Context, client *messagix.Client) {
 	if own, err := readOwnNote(ctx, client); err != nil {
 		e.log.Err(err).Msg("Could not ask for the own note")
 	} else {
-		e.keepOwnNote(own.Viewer.Actor.Status)
+		_ = e.store.setNote("note audience", own.Audience)
+		e.keepOwnNote(own.Viewer.Actor.Status, "")
 	}
 }
 
@@ -327,9 +346,10 @@ func (e *Engine) keepPeople(people []trayPerson, notes map[int64]note, whole boo
 			a.person(p.id, p.name, "", p.picture)
 			n, found := notes[p.bucket]
 			if found || whole {
-				a.run(`INSERT INTO orbit_tray VALUES (?, ?, ?, ?) ON CONFLICT (person) DO UPDATE SET rank = excluded.rank, note = excluded.note, at = excluded.at`, p.id, rank, n.text, n.at)
+				a.run(`INSERT INTO orbit_tray (person, rank, note, at, story, ends) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (person) DO UPDATE SET
+					rank = excluded.rank, note = excluded.note, at = excluded.at, story = excluded.story, ends = excluded.ends`, p.id, rank, n.text, n.at, n.story, n.ends)
 			} else {
-				a.run(`INSERT INTO orbit_tray VALUES (?, ?, '', 0) ON CONFLICT (person) DO UPDATE SET rank = excluded.rank`, p.id, rank)
+				a.run(`INSERT INTO orbit_tray (person, rank, note, at) VALUES (?, ?, '', 0) ON CONFLICT (person) DO UPDATE SET rank = excluded.rank`, p.id, rank)
 			}
 		}
 		a.run(`DELETE FROM orbit_tray WHERE rank = -1 AND person <> ?`, e.store.self)
@@ -340,7 +360,8 @@ func (e *Engine) keepPeople(people []trayPerson, notes map[int64]note, whole boo
 	return err
 }
 
-func (e *Engine) keepOwnNote(status *richStatus) {
+// keepOwnNote stores what stands at Facebook. audience is empty when the note was put up elsewhere.
+func (e *Engine) keepOwnNote(status *richStatus, audience string) {
 	var text string
 	var at int64
 	if status != nil {
@@ -350,7 +371,9 @@ func (e *Engine) keepOwnNote(status *richStatus) {
 		}
 	}
 	e.writing.Lock()
-	_, err := e.store.db.Exec(`INSERT INTO orbit_tray VALUES (?, 0, ?, ?) ON CONFLICT (person) DO UPDATE SET note = excluded.note, at = excluded.at`, e.store.self, text, at)
+	_, err := e.store.db.Exec(`INSERT INTO orbit_tray (person, rank, note, at, audience) VALUES (?, 0, ?, ?, ?) ON CONFLICT (person) DO UPDATE SET
+		audience = CASE WHEN excluded.audience = '' AND note = excluded.note THEN audience ELSE excluded.audience END, note = excluded.note, at = excluded.at`,
+		e.store.self, text, at, audience)
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not store the own note")
@@ -360,8 +383,9 @@ func (e *Engine) keepOwnNote(status *richStatus) {
 
 // People are the row as JSON. Notes older than a day are left out, however long ago Facebook was asked.
 func (e *Engine) People() (string, error) {
+	usual := e.store.note("note audience")
 	rows, err := e.store.db.Query(`
-		SELECT p.id, p.name, p.picture, p.seen, coalesce(t.note, ''), coalesce(t.at, 0) FROM orbit_people p LEFT JOIN orbit_tray t ON t.person = p.id
+		SELECT p.id, p.name, p.picture, p.seen, coalesce(t.note, ''), coalesce(t.at, 0), coalesce(t.story, '') <> '', coalesce(t.audience, '') FROM orbit_people p LEFT JOIN orbit_tray t ON t.person = p.id
 		WHERE t.person IS NOT NULL OR p.id = ?1 ORDER BY p.id <> ?1, t.rank`, e.store.self)
 	if err != nil {
 		return "", err
@@ -374,12 +398,15 @@ func (e *Engine) People() (string, error) {
 	for rows.Next() {
 		var id int64
 		var f Friend
-		if err = rows.Scan(&id, &f.Name, &f.Picture, &f.Seen, &f.Note, &f.NoteAt); err != nil {
+		if err = rows.Scan(&id, &f.Name, &f.Picture, &f.Seen, &f.Note, &f.NoteAt, &f.Answers, &f.Audience); err != nil {
 			return "", err
 		}
 		f.ID, f.Me = strconv.FormatInt(id, 10), id == e.store.self
 		if now-f.NoteAt > noteLasts*1000 {
-			f.Note, f.NoteAt = "", 0
+			f.Note, f.NoteAt, f.Audience, f.Answers = "", 0, "", false
+		}
+		if f.Me {
+			f.Usual = usual
 		}
 		if e.present[id] {
 			f.Seen = now + here
@@ -390,7 +417,8 @@ func (e *Engine) People() (string, error) {
 }
 
 // SetNote puts up a note for a day, in place of an earlier one. An empty one takes it down. It is sent once and never again.
-func (e *Engine) SetNote(text string) error {
+// audience is empty for the people that were chosen in Messenger.
+func (e *Engine) SetNote(text, audience string) error {
 	text = strings.TrimSpace(text)
 	if len(utf16.Encode([]rune(text))) > longestNote {
 		return fmt.Errorf("A note can have %d characters", longestNote)
@@ -419,7 +447,7 @@ func (e *Engine) SetNote(text string) error {
 				return errors.New("The note could not be deleted")
 			}
 		}
-		e.keepOwnNote(nil)
+		e.keepOwnNote(nil, "")
 		return nil
 	}
 	var made struct {
@@ -427,7 +455,8 @@ func (e *Engine) SetNote(text string) error {
 			Status *richStatus `json:"status"`
 		} `json:"xfb_rich_status_create"`
 	}
-	err = ask(ctx, client, docNewNote, e.noteInput(newNote(text, own.Audience)), &made)
+	input := newNote(text, firstOf(audience, own.Audience))
+	err = ask(ctx, client, docNewNote, e.noteInput(input), &made)
 	if err == nil && (made.Create == nil || made.Create.Status == nil) {
 		err = errors.New("not confirmed")
 	}
@@ -435,7 +464,7 @@ func (e *Engine) SetNote(text string) error {
 		e.log.Err(err).Msg("The note was not shared")
 		return errors.New("The note could not be shared")
 	}
-	e.keepOwnNote(&richStatus{Description: text})
+	e.keepOwnNote(&richStatus{Description: text}, input["privacy"].(string))
 	return nil
 }
 

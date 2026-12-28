@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -37,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -126,8 +128,22 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         scope.launch(Dispatchers.IO) { runCatching { friends.value = json.decodeFromString(engine.await().people()) } }
     }
 
-    override suspend fun setNote(text: String): String? = withContext(Dispatchers.IO) {
-        runCatching { engine.await().setNote(text) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    override suspend fun setNote(text: String, audience: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().setNote(text, audience) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun answerNote(person: String, text: String, reaction: Boolean): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().answerNote(person, text, reaction) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun refresh(): String? = withContext(Dispatchers.IO) {
+        if (link.value.state != Link.ONLINE) {
+            connect()
+            // Long enough to see how it goes, and no longer than somebody likes to wait.
+            withTimeoutOrNull(12_000) { link.first { it.state != Link.CONNECTING } }
+            return@withContext if (link.value.state == Link.ONLINE) null else "Not connected"
+        }
+        runCatching { engine.await().refresh() }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
     private suspend fun learnMe() {

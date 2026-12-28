@@ -38,7 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -62,7 +65,9 @@ import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
+import android.widget.Toast
 import io.github.ducanhdz208.orbit.ui.parts.LiveOrb
+import io.github.ducanhdz208.orbit.ui.parts.PullToRefresh
 import io.github.ducanhdz208.orbit.ui.parts.rememberNow
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
@@ -95,6 +100,8 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
         snapshotFlow { list.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) > it.totalItemsCount - 6 && it.totalItemsCount > 16 } }
             .distinctUntilChanged().filter { it }.collect { app.messenger.more() }
     }
+    val context = LocalContext.current
+    PullToRefresh(topRoom() + 8.dp, { app.messenger.refresh()?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }) {
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), list, PaddingValues(top = topRoom(), bottom = bottomRoom())) {
         item("title") {
             Row(Modifier.padding(start = 20.dp, end = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -130,6 +137,7 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
             )
         }
         rows(shown, onOpen)
+    }
     }
 }
 
@@ -187,66 +195,45 @@ private fun LockedCard(modifier: Modifier, onLater: () -> Unit) {
 private fun ChatRow(chat: Chat, time: String, onOpen: (Chat) -> Unit) {
     val palette = LocalPalette.current
     val haptics = LocalHapticFeedback.current
+    val hold = LocalHold.current
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedRectangle(22.dp)).background(if (pressed || menu) palette.fill else Color.Transparent)
-                .combinedClickable(
-                    touch, null, role = Role.Button, onLongClickLabel = "More",
-                    onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); menu = true },
-                ) { onOpen(chat) }
-                .heightIn(min = 78.dp).padding(horizontal = 12.dp, vertical = 9.dp),
-            Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
-        ) {
-            LiveOrb(chat, 58.dp, rememberNow(), Modifier.flies(chat.id), ago = true)
-            Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(chat.title, Modifier.weight(1f, fill = false), if (chat.unread) Type.headline else Type.body, maxLines = 1)
-                    if (chat.pinned) Icon(Icons.Pin, "pinned", size = 14.dp, color = palette.secondary)
-                    if (chat.muted) Icon(Icons.Muted, "muted", size = 14.dp, color = palette.secondary)
-                }
-                val typing by LocalContext.current.orbit.messenger.typing.collectAsStateWithLifecycle()
-                if (chat.id in typing) Text("typing…", style = Type.subheadStrong, color = palette.control, maxLines = 1) else Text(
-                    chat.line, style = if (chat.unread) Type.subheadStrong else Type.subhead,
-                    color = if (chat.unread) palette.ink else palette.secondary, maxLines = 1,
-                )
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(time, style = Type.footnote, color = palette.secondary)
-                Box(
-                    Modifier.size(11.dp).then(
-                        if (chat.unread) Modifier.clip(CircleShape).background(palette.markBrush).semantics { contentDescription = "new" } else Modifier,
-                    ),
-                )
-            }
-        }
-        if (menu) RowMenu(chat) { menu = false }
-    }
+    val place = remember { arrayOfNulls<Rect>(1) } // only looked up when it is held, so nothing is drawn again for it
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).onGloballyPositioned { place[0] = it.boundsInRoot() }.clip(RoundedRectangle(22.dp)).background(if (pressed) palette.fill else Color.Transparent)
+            .combinedClickable(
+                touch, null, role = Role.Button, onLongClickLabel = "More",
+                onLongClick = { place[0]?.let { haptics.performHapticFeedback(HapticFeedbackType.LongPress); hold(Held(chat, time, it)) } },
+            ) { onOpen(chat) }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+    ) { ChatLine(chat, time, Modifier.flies(chat.id)) }
 }
 
+/** What a line of the list says about a chat. */
 @Composable
-private fun RowMenu(chat: Chat, onClose: () -> Unit) {
+fun ChatLine(chat: Chat, time: String, orb: Modifier = Modifier) {
     val palette = LocalPalette.current
-    val messenger = LocalContext.current.orbit.messenger
-    val scope = LocalContext.current.orbit.scope
-    val drop = with(LocalDensity.current) { 62.dp.roundToPx() }
-    Popup(Alignment.TopCenter, IntOffset(0, drop), onClose, PopupProperties(focusable = true)) {
-        Column(
-            Modifier.padding(16.dp).shadow(18.dp, RoundedRectangle(20.dp)).clip(RoundedRectangle(20.dp)).background(if (palette.dark) palette.pressed else palette.ground).width(230.dp),
-        ) {
-            @Composable
-            fun entry(name: String, work: suspend () -> Unit) = Text(
-                name, Modifier.fillMaxWidth().clickable(role = Role.Button) { onClose(); scope.launch { work() } }.padding(horizontal = 18.dp, vertical = 14.dp),
-            )
-            entry(if (chat.pinned) "Unpin" else "Pin to top") { messenger.pin(chat.id, !chat.pinned) }
-            Box(Modifier.fillMaxWidth().height(0.7.dp).background(palette.rule))
-            entry(if (chat.muted) "Unmute" else "Mute") { messenger.mute(chat.id, !chat.muted) }
-            if (chat.unread) {
-                Box(Modifier.fillMaxWidth().height(0.7.dp).background(palette.rule))
-                entry("Mark as read") { messenger.seen(chat.id) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        LiveOrb(chat, 58.dp, rememberNow(), orb, ago = true)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(chat.title, Modifier.weight(1f, fill = false), if (chat.unread) Type.headline else Type.body, maxLines = 1)
+                if (chat.pinned) Icon(Icons.Pin, "pinned", size = 14.dp, color = palette.secondary)
+                if (chat.muted) Icon(Icons.Muted, "muted", size = 14.dp, color = palette.secondary)
             }
+            val typing by LocalContext.current.orbit.messenger.typing.collectAsStateWithLifecycle()
+            if (chat.id in typing) Text("typing…", style = Type.subheadStrong, color = palette.control, maxLines = 1) else Text(
+                chat.line, style = if (chat.unread) Type.subheadStrong else Type.subhead,
+                color = if (chat.unread) palette.ink else palette.secondary, maxLines = 1,
+            )
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(time, style = Type.footnote, color = palette.secondary)
+            Box(
+                Modifier.size(11.dp).then(
+                    if (chat.unread) Modifier.clip(CircleShape).background(palette.markBrush).semantics { contentDescription = "new" } else Modifier,
+                ),
+            )
         }
     }
 }

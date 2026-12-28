@@ -156,7 +156,7 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 		return e.told(news.Info, err)
 	}
 	kind, text, isMessage := describeSecret(news)
-	return !isMessage || e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Media: openMedia(payload.GetContent(), nil)})
+	return !isMessage || e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Quote: quoteOf(news), Media: openMedia(payload.GetContent(), nil)})
 }
 
 // describeSecret sums up an encrypted message. The last value is false for housekeeping and reactions.
@@ -165,7 +165,18 @@ func describeSecret(news *events.FBMessage) (kind, text string, isMessage bool) 
 	if content != nil {
 		return describeEncrypted(content)
 	}
+	if answer := news.GetArmadillo().GetPayload().GetContent().GetNoteReplyMessage(); answer != nil {
+		if words := answer.GetTextContent().GetText(); words != "" {
+			return kindText, words, true
+		}
+		return kindSticker, "", true
+	}
 	return kindLink, "", news.GetArmadillo().GetPayload().GetContent() != nil
+}
+
+// quoteOf is the note that a message answers.
+func quoteOf(news *events.FBMessage) string {
+	return news.GetArmadillo().GetPayload().GetContent().GetNoteReplyMessage().GetNoteText().GetText()
 }
 
 func (e *Engine) keep(info waTypes.MessageInfo, m message) bool {
