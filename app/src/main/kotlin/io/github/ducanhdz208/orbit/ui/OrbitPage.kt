@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.ui.graphics.CompositingStrategy
 import kotlin.math.sin
 import kotlin.math.cos
 import kotlin.math.PI
@@ -134,6 +135,7 @@ private fun Floating(chat: Chat, spot: Spot, now: Long, time: FloatState, onOpen
                 scaleX = scale
                 scaleY = scale
                 alpha = arrival.value.coerceIn(0f, 1f)
+                compositingStrategy = CompositingStrategy.ModulateAlpha // or the glow is cut off square while it appears
                 // Everybody floats a little, at their own pace.
                 translationX = sin(time.floatValue + own) * 4.dp.toPx()
                 translationY = cos(time.floatValue * 2 + own * 1.7f) * 3.5.dp.toPx()

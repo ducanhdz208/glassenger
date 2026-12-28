@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.0.0 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.0.1 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -41,7 +41,7 @@ somebody calls after six seconds, `realcall` Facebook's real call page.
 ## Release
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
-2. `scripts/release.sh 1.1.0 1.0.0 notes.md "Orbit 1.1.0: …"`
+2. `scripts/release.sh 1.1.0 1.0.1 notes.md "Orbit 1.1.0: …"`
 
 The key and its properties lie in `~/.android/` (`orbit-release.jks`, `orbit-release.properties`) and must never get into the
 repository. Without this key no installed Orbit can be updated, so keep a backup. The script also needs
@@ -90,6 +90,7 @@ Copy technical log; lines with "Call:" are about calls).
 - WebView allows one data directory per process, so a call has its own process, which ends with the call. `OrbitApp.onCreate` returns
   early there: the engine and its database must never be opened twice.
 - `BackHandler`s of a page that is leaving, or lies below another, must be off.
+- `flying` in `Root.kt` must be null once the orb has landed, or it flies between the tabs.
 - Pages above a chat lie outside `SharedTransitionLayout`, or the flying orb is drawn over them.
 - `combinedClickable` already vibrates on a long press.
 - The photo panel needs READ_MEDIA_IMAGES. Without it, or with only some photos allowed, the phone's own picker is there as well.

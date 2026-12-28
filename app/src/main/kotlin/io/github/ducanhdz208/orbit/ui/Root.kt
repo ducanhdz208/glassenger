@@ -154,7 +154,11 @@ private fun Pages(account: String) {
     }
     // There may be no chat yet with somebody from the row of people.
     fun chatOf(id: String) = chats?.firstOrNull { it.id == id } ?: friends.firstOrNull { it.id == id }?.let(Crowd::asChat) ?: Chat(id)
-    LaunchedEffect(open) { if (motion.currentState != open || motion.targetState != open) motion.animateTo(open) }
+    LaunchedEffect(open) {
+        if (motion.currentState != open || motion.targetState != open) motion.animateTo(open)
+        // It has landed. Still marked, it would fly between the tabs, which both have an orb for this chat.
+        if (open == null) flying = null
+    }
     PredictiveBackHandler(open != null) { progress ->
         try {
             progress.collect { motion.seekTo(it.progress * 0.3f, null) }
@@ -182,8 +186,8 @@ private fun Pages(account: String) {
             ) {
                 saved.SaveableStateProvider(id ?: "home") {
                     if (id == null) {
-                        // An orb on its way home aims at its row. When a finger moves the list, it takes its place there at once.
-                        Box(Modifier.fillMaxSize().onDrag { if (open == null) flying = null }) {
+                        // An orb on its way home aims at its row. When a finger comes down, to move the list or to change the tab, it takes its place there at once.
+                        Box(Modifier.fillMaxSize().onTouch { if (open == null) flying = null }) {
                             Home(chats, open == null && motion.currentState == null) { chat ->
                                 flying = chat.id
                                 open = chat.id
@@ -233,15 +237,11 @@ private fun Pages(account: String) {
     }
 }
 
-/** Tells when a finger begins to move across, without taking anything from whoever is below. */
-private fun Modifier.onDrag(begins: () -> Unit): Modifier = pointerInput(Unit) {
+/** Tells when a finger comes down, without taking anything from whoever is below. */
+private fun Modifier.onTouch(begins: () -> Unit): Modifier = pointerInput(Unit) {
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        do {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            val moved = event.changes.any { (it.position - down.position).getDistance() > viewConfiguration.touchSlop / 2 }
-            if (moved) begins()
-        } while (!moved && event.changes.any { it.pressed })
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        begins()
     }
 }
 
