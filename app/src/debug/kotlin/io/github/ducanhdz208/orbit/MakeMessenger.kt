@@ -72,6 +72,9 @@ private class Pretend(private val account: String, private val page: String) : M
                 "${100200300L + index * 7717L}", name, snippet = words, activity = now - (index * index * 11L + 2) * minute, unread = index in listOf(0, 1),
                 encrypted = index % 3 != 1, group = name in groups, mine = index % 4 == 2, muted = index in listOf(5, 10), pinned = index == 0,
                 sender = if (name in groups) "Linh" else "",
+                // Dead addresses, as Facebook gives them: the spare one, or the faces, have to step in.
+                picture = if (index in listOf(2, 3, 5)) "http://127.0.0.1:9/dead" else "", spare = if (index == 2) page else "",
+                faces = if (index == 5) listOf(page, page) else emptyList(),
             )
         }
         chats.value = list
@@ -88,7 +91,8 @@ private class Pretend(private val account: String, private val page: String) : M
             say(1600, false, "did you finish the lab?"), say(1597, true, "almost"), say(1596, true, "question 4 makes no sense to me"),
             say(1590, false, "same, I just guessed and moved on"), say(1589, false, "the notes are at https://example.com/notes"),
             say(212, true, "you free tonight?"), say(208, false, "yeah, 8?"), say(207, true, "perfect. same place as last time, or somewhere closer to you?"),
-            say(205, false, "closer to me 🙏"), say(204, false, "", "Voice message"), say(203, true, "😂😂"), say(0, false, chat.snippet),
+            say(205, false, "closer to me 🙏"), say(204, false, "", "Voice message"),
+            Message("${chat.id}-s", who, chat.id, "", false, chat.activity - 204 * minute, Message.PHOTO, url = "orbit:s", width = 540, height = 900), say(203, true, "😂😂"), say(0, false, chat.snippet),
         )
     }
 
@@ -131,6 +135,14 @@ private class Pretend(private val account: String, private val page: String) : M
     override suspend fun older(chat: String): String? {
         delay(300)
         return if (link.value.history == Link.LOCKED && chats.value.orEmpty().any { it.id == chat && it.encrypted }) Link.LOCKED else Link.BEGINNING
+    }
+
+    /** Opens at the second look. */
+    private val looked = HashSet<String>()
+
+    override suspend fun media(chat: String, message: String): String? {
+        delay(700)
+        return if (looked.add(message)) null else page.removePrefix("file://")
     }
 
     private var tries = 3

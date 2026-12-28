@@ -11,9 +11,12 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -31,6 +34,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ducanhdz208.orbit.core.Chat
@@ -44,7 +48,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Lets the orb that was tapped fly into the chat, and back. */
-class Flight(val stage: SharedTransitionScope, val scene: AnimatedVisibilityScope, val chat: String?)
+class Flight(val stage: SharedTransitionScope, val scene: AnimatedVisibilityScope, val chat: String?, val home: Boolean)
 
 val LocalFlight = staticCompositionLocalOf<Flight?> { null }
 
@@ -55,7 +59,9 @@ val LocalUnlock = staticCompositionLocalOf<() -> Unit> { {} }
 fun Modifier.flies(chat: String): Modifier {
     val flight = LocalFlight.current
     if (flight == null || flight.chat != chat) return this
-    return with(flight.stage) { this@flies.sharedElement(rememberSharedContentState(chat), flight.scene) }
+    // On the way home it takes its time and swings a little into its place.
+    val path = remember(flight.home) { if (flight.home) spring<Rect>(0.74f, 170f) else spring(0.86f, 420f) }
+    return with(flight.stage) { this@flies.sharedElement(rememberSharedContentState(chat), flight.scene, boundsTransform = { _, _ -> path }) }
 }
 
 @Composable
@@ -89,13 +95,13 @@ private fun Pages() {
     var unlocking by rememberSaveable { mutableStateOf(false) }
     val unlock = remember { { unlocking = true } }
 
-    LaunchedEffect(open) { if (motion.currentState != open || motion.targetState != open) motion.animateTo(open, tween(TRAVEL)) }
+    LaunchedEffect(open) { if (motion.currentState != open || motion.targetState != open) motion.animateTo(open) }
     PredictiveBackHandler(open != null) { progress ->
         try {
-            progress.collect { motion.seekTo(it.progress * 0.6f, null) }
+            progress.collect { motion.seekTo(it.progress * 0.3f, null) }
             open = null
         } catch (e: CancellationException) {
-            scope.launch { motion.animateTo(open, tween(TRAVEL)) }
+            scope.launch { motion.animateTo(open) }
             throw e
         }
     }
@@ -104,11 +110,12 @@ private fun Pages() {
         rememberTransition(motion, "pages").AnimatedContent(
             transitionSpec = {
                 if (targetState != null) fadeIn(tween(TRAVEL)) togetherWith fadeOut(tween(TRAVEL / 3))
-                else fadeIn(tween(TRAVEL)) togetherWith fadeOut(tween(TRAVEL / 2))
+                // Slower than the way in: the chat sinks back while the list rises to meet it.
+                else (fadeIn(tween(HOME)) + scaleIn(spring(0.8f, 190f), 0.94f)) togetherWith (fadeOut(tween(HOME * 2 / 3)) + scaleOut(spring(0.9f, 190f), 0.9f))
             },
         ) { id ->
             CompositionLocalProvider(
-                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying), LocalUnlock provides unlock,
+                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying, open == null), LocalUnlock provides unlock,
             ) {
                 saved.SaveableStateProvider(id ?: "home") {
                     if (id == null) {
@@ -129,3 +136,4 @@ private fun Pages() {
 }
 
 private const val TRAVEL = 260
+private const val HOME = 420

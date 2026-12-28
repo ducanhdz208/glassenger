@@ -245,7 +245,10 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 	if !isMessage {
 		return message{}, false
 	}
-	m := message{Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text}
+	m := message{
+		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text,
+		Media: openMedia(content.GetConsumerApplication().GetPayload().GetContent(), old.Attachments),
+	}
 	var edited int64
 	for _, later := range old.Supplementals {
 		if later == nil {
@@ -257,7 +260,7 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 		}
 		payload := change.GetConsumerApplication().GetPayload()
 		if payload.GetApplicationData().GetRevoke() != nil {
-			m.Kind, m.Text = kindUnsent, ""
+			m.Kind, m.Text, m.Media = kindUnsent, "", nil
 			return m, true
 		}
 		at := later.Message.GetMetadata().GetTimestampMS()
@@ -334,31 +337,27 @@ func (e *Engine) fetchPictures(ctx context.Context, client *messagix.Client) {
 	if e.store.db.QueryRow(`SELECT id FROM orbit_people WHERE id = ? AND picture = '' AND asked < ?`, e.store.self, time.Now().UnixMilli()-day).Scan(&own) == nil {
 		ids = append([]int64{own}, ids...)
 	}
-	for len(ids) > 0 && ctx.Err() == nil {
-		some := ids[:min(5, len(ids))]
-		ids = ids[len(some):]
-		if !e.askFor(ctx, client, some) {
+	for _, id := range ids {
+		if ctx.Err() != nil || !e.askFor(ctx, client, id) {
 			return
 		}
-		time.Sleep(400 * time.Millisecond)
 	}
 	var all, with int
 	_ = e.store.db.QueryRow(`SELECT count(*), count(nullif(picture, '')) FROM orbit_people WHERE id IN (SELECT id FROM orbit_chats)`).Scan(&all, &with)
 	e.log.Info().Msg("Pictures known: " + strconv.Itoa(with) + " of " + strconv.Itoa(all))
 }
 
-func (e *Engine) askFor(ctx context.Context, client *messagix.Client, people []int64) bool {
-	tasks := make([]socket.Task, len(people))
-	for i, id := range people {
-		tasks[i] = &socket.GetContactsFullTask{ContactID: id}
-		_, _ = e.store.db.Exec(`INSERT INTO orbit_people (id, asked) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET asked = ?2`, id, time.Now().UnixMilli())
-	}
-	news, err := client.ExecuteTasks(ctx, tasks...)
+// askFor asks for one person, as Facebook's own page does, and leaves it a moment before the next. Only an answer
+// counts as asked: after an error the person has their turn again with the next connection.
+func (e *Engine) askFor(ctx context.Context, client *messagix.Client, id int64) bool {
+	news, err := client.ExecuteTasks(ctx, &socket.GetContactsFullTask{ContactID: id})
 	if err != nil {
-		e.log.Err(err).Msg("Could not ask for pictures")
+		e.log.Err(err).Msg("Could not ask for a picture")
 		return false
 	}
 	e.take(news)
+	_, _ = e.store.db.Exec(`INSERT INTO orbit_people (id, asked) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET asked = ?2`, id, time.Now().UnixMilli())
+	time.Sleep(200 * time.Millisecond)
 	return true
 }
 
@@ -374,14 +373,11 @@ func (e *Engine) fetchFaces(chat int64) {
 	}
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 60*time.Second)
 	defer cancel()
-	for len(ids) > 0 {
-		some := ids[:min(5, len(ids))]
-		ids = ids[len(some):]
-		if !e.askFor(ctx, client, some) {
+	for _, id := range ids {
+		if !e.askFor(ctx, client, id) {
 			return
 		}
 		e.listener.Changed("messages", strconv.FormatInt(chat, 10))
-		time.Sleep(400 * time.Millisecond)
 	}
 }
 
@@ -397,7 +393,7 @@ func (e *Engine) NoPicture(chat, why string) {
 	go e.guard("pictures", func() {
 		ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
 		defer cancel()
-		e.askFor(ctx, client, []int64{id})
+		e.askFor(ctx, client, id)
 	})
 }
 

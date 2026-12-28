@@ -2,6 +2,7 @@ package engine
 
 import (
 	"database/sql"
+	"strconv"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
@@ -184,7 +185,8 @@ func (a *applier) messages(news *table.LSTable) {
 		a.run(`UPDATE orbit_messages SET text = ? WHERE id = ?`, m.Text, m.MessageID)
 	}
 	for _, m := range news.LSDeleteMessage {
-		a.run(`UPDATE orbit_messages SET kind = ?, text = '', url = '' WHERE chat = ? AND id = ?`, kindUnsent, a.chat(m.ThreadKey), m.MessageId)
+		a.run(`UPDATE orbit_messages SET kind = ?1, text = '', url = '' WHERE chat = ?2 AND id = ?3`, kindUnsent, a.chat(m.ThreadKey), m.MessageId)
+		a.run(`DELETE FROM orbit_messages WHERE chat = ? AND id LIKE ? || '#%'`, a.chat(m.ThreadKey), m.MessageId)
 	}
 }
 
@@ -201,8 +203,20 @@ func (a *applier) message(m *table.WrappedMessage) {
 		Chat: chat, ID: m.MessageId, Sender: m.SenderId, TS: m.TimestampMs,
 		Kind: kind, Text: text, URL: url, OTID: m.OfflineThreadingId,
 	}
-	if url != "" {
+	if url != "" && len(m.BlobAttachments) > 0 {
 		stored.Width, stored.Height = m.BlobAttachments[0].PreviewWidth, m.BlobAttachments[0].PreviewHeight
+	} else if url != "" && len(m.Stickers) > 0 {
+		stored.Width, stored.Height = m.Stickers[0].PreviewWidth, m.Stickers[0].PreviewHeight
 	}
 	a.err = put(a.tx, a.self, stored)
+	// Several pictures in one message stand below each other.
+	for i := 1; i < len(m.BlobAttachments) && kind == kindPhoto && a.err == nil; i++ {
+		blob := m.BlobAttachments[i]
+		if more := firstOf(blob.PreviewUrl, blob.PlayableUrl); more != "" {
+			a.err = put(a.tx, a.self, message{
+				Chat: chat, ID: m.MessageId + "#" + strconv.Itoa(i), Sender: m.SenderId, TS: m.TimestampMs,
+				Kind: kindPhoto, URL: more, Width: blob.PreviewWidth, Height: blob.PreviewHeight,
+			})
+		}
+	}
 }

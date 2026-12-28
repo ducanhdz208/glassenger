@@ -2,6 +2,7 @@ package engine
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS orbit_messages (
 );
 CREATE INDEX IF NOT EXISTS orbit_messages_by_time ON orbit_messages (chat, ts);
 CREATE INDEX IF NOT EXISTS orbit_messages_by_otid ON orbit_messages (otid) WHERE otid <> '';
+CREATE TABLE IF NOT EXISTS orbit_media (chat INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (chat, id));
 CREATE TABLE IF NOT EXISTS orbit_notes (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 `
 
@@ -70,6 +72,9 @@ func openStore(dir string) (*archive, error) {
 	}
 	if _, err = db.Exec(schema); err == nil {
 		err = addColumns(db)
+	}
+	if err == nil {
+		_, err = db.Exec(askAgain)
 	}
 	if err != nil {
 		_ = db.Close()
@@ -90,6 +95,15 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_messages", "height", "INTEGER NOT NULL DEFAULT 0"},
 	{"orbit_people", "asked", "INTEGER NOT NULL DEFAULT 0"}, // when Facebook was last asked for the picture
 }
+
+// askAgain forgets once whom 0.2.0 and 0.2.1 had asked for a picture: they noted it even when no answer came.
+const askAgain = `
+UPDATE orbit_people SET asked = 0 WHERE NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'asked again');
+INSERT OR IGNORE INTO orbit_notes VALUES ('asked again', '1');
+-- Up to 0.2.1 encrypted pictures were stored without their keys. The history has them, so it is read once more.
+UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'pictures again')
+	AND id IN (SELECT chat FROM orbit_messages WHERE kind IN ('Photo', 'Sticker') AND url = '');
+INSERT OR IGNORE INTO orbit_notes VALUES ('pictures again', '1');`
 
 func addColumns(db *sql.DB) error {
 	for _, c := range laterColumns {
@@ -130,11 +144,22 @@ type message struct {
 	State  int
 	Width  int64
 	Height int64
+	Media  *media // what is needed to open an encrypted picture
 }
 
 // put stores a message. A message that was sent from here comes back from Facebook with an ID of
 // its own; the two are recognised by their otid and become one.
 func put(tx *sql.Tx, self int64, m message) error {
+	if m.Media != nil {
+		m.URL, m.Width, m.Height = secretURL+m.ID, m.Media.Width, m.Media.Height
+		text, err := json.Marshal(m.Media)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`INSERT INTO orbit_media VALUES (?, ?, ?) ON CONFLICT (chat, id) DO UPDATE SET data = excluded.data`, m.Chat, m.ID, string(text)); err != nil {
+			return err
+		}
+	}
 	if m.OTID != "" && m.Sender == self {
 		if _, err := tx.Exec(`DELETE FROM orbit_messages WHERE chat = ? AND otid = ? AND id <> ?`, m.Chat, m.OTID, m.ID); err != nil {
 			return err
@@ -235,6 +260,7 @@ type Chat struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
 	Picture   string   `json:"picture"`
+	Spare     string   `json:"spare"` // another address, for when the first one is dead
 	Faces     []string `json:"faces"` // of a group without a picture of its own
 	Snippet   string   `json:"snippet"`
 	Mine      bool     `json:"mine"`   // the snippet was said by the person themself
@@ -309,9 +335,15 @@ func (s *archive) chats() ([]Chat, error) {
 		c.Encrypted = kind.IsWhatsApp()
 		c.Group = !kind.IsOneToOne()
 		c.Name = firstOf(nick, c.Name, personName, members)
-		c.Picture = firstOf(c.Picture, personPicture)
+		// Facebook also names a picture for a chat between two people, but that address is often dead. The person's own is the real one.
+		if !c.Group && personPicture != "" {
+			c.Picture, c.Spare = personPicture, c.Picture
+		}
 		c.Faces = strings.Fields(faces)
 		// Facebook does not know what is said in an encrypted chat. In others its own line may be newer than what is stored.
+		if c.Encrypted {
+			c.Snippet = "" // what is left from the time before it was encrypted
+		}
 		if lastTS > 0 && (c.Encrypted || lastTS >= c.Activity) {
 			c.Snippet = message{Kind: lastKind, Text: lastText}.line()
 			c.Mine = lastSender == s.self && lastKind != kindInfo
@@ -363,11 +395,11 @@ func (s *archive) pin(chat int64, on bool) error {
 	return err
 }
 
-// withoutPicture are the people in the chat list whose picture is not known, and who were not asked for since then.
+// withoutPicture are the people in the chat list whose own picture is not known, and who were not asked for since then.
 func (s *archive) withoutPicture(since int64, limit int) (ids []int64, err error) {
 	rows, err := s.db.Query(`
 		SELECT p.id FROM orbit_people p JOIN orbit_chats c ON c.id = p.id
-		WHERE p.picture = '' AND c.picture = '' AND p.asked < ? AND c.activity > 0 AND c.folder NOT IN `+hidden+`
+		WHERE p.picture = '' AND p.asked < ? AND c.activity > 0 AND c.folder NOT IN `+hidden+`
 		ORDER BY c.activity DESC LIMIT ?`, since, limit)
 	if err != nil {
 		return nil, err

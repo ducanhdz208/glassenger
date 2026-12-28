@@ -11,6 +11,8 @@ data class Chat(
     val id: String,
     val name: String = "",
     val picture: String = "",
+    /** Another address of the picture, for when the first one is dead. */
+    val spare: String = "",
     /** Of a group without a picture of its own: those of two people in it. */
     val faces: List<String> = emptyList(),
     val snippet: String = "",
@@ -55,6 +57,9 @@ data class Message(
     val height: Int = 0,
     val state: Int = SENT,
 ) {
+    /** The picture is encrypted, and [Messenger.media] opens it. */
+    val isSecret: Boolean get() = url.startsWith("orbit:")
+
     companion object {
         const val SENT = 0
         const val SENDING = 1
@@ -64,6 +69,7 @@ data class Message(
         const val TEXT = "Text"
         const val PHOTO = "Photo"
         const val INFO = "Info"
+        const val STICKER = "Sticker"
         const val UNSENT = "Unsent message"
     }
 }
@@ -130,6 +136,8 @@ interface Messenger {
     suspend fun older(chat: String): String?
     suspend fun more()
     suspend fun seen(chat: String)
+    /** The file with the opened picture of an encrypted message, or null if it can't be had now. */
+    suspend fun media(chat: String, message: String): String?
     suspend fun unlock(pin: String): Unlocked
     suspend fun pin(chat: String, on: Boolean)
 

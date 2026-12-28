@@ -136,13 +136,14 @@ func (e *Engine) renewDevice(ctx context.Context, client *messagix.Client) {
 func (e *Engine) takeSecret(news *events.FBMessage) bool {
 	payload := news.GetConsumerApplication().GetPayload()
 	if revoked := payload.GetApplicationData().GetRevoke().GetKey().GetID(); revoked != "" {
+		_, _ = e.store.db.Exec(`DELETE FROM orbit_media WHERE chat = ? AND id = ?`, chatOf(news.Info), revoked)
 		return e.change(news.Info, `UPDATE orbit_messages SET kind = ?, text = '', url = '' WHERE chat = ? AND id = ?`, kindUnsent, chatOf(news.Info), revoked)
 	}
 	if edit := payload.GetContent().GetEditMessage(); edit != nil {
 		return e.change(news.Info, `UPDATE orbit_messages SET text = ? WHERE chat = ? AND id = ?`, edit.GetMessage().GetText(), chatOf(news.Info), edit.GetKey().GetID())
 	}
 	kind, text, isMessage := describeSecret(news)
-	return !isMessage || e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text})
+	return !isMessage || e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Media: openMedia(payload.GetContent(), nil)})
 }
 
 // describeSecret sums up an encrypted message. The last value is false for housekeeping and reactions.

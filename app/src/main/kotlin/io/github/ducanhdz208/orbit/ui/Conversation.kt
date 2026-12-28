@@ -88,8 +88,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -206,13 +204,7 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
                 .onSizeChanged { bottom = it.height },
         ) { text -> scope.launch { messenger.send(chat.id, text) } }
     }
-    picture?.let { url ->
-        Dialog({ picture = null }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            Box(Modifier.fillMaxSize().background(Color.Black).clickable(null, null, onClickLabel = "Close") { picture = null }, Alignment.Center) {
-                AsyncImage(rememberPicture(url), "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-            }
-        }
-    }
+    picture?.let { Viewer(it) { picture = null } }
 }
 
 /** What stands before the oldest line: a look further back, the lock, or the beginning. */
@@ -284,6 +276,7 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
     var timeShown by remember { mutableStateOf(false) }
     val failed = message.state == Message.FAILED
     val sending = message.state == Message.SENDING
+    val address = rememberAddress(chat, message)
     val touch = Modifier.combinedClickable(
         null, null,
         onLongClickLabel = "Copy",
@@ -294,7 +287,7 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
         onClick = {
             when {
                 failed -> onAgain()
-                message.url.isNotEmpty() -> onPicture(message.url)
+                message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else onPicture(it) }
                 message.kind != Message.TEXT && message.kind != Message.UNSENT -> openInMessenger(context, chat)
                 else -> timeShown = !timeShown
             }
@@ -317,7 +310,7 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
                 Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start,
             ) {
                 val shape = remember(message.mine, line.first, line.last) { bubble(message.mine, line.first, line.last) }
-                if (message.url.isNotEmpty()) Photo(message, shape)
+                if (message.url.isNotEmpty()) Photo(message, address.value, shape)
                 if (message.text.isNotEmpty()) Words(message, shape)
                 else if (message.url.isEmpty()) Text(
                     message.kind, Modifier.clip(shape).background(palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, palette.secondary,
@@ -335,18 +328,50 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
 /** Who said it, as a person of the chat list. Between two people it is the other one, picture and colour included. */
 private fun Message.speaker(chat: Chat): Chat = if (!chat.group) chat else Chat(from.ifEmpty { sender }, sender, face)
 
+/** Where a picture can be loaded from. [value] is null while an encrypted one is being opened, and empty if that failed. */
+private class Address(start: String?) {
+    var value by mutableStateOf(start)
+    var tries by mutableIntStateOf(0)
+
+    fun again() {
+        value = null
+        tries++
+    }
+}
+
+@Composable
+private fun rememberAddress(chat: Chat, message: Message): Address {
+    val messenger = LocalContext.current.orbit.messenger
+    val address = remember(message.id, message.url) { Address(message.url.takeUnless { message.isSecret }) }
+    if (message.isSecret) {
+        val link by messenger.link.collectAsStateWithLifecycle()
+        // Tried once more by itself when the encrypted chats come online.
+        LaunchedEffect(address, address.tries, link.encrypted) {
+            if (address.value.isNullOrEmpty()) address.value = messenger.media(chat.id, message.id)?.let { "file://$it" } ?: if (link.encrypted) "" else null
+        }
+    }
+    return address
+}
+
 /** A picture in its own shape. Its room is kept free while it loads, so that nothing jumps. */
 @Composable
-private fun Photo(message: Message, shape: Shape) {
+private fun Photo(message: Message, address: String?, shape: Shape) {
+    val palette = LocalPalette.current
     val known = message.width > 0 && message.height > 0
+    val sticker = message.kind == Message.STICKER
     // Very long or very wide ones are cut a little, or they would be lines.
-    val ratio = if (known) (message.width / message.height.toFloat()).coerceIn(0.5f, 2.4f) else 0.8f
-    val wide = if (ratio >= 1f) 250.dp else (320.dp * ratio).coerceIn(150.dp, 230.dp)
-    AsyncImage(
-        rememberPicture(message.url), message.kind,
-        Modifier.width(wide).aspectRatio(ratio).clip(shape).background(LocalPalette.current.fill).border(0.7.dp, LocalPalette.current.rule, shape),
-        contentScale = if (known) ContentScale.Crop else ContentScale.Fit,
-    )
+    val ratio = if (known) (message.width / message.height.toFloat()).coerceIn(0.5f, 2.4f) else if (sticker) 1f else 0.8f
+    val wide = if (sticker) 130.dp else if (ratio >= 1f) 250.dp else (320.dp * ratio).coerceIn(150.dp, 230.dp)
+    val frame = Modifier.width(wide).aspectRatio(ratio)
+    Box(if (sticker) frame else frame.clip(shape).background(palette.fill).border(0.7.dp, palette.rule, shape), Alignment.Center) {
+        when {
+            address == null -> Text("Opening…", style = Type.footnote, color = palette.secondary)
+            address.isEmpty() -> Text("Can't open it now.\nTap to try again.", Modifier.padding(12.dp), Type.footnote, palette.secondary, TextAlign.Center)
+            else -> AsyncImage(
+                rememberPicture(address), message.kind, Modifier.fillMaxSize(), contentScale = if (known && !sticker) ContentScale.Crop else ContentScale.Fit,
+            )
+        }
+    }
 }
 
 @Composable

@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import coil3.compose.AsyncImagePainter
 import coil3.network.HttpException
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -42,8 +44,10 @@ fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = fals
     val tint = remember(chat.id) { Tint.of(chat.id) }
     val palette = LocalPalette.current
     val messenger = LocalContext.current.orbit.messenger
-    val lost: (AsyncImagePainter.State.Error) -> Unit = { error -> messenger.noPicture(chat.id, reason(error.result.throwable)) }
-    if (chat.group && chat.picture.isEmpty() && chat.faces.size > 1) return Faces(chat.faces, size, modifier, lit)
+    val pictures = remember(chat.picture, chat.spare) { listOf(chat.picture, chat.spare).filter { it.isNotEmpty() }.distinct() }
+    var dead by remember(pictures) { mutableIntStateOf(0) }
+    val picture = pictures.getOrNull(dead)
+    if (picture == null && chat.group && chat.faces.size > 1) return Faces(chat.faces, size, modifier, lit)
     Box(
         modifier.size(size).drawBehind {
             if (!lit) return@drawBehind
@@ -70,8 +74,13 @@ fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = fals
         )
         Box(Modifier.padding(inset).fillMaxSize().clip(CircleShape).ball(tint), Alignment.Center) {
             BasicInitials(chat.title, size)
-            if (chat.picture.isNotEmpty()) AsyncImage(
-                rememberPicture(chat.picture), null, Modifier.fillMaxSize(), onError = lost, contentScale = ContentScale.Crop,
+            if (picture != null) AsyncImage(
+                rememberPicture(picture), null, Modifier.fillMaxSize(),
+                onError = {
+                    messenger.noPicture(chat.id, "${reason(it.result.throwable)} at ${picture.substringBefore('?')}, ${pictures.size - dead - 1} more to try")
+                    dead++
+                },
+                contentScale = ContentScale.Crop,
             )
         }
     }

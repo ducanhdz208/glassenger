@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"sync"
@@ -76,6 +78,9 @@ type Engine struct {
 	unlocking sync.Mutex // one PIN at a time: Messenger counts the tries
 	reading   sync.Mutex // one page of the history at a time
 
+	pictures string   // the folder of opened pictures
+	opening  sync.Map // one lock for each of them
+
 	writing sync.Mutex // news are stored in the order in which they come
 }
 
@@ -98,6 +103,8 @@ func Open(dir string, listener Listener) (*Engine, error) {
 	}
 	e := &Engine{listener: listener, store: s, devices: devices, log: log, lines: lines, now: status{State: StateOff}}
 	e.now.History = e.historyState()
+	e.pictures = filepath.Join(dir, "pictures")
+	go e.tidyPictures()
 	return e, nil
 }
 
@@ -330,8 +337,9 @@ func (e *Engine) Forget() error {
 		_ = e.devices.DeleteDevice(ctx, device)
 	}
 	e.store.self = 0
+	_ = os.RemoveAll(e.pictures)
 	err := e.store.write(func(tx *sql.Tx) error {
-		for _, name := range []string{"chats", "keys", "people", "members", "messages", "notes"} {
+		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "notes"} {
 			if _, err := tx.Exec("DELETE FROM orbit_" + name); err != nil {
 				return err
 			}

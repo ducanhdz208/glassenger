@@ -146,7 +146,7 @@ func TestTheChatBeforeEncryptionDoesNotReplaceTheEncryptedOne(t *testing.T) {
 				e.take(copyOf(news))
 			}
 			list := chats(t, e)
-			if len(list) != 1 || !list[0].Encrypted || list[0].Picture != "https://pictures/old" || list[0].Activity != 7000 {
+			if len(list) != 1 || !list[0].Encrypted || list[0].Picture != "https://pictures/mai" || list[0].Spare != "https://pictures/old" || list[0].Snippet != "" || list[0].Activity != 7000 {
 				t.Fatalf("%+v", list)
 			}
 			var past, key int64
@@ -256,4 +256,49 @@ func TestAPictureKeepsItsShape(t *testing.T) {
 	if m := messages(t, e, mai); len(m) != 1 || m[0].Kind != kindPhoto || m[0].Width != 300 || m[0].Height != 800 {
 		t.Errorf("%+v", m)
 	}
+}
+
+func TestThePersonsOwnPictureComesFirst(t *testing.T) {
+	e := open(t)
+	e.take(people()) // Mai has a picture, Tuan has none
+	e.take(&table.LSTable{LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{
+		{ThreadKey: mai, ThreadType: table.ENCRYPTED_OVER_WA_ONE_TO_ONE, FolderName: "inbox", LastActivityTimestampMs: 3, ThreadPictureUrl: "https://dead/mai"},
+		{ThreadKey: tuan, ThreadType: table.ENCRYPTED_OVER_WA_ONE_TO_ONE, FolderName: "inbox", LastActivityTimestampMs: 2, ThreadPictureUrl: "https://dead/tuan"},
+		{ThreadKey: 900, ThreadType: table.GROUP_THREAD, FolderName: "inbox", LastActivityTimestampMs: 1, ThreadPictureUrl: "https://pictures/group"},
+	}})
+	list := chats(t, e)
+	if list[0].Picture != "https://pictures/mai" || list[0].Spare != "https://dead/mai" {
+		t.Errorf("%+v", list[0])
+	}
+	if list[1].Picture != "https://dead/tuan" || list[2].Picture != "https://pictures/group" {
+		t.Errorf("%+v", list[1:])
+	}
+	if ids, _ := e.store.withoutPicture(1000, 9); len(ids) != 1 || ids[0] != tuan {
+		t.Error("Tuan's own picture has to be asked for, whatever the chat says:", ids)
+	}
+}
+
+func TestPeopleOf020AreAskedForOnceMore(t *testing.T) {
+	dir := t.TempDir()
+	e, err := Open(dir, &quiet{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = e.store.db.Exec(`INSERT INTO orbit_people (id, asked) VALUES (300, 77); DELETE FROM orbit_notes WHERE name = 'asked again'`)
+	asked := func() (at int64) {
+		_ = e.store.db.Close()
+		if e, err = Open(dir, &quiet{}); err != nil {
+			t.Fatal(err)
+		}
+		_ = e.store.db.QueryRow(`SELECT asked FROM orbit_people WHERE id = 300`).Scan(&at)
+		return
+	}
+	if asked() != 0 {
+		t.Error("not asked again")
+	}
+	_, _ = e.store.db.Exec(`UPDATE orbit_people SET asked = 88`)
+	if asked() != 88 {
+		t.Error("asked again at every start")
+	}
+	_ = e.store.db.Close()
 }

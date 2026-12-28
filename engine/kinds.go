@@ -39,6 +39,8 @@ func describe(m *table.WrappedMessage) (kind, text, url string) {
 			return kindVoice, m.Text, ""
 		}
 		return kindFile, firstOf(m.Text, blob.Filename), ""
+	case len(m.Stickers) > 0:
+		return kindSticker, m.Text, firstOf(m.Stickers[0].PreviewUrl, m.Stickers[0].ImageUrl, m.Stickers[0].PlayableUrl)
 	case m.StickerId != 0:
 		return kindSticker, m.Text, ""
 	case m.Text != "":

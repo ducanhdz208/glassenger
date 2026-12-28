@@ -179,6 +179,10 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override suspend fun seen(chat: String) = quietly { engine.await().seen(chat) }
 
+    override suspend fun media(chat: String, message: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().media(chat, message) }.onFailure { Log.w("Orbit", "No picture: ${it.message}") }.getOrNull()
+    }
+
     override suspend fun unlock(pin: String): Unlocked = withContext(Dispatchers.IO) {
         runCatching { json.decodeFromString<Unlocked>(engine.await().unlock(pin)) }.getOrDefault(Unlocked("retry"))
     }
