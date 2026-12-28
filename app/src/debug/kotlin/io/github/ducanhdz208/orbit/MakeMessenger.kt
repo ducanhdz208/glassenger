@@ -16,6 +16,7 @@ import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.core.Reaction
+import io.github.ducanhdz208.orbit.core.Reader
 import io.github.ducanhdz208.orbit.core.Unlocked
 import io.github.ducanhdz208.orbit.data.EngineMessenger
 import kotlinx.coroutines.CoroutineScope
@@ -146,6 +147,14 @@ private class Pretend(private val account: String, private val page: String, pri
     }
 
     override fun messages(chat: String, limit: Int): Flow<List<Message>> = said.map { it[chat].orEmpty().takeLast(limit) }
+    override fun readers(chat: String): Flow<List<Reader>> = said.map { all ->
+        val list = all[chat].orEmpty()
+        val last = list.lastOrNull()?.ts ?: 0
+        if (chats.value.orEmpty().any { it.id == chat && it.group }) {
+            listOf(Reader("Linh!", "Linh", page, last), Reader("Mai!", "Mai", "", last), Reader("Kiên!", "Kiên", "", last), Reader("Tuấn!", "Tuấn", "", list.lastOrNull { it.from == "Tuấn!" }?.ts ?: 0))
+        } else listOf(Reader(chat, "They", "", last))
+    }
+
     override val typing = MutableStateFlow(setOf("${100200300L + 3 * 7717L}"))
     override fun login(cookies: String) { loggedIn.value = true }
     override fun wake() = Unit

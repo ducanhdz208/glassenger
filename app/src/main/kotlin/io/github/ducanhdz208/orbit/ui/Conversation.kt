@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -83,6 +84,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -99,6 +101,7 @@ import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Line
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.Reader
 import io.github.ducanhdz208.orbit.core.Scene
 import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.orbit
@@ -143,6 +146,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     // The list grows from the bottom up, so the latest line comes first.
     var shown by remember { mutableStateOf<List<Line>>(emptyList()) }
     messages?.let { now -> shown = remember(now, today) { Talk.lines(now, zone, today).asReversed() } }
+    val readers by remember(chat.id) { messenger.readers(chat.id) }.collectAsState(emptyList())
+    val heads = remember(messages, readers) { Talk.heads(messages.orEmpty(), readers) }
     var beginning by remember { mutableStateOf<String?>(null) }
     var bottom by remember { mutableIntStateOf(0) }
     var picture by remember { mutableStateOf<String?>(null) }
@@ -190,7 +195,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                 items(shown, { it.key }, { it::class }) { line ->
                     when (line) {
                         is Line.Pause -> Box(Modifier.fillMaxWidth().padding(top = line.gap.dp), Alignment.Center) { Aside(line.label) }
-                        is Line.Said -> Said(chat, line, zone, { picture = it }) { scope.launch { messenger.again(chat.id, line.message.id) } }
+                        is Line.Said -> Said(chat, line, zone, heads[line.message.id].orEmpty(), readers, { picture = it }) { scope.launch { messenger.again(chat.id, line.message.id) } }
                     }
                 }
                 if (shown.isNotEmpty()) item("beginning") { Past(beginning, looking) }
@@ -269,7 +274,7 @@ private fun bubble(mine: Boolean, first: Boolean, last: Boolean): Shape {
 private val FACE = 30.dp
 
 @Composable
-private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) -> Unit, onAgain: () -> Unit) {
+private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, heads: List<Reader>, readers: List<Reader>, onPicture: (String) -> Unit, onAgain: () -> Unit) {
     val message = line.message
     val palette = LocalPalette.current
     if (message.kind == Message.INFO) {
@@ -285,18 +290,23 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
     val sending = message.state == Message.SENDING
     val canReact = message.state == Message.SENT && message.kind != Message.UNSENT
     var choosing by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
     val address = rememberAddress(chat, message)
     val touch = Modifier.combinedClickable(
         null, null,
-        onLongClickLabel = "React or copy",
-        onLongClick = if (!canReact && message.text.isEmpty()) null else ({
+        onLongClickLabel = "React",
+        onDoubleClick = if (message.text.isEmpty()) null else ({
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", message.text))) }
+        }),
+        onLongClick = if (!canReact) null else ({
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
             choosing = true
         }),
         onClick = {
             when {
                 failed -> onAgain()
-                message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else onPicture(it) }
+                message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else { timeShown = true; onPicture(it) } }
                 message.kind != Message.TEXT && message.kind != Message.UNSENT -> openInMessenger(context, chat)
                 else -> timeShown = !timeShown
             }
@@ -327,23 +337,40 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
                     message.kind, Modifier.clip(shape).background(if (LocalBusy.current) palette.bubble else palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, palette.secondary,
                 )
             }
-            if (message.reactions.isNotEmpty()) ReactionPill(message.reactions, Modifier.align(if (message.mine) Alignment.BottomStart else Alignment.BottomEnd).padding(horizontal = 6.dp)) { choosing = true }
-            if (choosing) MessageMenu(
-                message.mine, message.reactions,
-                if (!canReact) null else { emoji ->
-                    scope.launch { context.orbit.messenger.react(chat.id, message.id, emoji)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
-                },
-                if (message.text.isEmpty()) null else ({ scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", message.text))) } }),
-            ) { choosing = false }
+            if (message.reactions.isNotEmpty()) ReactionPill(message.reactions, Modifier.align(if (message.mine) Alignment.BottomStart else Alignment.BottomEnd).padding(horizontal = 6.dp)) { asking = true }
+            if (choosing) ReactionBar(message.mine, message.reactions, { emoji ->
+                scope.launch { context.orbit.messenger.react(chat.id, message.id, emoji)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+            }) { choosing = false }
+            if (asking) WhoReacted(message.mine, message.reactions) { asking = false }
             }
             if (failed) {
                 Text("Not sent. Tap it to try again.", Modifier.padding(top = 3.dp, end = 4.dp), Type.footnoteStrong, palette.danger)
             } else if (timeShown) {
-                Aside(Talk.clock(message.ts, zone), Modifier.padding(horizontal = 10.dp, vertical = 2.dp), Type.caption)
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp), Arrangement.spacedBy(6.dp)) {
+                    Aside(Talk.clock(message.ts, zone), style = Type.caption)
+                    val by = Talk.seenBy(message, readers)
+                    if (by.isNotEmpty()) Aside(
+                        if (chat.group) "Seen by " + by.joinToString(", ") { it.name.ifEmpty { "Somebody" } } else "Seen",
+                        Modifier.weight(1f, fill = false), Type.caption.copy(fontWeight = FontWeight(680)), TextAlign.End,
+                    )
+                }
             }
+            if (heads.isNotEmpty()) Heads(chat, heads, Modifier.align(Alignment.End).offset(x = if (message.mine) 0.dp else 40.dp)) // always at the edge
         }
     }
 }
+
+/** Those who have read as far as here. */
+@Composable
+private fun Heads(chat: Chat, heads: List<Reader>, modifier: Modifier) = Row(
+    modifier.padding(top = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Seen by " + heads.joinToString(", ") { it.name } },
+    Arrangement.spacedBy(3.dp), Alignment.CenterVertically,
+) {
+    for (one in heads.take(MOST_HEADS)) Orb(remember(one, chat) { if (chat.group) Chat(one.id, one.name, one.picture) else chat }, 18.dp)
+    if (heads.size > MOST_HEADS) Aside("+${heads.size - MOST_HEADS}", style = Type.caption)
+}
+
+private const val MOST_HEADS = 7
 
 /** Who said it, as a person of the chat list. Between two people it is the other one, picture and colour included. */
 private fun Message.speaker(chat: Chat): Chat = if (!chat.group) chat else Chat(from.ifEmpty { sender }, sender, face)

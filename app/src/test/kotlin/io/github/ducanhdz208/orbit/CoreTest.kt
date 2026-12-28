@@ -9,6 +9,7 @@ import io.github.ducanhdz208.orbit.core.Field
 import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Line
 import io.github.ducanhdz208.orbit.core.LoginPage
+import io.github.ducanhdz208.orbit.core.Reader
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.core.search
@@ -95,6 +96,15 @@ class TalkTest {
     fun `keys are unique, or the list would crash`() {
         val lines = lines(say("a", noon - 48 * 60 * minute), say("b", noon - 24 * 60 * minute), say("c", noon), say("d", noon + 90 * minute))
         assertEquals(lines.size, lines.map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun `everybody stands below the last thing they have seen`() {
+        val messages = listOf(say("a", 10, mine = true), say("b", 20), say("c", 30, mine = true), say("d", 40, mine = true).copy(state = Message.SENDING))
+        val readers = listOf(Reader("x", upTo = 15), Reader("y", upTo = 90), Reader("z", upTo = 5), Reader("Mai", upTo = 20))
+        assertEquals(mapOf("a" to listOf("x"), "c" to listOf("y")), Talk.heads(messages, readers).mapValues { (_, who) -> who.map { it.id } })
+        assertEquals(listOf("x", "y", "Mai"), Talk.seenBy(messages[0], readers).map { it.id })
+        assertTrue("words of others and what is on its way were seen by nobody", Talk.seenBy(messages[1], readers).isEmpty() && Talk.seenBy(messages[3], readers).isEmpty())
     }
 
     @Test

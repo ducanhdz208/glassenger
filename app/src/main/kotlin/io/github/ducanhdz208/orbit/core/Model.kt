@@ -86,6 +86,11 @@ data class Message(
 @Serializable
 data class Reaction(val emoji: String, val count: Int = 1, val mine: Boolean = false, val who: String = "")
 
+/** How far somebody has read a chat: up to the message of that time. */
+@Immutable
+@Serializable
+data class Reader(val id: String, val name: String = "", val picture: String = "", val upTo: Long = 0)
+
 /** How the connection stands. */
 @Immutable
 @Serializable
@@ -145,6 +150,9 @@ interface Messenger {
     suspend fun refresh(): String?
 
     fun messages(chat: String, limit: Int): Flow<List<Message>>
+
+    /** Everybody else in the chat who has read anything. */
+    fun readers(chat: String): Flow<List<Reader>>
 
     /** The chats in which somebody is typing. */
     val typing: StateFlow<Set<String>>

@@ -17,6 +17,7 @@ func (s *archive) apply(news *table.LSTable) (map[int64]bool, error) {
 		a.chats(news)
 		a.messages(news)
 		a.reactions(news)
+		a.readers(news)
 		a.presence(news)
 		return a.err
 	})

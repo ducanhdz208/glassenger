@@ -355,7 +355,7 @@ func (e *Engine) Forget() error {
 	e.store.self = 0
 	_ = os.RemoveAll(e.pictures)
 	err := e.store.write(func(tx *sql.Tx) error {
-		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "reactions", "tray", "notes"} {
+		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "reactions", "reads", "tray", "notes"} {
 			if _, err := tx.Exec("DELETE FROM orbit_" + name); err != nil {
 				return err
 			}

@@ -116,6 +116,7 @@ func (e *Engine) secretPresence(event any) {
 			seen(news.Sender, time.Now())
 		}
 	case *events.Receipt:
+		e.secretRead(news)
 		if news.Type == waTypes.ReceiptTypeRead {
 			seen(news.Sender, news.Timestamp)
 		}

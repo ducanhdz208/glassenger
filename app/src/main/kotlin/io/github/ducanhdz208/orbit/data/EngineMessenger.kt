@@ -12,6 +12,7 @@ import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Messenger
+import io.github.ducanhdz208.orbit.core.Reader
 import io.github.ducanhdz208.orbit.core.Unlocked
 import io.github.ducanhdz208.orbit.engine.Engine
 import io.github.ducanhdz208.orbit.engine.Engine_
@@ -166,6 +167,11 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override fun messages(chat: String, limit: Int): Flow<List<Message>> =
         news.filter { it == chat }.onStart { emit(chat) }.conflate()
             .map { json.decodeFromString<List<Message>>(engine.await().messages(chat, limit.toLong())) }
+            .distinctUntilChanged().flowOn(Dispatchers.IO)
+
+    override fun readers(chat: String): Flow<List<Reader>> =
+        news.filter { it == chat }.onStart { emit(chat) }.conflate()
+            .map { json.decodeFromString<List<Reader>>(engine.await().readers(chat)) }
             .distinctUntilChanged().flowOn(Dispatchers.IO)
 
     override fun login(cookies: String) {

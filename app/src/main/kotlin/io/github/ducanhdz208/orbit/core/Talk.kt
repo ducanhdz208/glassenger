@@ -66,6 +66,21 @@ object Talk {
 
     private fun isLarge(message: Message) = message.kind == Message.TEXT && isEmojiOnly(message.text)
 
+    /**
+     * Whose picture stands below which message: below the latest that they have seen, and never below their own.
+     * The keys are the IDs of the messages.
+     */
+    fun heads(messages: List<Message>, readers: List<Reader>): Map<String, List<Reader>> {
+        val said = messages.filter { it.state == Message.SENT && it.kind != Message.INFO }
+        return readers.mapNotNull { reader ->
+            said.lastOrNull { it.ts <= reader.upTo }?.takeIf { it.mine || it.from != reader.id }?.let { it.id to reader }
+        }.groupBy({ it.first }, { it.second })
+    }
+
+    /** Who has seen a message of one's own. */
+    fun seenBy(message: Message, readers: List<Reader>): List<Reader> =
+        if (!message.mine || message.state != Message.SENT) emptyList() else readers.filter { it.upTo >= message.ts }
+
     /** Grows with the silence, but slower and slower: a month needs no page of its own. */
     internal fun room(silence: Long): Int = min(64, 24 + (8 * ln(1.0 + silence.coerceAtLeast(0) / HOUR.toDouble())).toInt())
 

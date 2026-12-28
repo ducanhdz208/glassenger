@@ -62,6 +62,7 @@ CREATE INDEX IF NOT EXISTS orbit_messages_by_time ON orbit_messages (chat, ts);
 CREATE INDEX IF NOT EXISTS orbit_messages_by_otid ON orbit_messages (otid) WHERE otid <> '';
 CREATE TABLE IF NOT EXISTS orbit_media (chat INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (chat, id));
 CREATE TABLE IF NOT EXISTS orbit_reactions (chat INTEGER NOT NULL, id TEXT NOT NULL, person INTEGER NOT NULL, emoji TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (chat, id, person));
+CREATE TABLE IF NOT EXISTS orbit_reads (chat INTEGER NOT NULL, person INTEGER NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (chat, person));
 CREATE TABLE IF NOT EXISTS orbit_tray (person INTEGER PRIMARY KEY, rank INTEGER NOT NULL, note TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS orbit_notes (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 `

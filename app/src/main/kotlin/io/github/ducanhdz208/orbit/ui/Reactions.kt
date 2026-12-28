@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,23 +55,15 @@ private val usual = listOf("❤️", "😆", "😮", "😢", "😠", "👍")
 /** Messenger writes some emoji with and some without the sign that asks for colour. */
 fun sameEmoji(a: String, b: String): Boolean = a.replace("\uFE0F", "") == b.replace("\uFE0F", "")
 
-/** What can be done with a message. [onReact] gets an empty text when the reaction is taken back, and is null where none is possible. */
+/** What stands beside a message: it grows out of it. */
 @Composable
-fun MessageMenu(mine: Boolean, reactions: List<Reaction>, onReact: ((String) -> Unit)?, onCopy: (() -> Unit)?, onClose: () -> Unit) {
-    val palette = LocalPalette.current
+private fun Beside(mine: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    val chosen = reactions.firstOrNull { it.mine }?.emoji.orEmpty()
-    var all by remember { mutableStateOf(false) }
     val rise = remember { Animatable(0f) }
     LaunchedEffect(Unit) { rise.animateTo(1f, spring(0.72f, 700f)) }
     val place = remember(mine, density) { with(density) { Above(mine, 6.dp.roundToPx(), 8.dp.roundToPx(), 100.dp.roundToPx()) } }
-    val ground = if (palette.dark) palette.pressed else palette.ground
-    val react: (String) -> Unit = { emoji ->
-        onClose()
-        onReact?.invoke(if (sameEmoji(emoji, chosen)) "" else emoji)
-    }
     Popup(place, onClose, PopupProperties(focusable = true)) {
-        Column(
+        Box(
             Modifier.padding(10.dp).graphicsLayer {
                 scaleX = 0.7f + 0.3f * rise.value
                 scaleY = scaleX
@@ -79,39 +71,51 @@ fun MessageMenu(mine: Boolean, reactions: List<Reaction>, onReact: ((String) -> 
                 transformOrigin = TransformOrigin(if (mine) 1f else 0f, 1f)
                 clip = false
             },
-            Arrangement.spacedBy(8.dp), if (mine) Alignment.End else Alignment.Start,
-        ) {
-            if (onReact != null) {
-                if (all) {
-                    Column(Modifier.shadow(16.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp)).background(ground).width(312.dp).padding(8.dp)) { EmojiGrid(chosen.ifEmpty { usual[0] }, onChoose = react) }
-                } else {
-                    Row(Modifier.shadow(16.dp, Capsule()).clip(Capsule()).background(ground).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        for (emoji in if (chosen.isEmpty() || usual.any { sameEmoji(it, chosen) }) usual else usual.dropLast(1) + chosen) {
-                            val on = sameEmoji(emoji, chosen)
-                            Box(
-                                Modifier.size(44.dp, 48.dp).clickable(null, null, role = Role.Button) { react(emoji) }.semantics { contentDescription = if (on) "Take back $emoji" else "React with $emoji" },
-                                Alignment.Center,
-                            ) {
-                                Box(Modifier.size(42.dp).clip(CircleShape).background(if (on) palette.fill else Color.Transparent), Alignment.Center) {
-                                    Text(emoji, style = Type.body.copy(fontSize = 27.sp, lineHeight = 34.sp))
-                                }
-                            }
-                        }
-                        Box(Modifier.size(44.dp, 48.dp).clickable(null, null, role = Role.Button) { all = true }.semantics { contentDescription = "More emoji" }, Alignment.Center) {
-                            Box(Modifier.size(34.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(Icons.Plus, null, size = 17.dp, color = palette.secondary) }
-                        }
+        ) { content() }
+    }
+}
+
+/** The emoji for a message. [onReact] gets an empty text when the reaction is taken back. */
+@Composable
+fun ReactionBar(mine: Boolean, reactions: List<Reaction>, onReact: (String) -> Unit, onClose: () -> Unit) = Beside(mine, onClose) {
+    val palette = LocalPalette.current
+    val chosen = reactions.firstOrNull { it.mine }?.emoji.orEmpty()
+    var all by remember { mutableStateOf(false) }
+    val ground = if (palette.dark) palette.pressed else palette.ground
+    val react: (String) -> Unit = { emoji ->
+        onClose()
+        onReact(if (sameEmoji(emoji, chosen)) "" else emoji)
+    }
+    if (all) {
+        Column(Modifier.shadow(16.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp)).background(ground).width(312.dp).padding(8.dp)) { EmojiGrid(chosen.ifEmpty { usual[0] }, onChoose = react) }
+    } else {
+        Row(Modifier.shadow(16.dp, Capsule()).clip(Capsule()).background(ground).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            for (emoji in if (chosen.isEmpty() || usual.any { sameEmoji(it, chosen) }) usual else usual.dropLast(1) + chosen) {
+                val on = sameEmoji(emoji, chosen)
+                Box(
+                    Modifier.size(44.dp, 48.dp).clickable(null, null, role = Role.Button) { react(emoji) }.semantics { contentDescription = if (on) "Take back $emoji" else "React with $emoji" },
+                    Alignment.Center,
+                ) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(if (on) palette.fill else Color.Transparent), Alignment.Center) {
+                        Text(emoji, style = Type.body.copy(fontSize = 27.sp, lineHeight = 34.sp))
                     }
                 }
             }
-            Column(
-                Modifier.shadow(16.dp, RoundedRectangle(20.dp)).clip(RoundedRectangle(20.dp)).background(ground), horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
-            ) {
-                for (one in reactions) {
-                    val who = listOf(if (one.mine) "You" else "", one.who).filter { it.isNotEmpty() }.joinToString(", ")
-                    if (who.isNotEmpty()) Text("${one.emoji}  $who", Modifier.padding(horizontal = 16.dp, vertical = 9.dp), Type.subhead, maxLines = 2)
-                }
-                if (onCopy != null) Box(Modifier.clickable(role = Role.Button) { onClose(); onCopy() }.heightIn(min = 44.dp).padding(horizontal = 18.dp), Alignment.Center) { Text("Copy", style = Type.subheadStrong) }
+            Box(Modifier.size(44.dp, 48.dp).clickable(null, null, role = Role.Button) { all = true }.semantics { contentDescription = "More emoji" }, Alignment.Center) {
+                Box(Modifier.size(34.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(Icons.Plus, null, size = 17.dp, color = palette.secondary) }
             }
+        }
+    }
+}
+
+/** Whose reactions they are. */
+@Composable
+fun WhoReacted(mine: Boolean, reactions: List<Reaction>, onClose: () -> Unit) = Beside(mine, onClose) {
+    val palette = LocalPalette.current
+    Column(Modifier.shadow(16.dp, RoundedRectangle(20.dp)).clip(RoundedRectangle(20.dp)).background(if (palette.dark) palette.pressed else palette.ground).widthIn(min = 120.dp, max = 280.dp).padding(vertical = 5.dp)) {
+        for (one in reactions) {
+            val who = listOf(if (one.mine) "You" else "", one.who).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { "Somebody" }
+            Text("${one.emoji}  $who", Modifier.padding(horizontal = 16.dp, vertical = 7.dp), Type.subhead, maxLines = 3)
         }
     }
 }
