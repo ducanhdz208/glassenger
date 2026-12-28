@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS orbit_messages (
 CREATE INDEX IF NOT EXISTS orbit_messages_by_time ON orbit_messages (chat, ts);
 CREATE INDEX IF NOT EXISTS orbit_messages_by_otid ON orbit_messages (otid) WHERE otid <> '';
 CREATE TABLE IF NOT EXISTS orbit_media (chat INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (chat, id));
+CREATE TABLE IF NOT EXISTS orbit_reactions (chat INTEGER NOT NULL, id TEXT NOT NULL, person INTEGER NOT NULL, emoji TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (chat, id, person));
 CREATE TABLE IF NOT EXISTS orbit_notes (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 `
 
@@ -105,7 +106,10 @@ INSERT OR IGNORE INTO orbit_notes VALUES ('asked again', '1');
 -- Up to 0.2.1 encrypted pictures were stored without their keys. The history has them, so it is read once more.
 UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'pictures again')
 	AND id IN (SELECT chat FROM orbit_messages WHERE kind IN ('Photo', 'Sticker') AND url = '');
-INSERT OR IGNORE INTO orbit_notes VALUES ('pictures again', '1');`
+INSERT OR IGNORE INTO orbit_notes VALUES ('pictures again', '1');
+-- Up to 0.3.1 reactions were left out.
+UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'reactions again');
+INSERT OR IGNORE INTO orbit_notes VALUES ('reactions again', '1');`
 
 func addColumns(db *sql.DB) error {
 	for _, c := range laterColumns {
@@ -147,6 +151,8 @@ type message struct {
 	Width  int64
 	Height int64
 	Media  *media // what is needed to open an encrypted picture
+	// Reactions that came along out of the history, by person.
+	Reactions map[int64]string
 }
 
 // put stores a message. A message that was sent from here comes back from Facebook with an ID of
@@ -176,6 +182,11 @@ func put(tx *sql.Tx, self int64, m message) error {
 		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State, m.Width, m.Height)
 	if err != nil {
 		return err
+	}
+	for person, emoji := range m.Reactions {
+		if err = react(tx, m.Chat, m.ID, person, emoji, m.TS); err != nil {
+			return err
+		}
 	}
 	if m.Sender != self && m.Kind != kindInfo {
 		if _, err = tx.Exec(`UPDATE orbit_people SET seen = max(seen, ?) WHERE id = ?`, m.TS, m.Sender); err != nil {
@@ -295,6 +306,8 @@ type Message struct {
 	Width  int64  `json:"width"`
 	Height int64  `json:"height"`
 	State  int    `json:"state"`
+
+	Reactions []Reaction `json:"reactions,omitempty"`
 }
 
 // hidden folders hold message requests, spam, archived chats and old chats that were replaced by an encrypted one.
@@ -369,7 +382,15 @@ func (s *archive) chats() ([]Chat, error) {
 }
 
 func (s *archive) messages(chat int64, limit int) ([]Message, error) {
-	return s.said(chat, limit, "")
+	list, err := s.said(chat, limit, "")
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.reactions(chat)
+	for i := range list {
+		list[i].Reactions = all[list[i].ID]
+	}
+	return list, err
 }
 
 // said reads messages of a chat, all of them or those that fit the condition.

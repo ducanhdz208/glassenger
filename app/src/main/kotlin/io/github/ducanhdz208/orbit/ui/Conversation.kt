@@ -10,8 +10,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
@@ -130,7 +128,7 @@ private const val PAGE = 60
 
 /** One chat: their words on the left beside their picture, one's own on the right in the colour of the chat. */
 @Composable
-fun Conversation(chat: Chat, onBack: () -> Unit) {
+fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val messenger = LocalContext.current.orbit.messenger
     val palette = LocalPalette.current
     val density = LocalDensity.current
@@ -148,7 +146,6 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
     var beginning by remember { mutableStateOf<String?>(null) }
     var bottom by remember { mutableIntStateOf(0) }
     var picture by remember { mutableStateOf<String?>(null) }
-    var info by rememberSaveable { mutableStateOf(false) }
     val look = lookOf(chat.id)
     val busy = look.scene != Scene.PLAIN
 
@@ -203,16 +200,13 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
             }
         }
         TopEdge(page, below = 88, full = 0.72f, tint = if (busy) 0.35f else 0.97f)
-        Header(chat, page, onBack) { info = true }
+        Header(chat, page, onBack, onInfo)
         Composer(
             chat, page, look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } },
             Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).imePadding().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 8.dp)
                 .onSizeChanged { bottom = it.height },
         ) { text -> scope.launch { messenger.send(chat.id, text) } }
     } }
-    AnimatedVisibility(
-        info, enter = slideInHorizontally(spring(0.9f, 380f)) { it } + fadeIn(spring(1f, 700f)), exit = slideOutHorizontally(spring(0.95f, 260f)) { it } + fadeOut(spring(1f, 260f)),
-    ) { InfoPage(chat) { info = false } }
     picture?.let { Viewer(it) { picture = null } }
 }
 
@@ -250,7 +244,7 @@ private fun Header(chat: Chat, page: com.kyant.backdrop.Backdrop, onBack: () -> 
                 Box(Modifier.padding(6.dp)) { LiveOrb(chat, 40.dp, now, Modifier.flies(chat.id)) }
                 Column(Modifier.padding(start = 4.dp, end = 18.dp).padding(vertical = 5.dp)) {
                     Text(chat.title, style = Type.subheadStrong, maxLines = 1)
-                    val state = if (chat.id in typing) "typing…" else if (chat.group) null else Talk.active(chat.seen, now)
+                    val state = if (chat.id in typing) "typing…" else Talk.active(chat.seen, now)
                     if (state != null) Text(state, style = Type.caption, color = palette.secondary, maxLines = 1)
                     else if (chat.encrypted) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Lock, null, size = 10.dp, color = palette.secondary)
@@ -289,13 +283,15 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
     var timeShown by remember { mutableStateOf(false) }
     val failed = message.state == Message.FAILED
     val sending = message.state == Message.SENDING
+    val canReact = message.state == Message.SENT && message.kind != Message.UNSENT
+    var choosing by remember { mutableStateOf(false) }
     val address = rememberAddress(chat, message)
     val touch = Modifier.combinedClickable(
         null, null,
-        onLongClickLabel = "Copy",
-        onLongClick = if (message.text.isEmpty()) null else ({
+        onLongClickLabel = "React or copy",
+        onLongClick = if (!canReact && message.text.isEmpty()) null else ({
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", message.text))) }
+            choosing = true
         }),
         onClick = {
             when {
@@ -318,8 +314,9 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
             if (chat.group && line.first && !message.mine) {
                 Aside(message.sender.ifEmpty { "Somebody" }, Modifier.padding(start = if (LocalBusy.current) 4.dp else 12.dp, bottom = 3.dp), Type.caption)
             }
+            Box {
             Column(
-                Modifier.graphicsLayer { alpha = if (sending) 0.55f else 1f }.then(touch),
+                Modifier.padding(bottom = if (message.reactions.isEmpty()) 0.dp else 15.dp).graphicsLayer { alpha = if (sending) 0.55f else 1f }.then(touch),
                 Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start,
             ) {
                 val shape = remember(message.mine, line.first, line.last) { bubble(message.mine, line.first, line.last) }
@@ -328,6 +325,15 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
                 else if (message.url.isEmpty()) Text(
                     message.kind, Modifier.clip(shape).background(if (LocalBusy.current) palette.bubble else palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, palette.secondary,
                 )
+            }
+            if (message.reactions.isNotEmpty()) ReactionPill(message.reactions, Modifier.align(if (message.mine) Alignment.BottomStart else Alignment.BottomEnd).padding(horizontal = 6.dp)) { choosing = true }
+            if (choosing) MessageMenu(
+                message.mine, message.reactions,
+                if (!canReact) null else { emoji ->
+                    scope.launch { context.orbit.messenger.react(chat.id, message.id, emoji)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+                },
+                if (message.text.isEmpty()) null else ({ scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", message.text))) } }),
+            ) { choosing = false }
             }
             if (failed) {
                 Text("Not sent. Tap it to try again.", Modifier.padding(top = 3.dp, end = 4.dp), Type.footnoteStrong, palette.danger)
@@ -392,7 +398,7 @@ private fun Words(message: Message, shape: Shape) {
     val palette = LocalPalette.current
     val words = remember(message.text) { withLinks(message.text) }
     if (remember(message.text) { Talk.isEmojiOnly(message.text) }) {
-        BasicText(words, Modifier.padding(horizontal = 4.dp), style = Type.body.copy(fontSize = 42.sp, lineHeight = 50.sp, color = palette.ink))
+        BasicText(words, Modifier.padding(horizontal = 4.dp), style = Type.body.copy(fontSize = 34.sp, lineHeight = 42.sp, color = palette.ink))
         return
     }
     BasicText(

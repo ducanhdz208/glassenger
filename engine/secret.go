@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strconv"
 
@@ -145,6 +146,14 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 	}
 	if edit := payload.GetContent().GetEditMessage(); edit != nil {
 		return e.change(news.Info, `UPDATE orbit_messages SET text = ? WHERE chat = ? AND id = ?`, edit.GetMessage().GetText(), chatOf(news.Info), edit.GetKey().GetID())
+	}
+	if r := payload.GetContent().GetReactionMessage(); r != nil {
+		e.writing.Lock()
+		err := e.store.write(func(tx *sql.Tx) error {
+			return react(tx, chatOf(news.Info), r.GetKey().GetID(), number(news.Info.Sender.User), r.GetText(), news.Info.Timestamp.UnixMilli())
+		})
+		e.writing.Unlock()
+		return e.told(news.Info, err)
 	}
 	kind, text, isMessage := describeSecret(news)
 	return !isMessage || e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Media: openMedia(payload.GetContent(), nil)})

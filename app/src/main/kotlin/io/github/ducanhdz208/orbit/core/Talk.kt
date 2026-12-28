@@ -48,6 +48,9 @@ object Talk {
                 before.kind != Message.INFO && message.kind != Message.INFO
             val gap = when {
                 paused -> 12
+                // Large emoji have no bubble that keeps them apart.
+                sameVoice && (isLarge(message) || before != null && isLarge(before)) -> 10
+                sameVoice && before?.reactions?.isNotEmpty() == true -> 4
                 sameVoice && silence < 3 * MINUTE -> 2
                 sameVoice -> 6
                 else -> 12
@@ -60,6 +63,8 @@ object Talk {
         }
         return lines
     }
+
+    private fun isLarge(message: Message) = message.kind == Message.TEXT && isEmojiOnly(message.text)
 
     /** Grows with the silence, but slower and slower: a month needs no page of its own. */
     internal fun room(silence: Long): Int = min(64, 24 + (8 * ln(1.0 + silence.coerceAtLeast(0) / HOUR.toDouble())).toInt())

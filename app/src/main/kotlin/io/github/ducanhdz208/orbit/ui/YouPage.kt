@@ -6,7 +6,6 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.Light
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -94,8 +99,12 @@ fun YouPage() {
         }
         Trouble()
 
-        Section("Accent")
-        Card { AccentPicker(settings.look, ::nameOf, { look -> app.settings.update { it.copy(look = look) } }) }
+        Section("Appearance")
+        Card {
+            LightPicker(settings.light, app::setLight)
+            Rule()
+            AccentPicker(settings.look, ::nameOf, { look -> app.settings.update { it.copy(look = look) } })
+        }
 
         Section("Updates")
         Card {
@@ -141,6 +150,26 @@ fun YouPage() {
             "Orbit is not made by Meta. It stands on mautrix-meta and is free software under the AGPL.",
             Modifier.padding(horizontal = 18.dp, vertical = 6.dp), Type.footnote, palette.secondary,
         )
+    }
+}
+
+@Composable
+private fun LightPicker(chosen: Light, onChoose: (Light) -> Unit) {
+    val palette = LocalPalette.current
+    Row(Modifier.fillMaxWidth().selectableGroup().padding(8.dp), Arrangement.spacedBy(4.dp)) {
+        for (light in Light.entries) {
+            val on = light == chosen
+            Box(
+                Modifier.weight(1f).height(44.dp).clip(RoundedRectangle(16.dp)).background(if (on) palette.ink else Color.Transparent)
+                    .selectable(on, role = Role.RadioButton) { onChoose(light) },
+                Alignment.Center,
+            ) {
+                Text(
+                    when (light) { Light.PHONE -> "Automatic"; Light.LIGHT -> "Light"; Light.DARK -> "Dark" },
+                    style = if (on) Type.subheadStrong else Type.subhead, color = if (on) palette.ground else palette.ink, maxLines = 1,
+                )
+            }
+        }
     }
 }
 

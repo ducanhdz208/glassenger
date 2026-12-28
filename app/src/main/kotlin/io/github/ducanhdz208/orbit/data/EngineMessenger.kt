@@ -211,6 +211,10 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         runCatching { engine.await().mute(chat, on) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
+    override suspend fun react(chat: String, message: String, emoji: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().react(chat, message, emoji) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
     override fun info(chat: String): Flow<ChatInfo> =
         news.filter { it == chat || it == CHATS }.onStart { emit(chat) }.conflate()
             .map { json.decodeFromString<ChatInfo>(engine.await().info(chat)) }

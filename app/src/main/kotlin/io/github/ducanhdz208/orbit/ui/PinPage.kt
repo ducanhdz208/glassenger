@@ -68,7 +68,7 @@ private const val DIGITS = 6
  * and nothing is sent before the button is tapped.
  */
 @Composable
-fun PinPage(onClose: () -> Unit) {
+fun PinPage(shown: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
     val messenger = context.orbit.messenger
     val palette = LocalPalette.current
@@ -98,7 +98,8 @@ fun PinPage(onClose: () -> Unit) {
         }
     }
 
-    BackHandler { if (!busy) onClose() }
+    // Not while it slides away: that would swallow the next step back.
+    BackHandler(shown) { if (!busy) onClose() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Column(
         // Swallows touches, or they would reach the page below.

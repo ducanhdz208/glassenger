@@ -250,6 +250,7 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 		Media: openMedia(content.GetConsumerApplication().GetPayload().GetContent(), old.Attachments),
 	}
 	var edited int64
+	reacted := make(map[int64]int64)
 	for _, later := range old.Supplementals {
 		if later == nil {
 			continue
@@ -264,6 +265,14 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 			return m, true
 		}
 		at := later.Message.GetMetadata().GetTimestampMS()
+		if r := payload.GetContent().GetReactionMessage(); r != nil {
+			if who := number(later.Message.GetMetadata().GetSenderID()); at >= reacted[who] {
+				if m.Reactions == nil {
+					m.Reactions = make(map[int64]string)
+				}
+				m.Reactions[who], reacted[who] = r.GetText(), at
+			}
+		}
 		if edit := payload.GetContent().GetEditMessage(); edit.GetMessage() != nil && at >= edited && number(later.Message.GetMetadata().GetSenderID()) == m.Sender {
 			m.Text, edited = edit.GetMessage().GetText(), at
 		}

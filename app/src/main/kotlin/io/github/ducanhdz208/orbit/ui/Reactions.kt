@@ -1,0 +1,145 @@
+package io.github.ducanhdz208.orbit.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import com.kyant.shapes.Capsule
+import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.core.Reaction
+import io.github.ducanhdz208.orbit.ui.parts.Icon
+import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+import io.github.ducanhdz208.orbit.ui.theme.Type
+
+/** The six that Messenger offers first. */
+private val usual = listOf("❤️", "😆", "😮", "😢", "😠", "👍")
+
+/** Messenger writes some emoji with and some without the sign that asks for colour. */
+fun sameEmoji(a: String, b: String): Boolean = a.replace("\uFE0F", "") == b.replace("\uFE0F", "")
+
+/** What can be done with a message. [onReact] gets an empty text when the reaction is taken back, and is null where none is possible. */
+@Composable
+fun MessageMenu(mine: Boolean, reactions: List<Reaction>, onReact: ((String) -> Unit)?, onCopy: (() -> Unit)?, onClose: () -> Unit) {
+    val palette = LocalPalette.current
+    val density = LocalDensity.current
+    val chosen = reactions.firstOrNull { it.mine }?.emoji.orEmpty()
+    var all by remember { mutableStateOf(false) }
+    val rise = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { rise.animateTo(1f, spring(0.72f, 700f)) }
+    val place = remember(mine, density) { with(density) { Above(mine, 6.dp.roundToPx(), 8.dp.roundToPx(), 100.dp.roundToPx()) } }
+    val ground = if (palette.dark) palette.pressed else palette.ground
+    val react: (String) -> Unit = { emoji ->
+        onClose()
+        onReact?.invoke(if (sameEmoji(emoji, chosen)) "" else emoji)
+    }
+    Popup(place, onClose, PopupProperties(focusable = true)) {
+        Column(
+            Modifier.padding(10.dp).graphicsLayer {
+                scaleX = 0.7f + 0.3f * rise.value
+                scaleY = scaleX
+                alpha = (rise.value * 1.6f).coerceIn(0f, 1f)
+                transformOrigin = TransformOrigin(if (mine) 1f else 0f, 1f)
+                clip = false
+            },
+            Arrangement.spacedBy(8.dp), if (mine) Alignment.End else Alignment.Start,
+        ) {
+            if (onReact != null) {
+                if (all) {
+                    Column(Modifier.shadow(16.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp)).background(ground).width(312.dp).padding(8.dp)) { EmojiGrid(chosen.ifEmpty { usual[0] }, onChoose = react) }
+                } else {
+                    Row(Modifier.shadow(16.dp, Capsule()).clip(Capsule()).background(ground).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        for (emoji in if (chosen.isEmpty() || usual.any { sameEmoji(it, chosen) }) usual else usual.dropLast(1) + chosen) {
+                            val on = sameEmoji(emoji, chosen)
+                            Box(
+                                Modifier.size(44.dp, 48.dp).clickable(null, null, role = Role.Button) { react(emoji) }.semantics { contentDescription = if (on) "Take back $emoji" else "React with $emoji" },
+                                Alignment.Center,
+                            ) {
+                                Box(Modifier.size(42.dp).clip(CircleShape).background(if (on) palette.fill else Color.Transparent), Alignment.Center) {
+                                    Text(emoji, style = Type.body.copy(fontSize = 27.sp, lineHeight = 34.sp))
+                                }
+                            }
+                        }
+                        Box(Modifier.size(44.dp, 48.dp).clickable(null, null, role = Role.Button) { all = true }.semantics { contentDescription = "More emoji" }, Alignment.Center) {
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(Icons.Plus, null, size = 17.dp, color = palette.secondary) }
+                        }
+                    }
+                }
+            }
+            Column(
+                Modifier.shadow(16.dp, RoundedRectangle(20.dp)).clip(RoundedRectangle(20.dp)).background(ground), horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+            ) {
+                for (one in reactions) {
+                    val who = listOf(if (one.mine) "You" else "", one.who).filter { it.isNotEmpty() }.joinToString(", ")
+                    if (who.isNotEmpty()) Text("${one.emoji}  $who", Modifier.padding(horizontal = 16.dp, vertical = 9.dp), Type.subhead, maxLines = 2)
+                }
+                if (onCopy != null) Box(Modifier.clickable(role = Role.Button) { onClose(); onCopy() }.heightIn(min = 44.dp).padding(horizontal = 18.dp), Alignment.Center) { Text("Copy", style = Type.subheadStrong) }
+            }
+        }
+    }
+}
+
+/** Above the message, or below it where the header would be in the way. */
+private class Above(val mine: Boolean, val gap: Int, val edge: Int, val top: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = if (mine) anchorBounds.right - popupContentSize.width else anchorBounds.left
+        val above = anchorBounds.top - popupContentSize.height + gap
+        val y = if (above >= top) above else anchorBounds.bottom - gap
+        return IntOffset(
+            x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+            y.coerceIn(top, (windowSize.height - popupContentSize.height - edge).coerceAtLeast(top)),
+        )
+    }
+}
+
+/** The reactions, on the lower edge of what they are about. */
+@Composable
+fun ReactionPill(reactions: List<Reaction>, modifier: Modifier, tap: () -> Unit) {
+    val palette = LocalPalette.current
+    val count = reactions.sumOf { it.count }
+    Row(
+        modifier.clip(Capsule()).background(palette.bubble).border(1.5.dp, palette.ground, Capsule()).clickable(role = Role.Button, onClick = tap)
+            .semantics(mergeDescendants = true) {}.padding(horizontal = 7.dp, vertical = 3.dp),
+        Arrangement.spacedBy(2.dp), Alignment.CenterVertically,
+    ) {
+        for (one in reactions.take(3)) Text(one.emoji, style = Type.caption.copy(fontSize = 13.sp, lineHeight = 18.sp))
+        if (count > 1) Text("$count", Modifier.padding(start = 2.dp), Type.caption, palette.secondary)
+    }
+}

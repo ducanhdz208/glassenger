@@ -36,9 +36,9 @@ fun rememberNow(): Long {
 
 /** An orb with a green dot while the person is there. */
 @Composable
-fun LiveOrb(chat: Chat, size: Dp, now: Long, modifier: Modifier = Modifier) = Box {
-    Orb(chat, size, modifier)
-    if (!chat.group && Talk.isHere(chat.seen, now)) HereDot(size)
+fun LiveOrb(chat: Chat, size: Dp, now: Long, modifier: Modifier = Modifier, lit: Boolean = false) = Box {
+    Orb(chat, size, modifier, lit)
+    if (Talk.isHere(chat.seen, now)) HereDot(size)
 }
 
 @Composable

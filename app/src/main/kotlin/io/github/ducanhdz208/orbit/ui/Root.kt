@@ -5,6 +5,8 @@ package io.github.ducanhdz208.orbit.ui
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -92,6 +94,7 @@ private fun Pages() {
     var flying by remember { mutableStateOf(open) }
     val motion = remember { SeekableTransitionState(open) }
     val saved = rememberSaveableStateHolder()
+    var info by rememberSaveable { mutableStateOf(false) }
     var unlocking by rememberSaveable { mutableStateOf(false) }
     val unlock = remember { { unlocking = true } }
 
@@ -106,6 +109,7 @@ private fun Pages() {
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     SharedTransitionLayout(Modifier.fillMaxSize().background(LocalPalette.current.ground)) {
         rememberTransition(motion, "pages").AnimatedContent(
             transitionSpec = {
@@ -125,13 +129,25 @@ private fun Pages() {
                         }
                     } else {
                         TintedTheme(lookOf(id).tint ?: remember(id) { Tint.of(id) }) {
-                            Conversation(chats?.firstOrNull { it.id == id } ?: Chat(id)) { open = null }
+                            Conversation(chats?.firstOrNull { it.id == id } ?: Chat(id), { info = true }) { open = null }
                         }
                     }
                 }
             }
         }
-        AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)), exit = fadeOut(tween(TRAVEL))) { PinPage { unlocking = false } }
+    }
+    // Above everything that flies: an orb on its way into the chat must not be seen on this page.
+    val about = remember { mutableStateOf(open) }.apply { if (open != null) value = open }.value
+    AnimatedVisibility(
+        info && open != null, enter = slideInHorizontally(spring(0.9f, 380f)) { it } + fadeIn(spring(1f, 700f)),
+        exit = slideOutHorizontally(spring(1f, 520f)) { it } + fadeOut(spring(1f, 520f)),
+    ) {
+        if (about != null) TintedTheme(lookOf(about).tint ?: remember(about) { Tint.of(about) }) {
+            // A second tap on the same spot means the button of the chat below.
+            InfoPage(chats?.firstOrNull { it.id == about } ?: Chat(about), info) { if (info) info = false else open = null }
+        }
+    }
+    AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)), exit = fadeOut(tween(TRAVEL))) { PinPage(unlocking) { unlocking = false } }
     }
 }
 

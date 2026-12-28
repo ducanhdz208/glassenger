@@ -30,9 +30,9 @@ class FieldTest {
             for ((i, a) in spots.withIndex()) {
                 assertTrue("$count on $width x $height leaves at the side", abs(a.x) + a.size / 2 <= width / 2 + 0.5f)
                 assertTrue("$count on $width x $height leaves at the end", abs(a.y) + (a.size + Field.LABEL) / 2 <= height / 2 + 0.5f)
-                assertTrue("covers the middle: $a", abs(a.x) + 0.1f >= (max(a.size, 76f) + 74f) / 2 - 1f || abs(a.y) + 0.1f >= (a.size + Field.LABEL + 74f) / 2 - 1f)
+                assertTrue("covers the middle: $a", abs(a.x) + 0.1f >= (max(a.size, Field.LABEL_WIDTH) + Field.CENTRE) / 2 - 1f || abs(a.y) + 0.1f >= (a.size + Field.LABEL + 74f) / 2 - 1f)
                 for (b in spots.drop(i + 1)) {
-                    val apart = max(abs(a.x - b.x) - (max(a.size, 76f) + max(b.size, 76f)) / 2, abs(a.y - b.y) - (a.size + b.size + 2 * Field.LABEL) / 2)
+                    val apart = max(abs(a.x - b.x) - (max(a.size, Field.LABEL_WIDTH) + max(b.size, Field.LABEL_WIDTH)) / 2, abs(a.y - b.y) - (a.size + b.size + 2 * Field.LABEL) / 2)
                     assertTrue("$count on $width x $height, seed $seed: overlap of ${-apart}", apart > -1.1f)
                 }
             }
@@ -40,14 +40,17 @@ class FieldTest {
     }
 
     @Test
-    fun `usual phones have room for sixteen`() = phones.dropLast(1).forEach { (width, height) -> assertEquals("$width x $height", 16, Field.room(width, height)) }
+    fun `usual phones have eight seats or ten`() = phones.dropLast(1).forEach { (width, height) -> assertEquals("$width x $height", if (height >= 545f) 10 else 8, Field.room(width, height)) }
+
+    @Test
+    fun `a phone on its side still shows somebody`() = assertTrue(Field.room(780f, 180f) >= 4)
 
     @Test
     fun `the latest are larger and closer`() {
-        val spots = Field.place(people(12, 3), 376f, 600f)
+        val spots = Field.place(people(10, 3), 376f, 600f)
         assertTrue(spots.first().size > spots.last().size)
         val near = spots.take(4).map { hypot(it.x, it.y) }.average()
-        val far = spots.drop(10).map { hypot(it.x, it.y) }.average()
+        val far = spots.drop(4).map { hypot(it.x, it.y) }.average()
         assertTrue("$near is not closer than $far", near < far)
     }
 
@@ -88,6 +91,12 @@ class TalkTest {
     fun `keys are unique, or the list would crash`() {
         val lines = lines(say("a", noon - 48 * 60 * minute), say("b", noon - 24 * 60 * minute), say("c", noon), say("d", noon + 90 * minute))
         assertEquals(lines.size, lines.map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun `large emoji keep apart`() {
+        val said = lines(say("👍", noon), say("👍 ", noon + 1000), say("c", noon + 2000), say("d", noon + 3000)).filterIsInstance<Line.Said>()
+        assertTrue("${said.map { it.gap }}", said[1].gap > said[3].gap && said[2].gap > said[3].gap)
     }
 
     @Test

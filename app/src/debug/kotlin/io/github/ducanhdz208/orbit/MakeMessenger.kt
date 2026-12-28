@@ -14,6 +14,7 @@ import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Messenger
+import io.github.ducanhdz208.orbit.core.Reaction
 import io.github.ducanhdz208.orbit.core.Unlocked
 import io.github.ducanhdz208.orbit.data.EngineMessenger
 import kotlinx.coroutines.CoroutineScope
@@ -74,7 +75,7 @@ private class Pretend(private val account: String, private val page: String) : M
                 "${100200300L + index * 7717L}", name, snippet = words, activity = now - (index * index * 11L + 2) * minute, unread = index in listOf(0, 1),
                 encrypted = index % 3 != 1, group = name in groups, mine = index % 4 == 2, muted = index in listOf(5, 10), pinned = index == 0,
                 sender = if (name in groups) "Linh" else "",
-                seen = when (index) { 0 -> now + 10 * minute; 2 -> now - 12 * minute; 4 -> now + 10 * minute; 6 -> now - 180 * minute; else -> 0 },
+                seen = when (index) { 0 -> now + 10 * minute; 2 -> now - 12 * minute; 1, 4 -> now + 10 * minute; 6 -> now - 180 * minute; else -> 0 },
                 // Dead addresses, as Facebook gives them: the spare one, or the faces, have to step in.
                 picture = if (index in listOf(2, 3, 5)) "http://127.0.0.1:9/dead" else "", spare = if (index == 2) page else "",
                 faces = if (index == 5) listOf(page, page) else emptyList(),
@@ -107,7 +108,7 @@ private class Pretend(private val account: String, private val page: String) : M
         return lines.mapIndexed { index, (who, text) -> Message("${chat.id}-$index", who, "$who!", "", who == "Me", chat.activity - (90 - index * 7) * minute, text = text) } +
             Message("${chat.id}-i", "Linh", "Linh!", "", false, chat.activity - 88 * minute, Message.INFO, "Linh named the group ${chat.name}") +
             Message("${chat.id}-p", "Tuấn", "Tuấn!", "", false, chat.activity - 8 * minute, Message.PHOTO, url = page, width = 540, height = 900) +
-            Message("${chat.id}-q", "Tuấn", "Tuấn!", "", false, chat.activity - 7 * minute, text = "question 3") +
+            Message("${chat.id}-q", "Tuấn", "Tuấn!", "", false, chat.activity - 7 * minute, text = "question 3", reactions = listOf(Reaction("😆", 2, who = "Linh, Kiên"), Reaction("❤️", who = "Mai"))) +
             Message("${chat.id}-l", "Kiên", "Kiên!", "", false, chat.activity, text = chat.snippet)
     }
 
@@ -164,6 +165,19 @@ private class Pretend(private val account: String, private val page: String) : M
 
     override suspend fun mute(chat: String, on: Boolean): String? {
         chats.update { list -> list?.map { if (it.id == chat) it.copy(muted = on) else it } }
+        return null
+    }
+
+    override suspend fun react(chat: String, message: String, emoji: String): String? {
+        said.update { all ->
+            all + (chat to all[chat].orEmpty().map { one ->
+                if (one.id != message) one else {
+                    val others = one.reactions.mapNotNull { if (!it.mine) it else if (it.count > 1) it.copy(count = it.count - 1, mine = false) else null }
+                    val same = others.firstOrNull { it.emoji == emoji }
+                    one.copy(reactions = if (emoji.isEmpty()) others else if (same != null) others.map { if (it === same) it.copy(count = it.count + 1, mine = true) else it } else others + Reaction(emoji, mine = true))
+                }
+            })
+        }
         return null
     }
 

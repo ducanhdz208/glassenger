@@ -2,6 +2,7 @@ package io.github.ducanhdz208.orbit
 
 import android.app.Activity
 import android.app.Application
+import android.app.UiModeManager
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
@@ -22,9 +23,14 @@ import kotlinx.serialization.Serializable
 import java.io.File
 import java.time.LocalTime
 
+/** Whether Orbit is light or dark, or goes with the phone. */
+@Serializable
+enum class Light { PHONE, LIGHT, DARK }
+
 @Serializable
 data class Settings(
     val look: Look = Look.DUSK, // only its accent is used
+    val light: Light = Light.PHONE,
     val autoUpdate: Boolean = true,
     val pinLater: Set<String> = emptySet(), // the accounts whose reminder in the chat list was put away
 )
@@ -40,6 +46,18 @@ class OrbitApp : Application() {
     val updates by lazy { Updates(this, scope) }
     val looks by lazy { Looks(this, scope) }
     val settings by lazy { JsonStore(File(filesDir, "settings.json"), Settings.serializer(), Settings(), scope) }
+
+    /** Android keeps this and starts the app with it, so that nothing flashes in the wrong colour. */
+    fun setLight(light: Light) {
+        settings.update { it.copy(light = light) }
+        getSystemService(UiModeManager::class.java)?.setApplicationNightMode(
+            when (light) {
+                Light.PHONE -> UiModeManager.MODE_NIGHT_AUTO
+                Light.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                Light.DARK -> UiModeManager.MODE_NIGHT_YES
+            },
+        )
+    }
 
     private val notes = ArrayDeque<String>()
 

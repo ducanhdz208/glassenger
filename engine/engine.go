@@ -75,6 +75,9 @@ type Engine struct {
 	now       status
 	newDevice bool // registering twice in one go would only annoy Facebook
 
+	watching context.Context // the connection for which it is listened who is there, see here.go
+	present  map[int64]bool  // who is there now
+
 	unlocking sync.Mutex // one PIN at a time: Messenger counts the tries
 	reading   sync.Mutex // one page of the history at a time
 
@@ -241,6 +244,7 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
 		go e.guard("encryption", func() { e.connectSecret(ctx, client) })
 		go e.guard("presence", func() { e.sayPresent(ctx, client) })
+		go e.guard("presence", func() { e.watch(ctx, client) })
 		go e.guard("pictures", func() { e.fetchPictures(ctx, client) })
 	case *messagix.ReconnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
@@ -305,6 +309,9 @@ func (e *Engine) Me() string {
 // Chats is the chat list as JSON, the latest first.
 func (e *Engine) Chats() (string, error) {
 	list, err := e.store.chats()
+	if err == nil {
+		err = e.showHere(list)
+	}
 	return toJSON(list), err
 }
 
@@ -342,7 +349,7 @@ func (e *Engine) Forget() error {
 	e.store.self = 0
 	_ = os.RemoveAll(e.pictures)
 	err := e.store.write(func(tx *sql.Tx) error {
-		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "notes"} {
+		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "reactions", "notes"} {
 			if _, err := tx.Exec("DELETE FROM orbit_" + name); err != nil {
 				return err
 			}

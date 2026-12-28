@@ -85,7 +85,9 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
     val account = app.accounts.seat.collectAsStateWithLifecycle().value.key
     val list = rememberLazyListState()
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
-    val people = remember(chats) { chats.orEmpty().filter { !it.group }.take(12) }
+    val now = rememberNow()
+    // Who is there comes first, as in Messenger.
+    val people = remember(chats, now) { chats.orEmpty().filter { !it.group }.sortedByDescending { Talk.isHere(it.seen, now) }.take(12) }
     val unread = remember(chats) { chats.orEmpty().count { it.unread } }
     val shown = remember(chats, filter) {
         chats.orEmpty().filter { filter == Filter.ALL || filter == Filter.UNREAD && it.unread || filter == Filter.GROUPS && it.group }

@@ -60,6 +60,7 @@ data class Message(
     val width: Int = 0,
     val height: Int = 0,
     val state: Int = SENT,
+    val reactions: List<Reaction> = emptyList(),
 ) {
     /** The picture is encrypted, and [Messenger.media] opens it. */
     val isSecret: Boolean get() = url.startsWith("orbit:")
@@ -77,6 +78,11 @@ data class Message(
         const val UNSENT = "Unsent message"
     }
 }
+
+/** One emoji on a message: from how many, whether oneself is among them, and the names of the others. */
+@Immutable
+@Serializable
+data class Reaction(val emoji: String, val count: Int = 1, val mine: Boolean = false, val who: String = "")
 
 /** How the connection stands. */
 @Immutable
@@ -150,6 +156,8 @@ interface Messenger {
 
     /** Null when it went well, otherwise what to tell the person. */
     suspend fun mute(chat: String, on: Boolean): String?
+    /** Puts an emoji on a message, or takes it back when it is empty. Null when it went well, otherwise what to tell the person. */
+    suspend fun react(chat: String, message: String, emoji: String): String?
     fun info(chat: String): Flow<ChatInfo>
 
     /** The picture of a chat could not be loaded. */

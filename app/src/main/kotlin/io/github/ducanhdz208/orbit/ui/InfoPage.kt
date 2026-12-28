@@ -85,7 +85,7 @@ import kotlinx.coroutines.launch
 
 /** Everything about one chat: who is in it, how it looks, and what pictures were sent. */
 @Composable
-fun InfoPage(chat: Chat, onClose: () -> Unit) {
+fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
     val app = context.orbit
     val palette = LocalPalette.current
@@ -97,8 +97,9 @@ fun InfoPage(chat: Chat, onClose: () -> Unit) {
     var picture by remember { mutableStateOf<String?>(null) }
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) app.scope.launch { app.looks.usePhoto(key, uri) } }
 
-    BackHandler(onBack = onClose)
-    Box(Modifier.fillMaxSize().background(palette.ground).pointerInput(Unit) {}, Alignment.TopCenter) {
+    // Neither back nor a tap may be held up by a page that is already on its way out.
+    BackHandler(shown, onClose)
+    Box(Modifier.fillMaxSize().background(palette.ground).then(if (shown) Modifier.pointerInput(Unit) {} else Modifier), Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = 640.dp).fillMaxSize(),
             contentPadding = PaddingValues(top = topRoom() + 28.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 28.dp),
@@ -113,7 +114,7 @@ fun InfoPage(chat: Chat, onClose: () -> Unit) {
                         info.name.isNotEmpty() && info.name != chat.title -> info.name
                         else -> ""
                     }
-                    if (!chat.group) Talk.active(chat.seen, now)?.let { Text(it, style = Type.subhead, color = palette.secondary) }
+                    Talk.active(chat.seen, now)?.let { Text(it, style = Type.subhead, color = palette.secondary) }
                     if (below.isNotEmpty()) Text(below, style = Type.subhead, color = palette.secondary, align = TextAlign.Center)
                     if (chat.encrypted) Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
                         Icon(Icons.Lock, null, size = 11.dp, color = palette.secondary)

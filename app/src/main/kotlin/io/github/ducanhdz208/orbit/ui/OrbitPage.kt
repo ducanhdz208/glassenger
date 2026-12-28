@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -51,7 +53,8 @@ import io.github.ducanhdz208.orbit.core.Field
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Spot
 import io.github.ducanhdz208.orbit.orbit
-import io.github.ducanhdz208.orbit.ui.parts.Orb
+import io.github.ducanhdz208.orbit.ui.parts.LiveOrb
+import io.github.ducanhdz208.orbit.ui.parts.rememberNow
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.ball
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
@@ -75,8 +78,17 @@ fun OrbitPage(chats: List<Chat>?, onYou: () -> Unit, onOpen: (Chat) -> Unit) {
                 chats.orEmpty().sortedByDescending { it.unread }.take(Field.room(width, height))
             }
             val spots = remember(shown.map { it.id }, width, height) { Field.place(shown.map { it.id }, width, height) }
+            val paths = remember(shown.size, width, height) { Field.paths(shown.size, width, height) }
+            Box(
+                Modifier.fillMaxSize().drawBehind {
+                    for (path in paths) drawOval(
+                        palette.rule, Offset(center.x - path.x.dp.toPx(), center.y - path.y.dp.toPx()), Size(path.x.dp.toPx() * 2, path.y.dp.toPx() * 2), style = Stroke(1.dp.toPx()),
+                    )
+                },
+            )
+            val now = rememberNow()
             You(link, onYou)
-            shown.forEachIndexed { index, chat -> key(chat.id) { Floating(chat, spots[index], onOpen) } }
+            shown.forEachIndexed { index, chat -> key(chat.id) { Floating(chat, spots[index], now, onOpen) } }
             if (chats?.isEmpty() == true && link.state in listOf(Link.CONNECTING, Link.ONLINE)) {
                 Text(
                     if (link.state == Link.CONNECTING) "Fetching your chats…" else "No chats yet. They appear here as soon as somebody writes.",
@@ -98,7 +110,7 @@ private fun headline(chats: List<Chat>?, link: Link): String {
 }
 
 @Composable
-private fun Floating(chat: Chat, spot: Spot, onOpen: (Chat) -> Unit) {
+private fun Floating(chat: Chat, spot: Spot, now: Long, onOpen: (Chat) -> Unit) {
     val palette = LocalPalette.current
     val density = LocalDensity.current.density
     val glide = spring<Float>(0.78f, 260f)
@@ -126,16 +138,16 @@ private fun Floating(chat: Chat, spot: Spot, onOpen: (Chat) -> Unit) {
                 contentDescription = if (chat.unread) "${chat.title}, new: ${chat.snippet}" else chat.title
                 onClick("Open chat") { onOpen(chat); true }
             },
-        Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally,
+        Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
     ) {
         // The orb is laid out in its final size and scaled while it grows, so nothing around it is measured again.
-        Orb(
-            chat, spot.size.dp,
+        LiveOrb(
+            chat, spot.size.dp, now,
             Modifier.graphicsLayer { (size.value / spot.size).let { scaleX = it; scaleY = it }; clip = false }.flies(chat.id), lit = chat.unread,
         )
         Text(
-            chat.short, Modifier.width(78.dp), if (chat.unread) Type.footnoteStrong else Type.footnote,
-            if (chat.unread) palette.ink else palette.secondary, TextAlign.Center, maxLines = 1,
+            chat.short, Modifier.width(Field.LABEL_WIDTH.dp), if (chat.unread) Type.subheadStrong else Type.subhead,
+            palette.ink, TextAlign.Center, maxLines = 1,
         )
     }
 }

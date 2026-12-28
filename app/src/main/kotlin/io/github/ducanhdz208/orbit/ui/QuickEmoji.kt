@@ -64,13 +64,13 @@ fun QuickEmoji(emoji: String, onSend: (String) -> Unit, onChange: (String) -> Un
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             onSend(emoji)
             scope.launch {
-                size.snapTo(1.45f)
+                size.snapTo(1.35f)
                 size.animateTo(1f, spring(0.42f, 420f))
             }
         }.semantics { contentDescription = "Send $emoji" },
         Alignment.Center,
     ) {
-        Text(emoji, Modifier.graphicsLayer { scaleX = size.value; scaleY = size.value; clip = false }, Type.body.copy(fontSize = 25.sp, lineHeight = 32.sp))
+        Text(emoji, Modifier.graphicsLayer { scaleX = size.value; scaleY = size.value; clip = false }, Type.body.copy(fontSize = 23.sp, lineHeight = 30.sp))
         if (choosing) {
             val palette = LocalPalette.current
             val rise = with(LocalDensity.current) { (-58).dp.roundToPx() }
