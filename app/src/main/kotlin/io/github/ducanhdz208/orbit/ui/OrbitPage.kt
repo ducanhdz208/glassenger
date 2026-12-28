@@ -72,7 +72,7 @@ import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlin.math.roundToInt
 
-/** The people around you. Who wrote last is close and large. */
+/** The people around you. Those you have talked to most lately are close and large. */
 @Composable
 fun OrbitPage(chats: List<Chat>?, onYou: () -> Unit, onOpen: (Chat) -> Unit) {
     val palette = LocalPalette.current
@@ -83,9 +83,8 @@ fun OrbitPage(chats: List<Chat>?, onYou: () -> Unit, onOpen: (Chat) -> Unit) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp, vertical = 6.dp), Alignment.Center) {
             val width = maxWidth.value
             val height = maxHeight.value
-            // Who has written comes before everybody else, so nobody waits at the edge.
             val shown = remember(chats, width, height) {
-                chats.orEmpty().sortedByDescending { it.unread }.take(Field.room(width, height))
+                chats.orEmpty().sortedByDescending { it.close }.take(Field.room(width, height))
             }
             val spots = remember(shown.map { it.id }, width, height) { Field.place(shown.map { it.id }, width, height) }
             val time = rememberDrift()

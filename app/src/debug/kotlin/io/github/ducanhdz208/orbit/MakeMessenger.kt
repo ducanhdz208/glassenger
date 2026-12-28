@@ -84,6 +84,7 @@ private class Pretend(private val account: String, private val page: String, pri
         val list = names.mapIndexed { index, (name, words) ->
             Chat(
                 "${100200300L + index * 7717L}", name, snippet = words, activity = now - (index * index * 11L + 2) * minute, unread = index in listOf(0, 1),
+                close = if (index in listOf(3, 6, 8, 2, 4, 9)) 30.0 - index else 1.0,
                 encrypted = index % 3 != 1, group = name in groups, mine = index % 4 == 2, muted = index in listOf(5, 10), pinned = index == 0,
                 sender = if (name in groups) "Linh" else "",
                 seen = when (index) { 0 -> now + 10 * minute; 2 -> now - 12 * minute; 1, 4 -> now + 10 * minute; 6 -> now - 180 * minute; else -> 0 },
@@ -194,6 +195,16 @@ private class Pretend(private val account: String, private val page: String, pri
         delay(500)
         // "fail" shows what a message looks like that did not get through.
         settle(chat, message.id, if (message.text == "fail") Message.FAILED else Message.SENT)
+    }
+
+    override suspend fun sendPictures(chat: String, files: List<String>): String? {
+        val new = files.mapIndexed { index, file ->
+            val copy = File(file).copyTo(File(File(file).parentFile, "sent-${System.nanoTime()}.jpg"))
+            Message("new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis() + index, Message.PHOTO, url = "file://$copy", state = Message.SENDING)
+        }
+        said.update { it + (chat to it[chat].orEmpty() + new) }
+        scope.launch { for (message in new) { delay(900); settle(chat, message.id, Message.SENT) } }
+        return null
     }
 
     override suspend fun again(chat: String, message: String) {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -18,6 +19,9 @@ import (
 type archive struct {
 	db   *sql.DB
 	self int64
+
+	closeLock sync.Mutex
+	close     closeness
 }
 
 const (
@@ -126,6 +130,9 @@ INSERT OR IGNORE INTO orbit_notes VALUES ('pictures again', '1');
 -- Up to 0.3.1 reactions were left out.
 UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'reactions again');
 INSERT OR IGNORE INTO orbit_notes VALUES ('reactions again', '1');
+-- Up to 0.11.0 a picture that Facebook had named twice was shown twice.
+DELETE FROM orbit_messages WHERE instr(id, '#') > 0 AND url LIKE 'http%' AND EXISTS (SELECT 1 FROM orbit_messages o WHERE o.chat = orbit_messages.chat
+	AND o.id = substr(orbit_messages.id, 1, instr(orbit_messages.id, '#') - 1) AND substr(o.url, 1, instr(o.url || '?', '?')) = substr(orbit_messages.url, 1, instr(orbit_messages.url || '?', '?')));
 -- Up to 0.10.0 the thumb was shown as the sticker that it is for Facebook.
 UPDATE orbit_messages SET kind = 'Text', text = '👍', url = '' WHERE kind = 'Sticker' AND (url LIKE '%39178562_1505197616293642%' OR url LIKE '%369239%');
 -- Up to 0.9.0 cards had no words.
@@ -287,8 +294,8 @@ func (s *archive) settle(chat int64, id, newID string, ts int64, state int) erro
 		} else {
 			newID = id
 		}
-		_, err := tx.Exec(`UPDATE orbit_messages SET id = ?, state = ?, ts = CASE WHEN ? > 0 THEN ? ELSE ts END WHERE chat = ? AND id = ?`,
-			newID, state, ts, ts, chat, id)
+		_, err := tx.Exec(`UPDATE orbit_messages SET id = ?1, state = ?2, ts = CASE WHEN ?3 > 0 THEN ?3 ELSE ts END,
+			url = CASE WHEN url = ?6 || id THEN ?6 || ?1 ELSE url END WHERE chat = ?4 AND id = ?5`, newID, state, ts, chat, id, secretURL)
 		return err
 	})
 }
@@ -323,7 +330,8 @@ type Chat struct {
 	Muted     bool     `json:"muted"`
 	Pinned    bool     `json:"pinned"`
 	Emoji     string   `json:"emoji"`
-	Seen      int64    `json:"seen"` // when the other one was there the last time, as far as is known
+	Close     float64  `json:"close"` // how much was said there lately, see close.go
+	Seen      int64    `json:"seen"`  // when the other one was there the last time, as far as is known
 }
 
 type Message struct {
@@ -339,6 +347,7 @@ type Message struct {
 	Width  int64  `json:"width"`
 	Height int64  `json:"height"`
 	State  int    `json:"state"`
+	Tag    string `json:"tag,omitempty"` // of an own message: stays the same while the ID changes
 
 	Quote     string     `json:"quote,omitempty"`
 	Link      string     `json:"link,omitempty"`
@@ -358,6 +367,7 @@ const lonely = `(c.folder = 'community' AND c.type IN (18, 21, 23, 27) OR c.fold
 const hidden = `('other', 'spam', 'pending', 'montage', 'hidden', 'legacy', 'disabled', 'blocked', 'community', 'restricted', 'archived', 'e2ee_cutover', 'e2ee_cutover_archived', 'e2ee_cutover_pending', 'e2ee_cutover_other', 'salsa_restricted', 'messenger_marketing_message')`
 
 func (s *archive) chats() ([]Chat, error) {
+	close := s.closest(time.Now())
 	rows, err := s.db.Query(`
 		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.read_to, c.muted, c.pinned, c.emoji, coalesce(f.name, ''), coalesce(f.picture, ''),
 			coalesce(p.name, ''), coalesce(p.picture, ''), coalesce(p.seen, 0), coalesce(own.nick, ''),
@@ -430,6 +440,8 @@ func (s *archive) chats() ([]Chat, error) {
 		c.Unread = c.Activity > readTo && (lastSender == 0 || lastSender != s.self)
 		c.Muted = muted < 0 || muted > now
 		c.Pinned = pinned > 0
+		// Where nothing is stored yet, the last sign of life has to do.
+		c.Close = close[id] + 0.5*faded(float64(now-c.Activity)/86_400_000)
 		list = append(list, c)
 	}
 	return list, rows.Err()
@@ -451,12 +463,12 @@ func (s *archive) messages(chat int64, limit int) ([]Message, error) {
 func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 	rows, err := s.db.Query(`
 		SELECT * FROM (
-			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state, m.quote, m.link,
+			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state, m.quote, m.link, CASE WHEN m.sender = ? THEN m.otid ELSE '' END,
 				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
 			FROM orbit_messages m LEFT JOIN orbit_people p ON p.id = m.sender
 				LEFT JOIN orbit_members n ON n.chat = m.chat AND n.person = m.sender
 			WHERE m.chat = ? `+only+` ORDER BY m.ts DESC, m.id DESC LIMIT ?
-		) ORDER BY 3, 1`, chat, limit)
+		) ORDER BY 3, 1`, s.self, chat, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -465,7 +477,7 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 	for rows.Next() {
 		var m Message
 		var sender int64
-		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.Link, &m.Sender, &m.Face); err != nil {
+		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.Link, &m.Tag, &m.Sender, &m.Face); err != nil {
 			return nil, err
 		}
 		m.Mine = sender == s.self

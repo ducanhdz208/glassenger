@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -30,19 +31,9 @@ func (e *Engine) Send(chat, text string) error {
 		return nil
 	}
 	id := number(chat)
-	kind, _ := e.store.chatType(id)
-	if kind == table.UNKNOWN_THREAD_TYPE {
-		e.meet(id)
-		kind, _ = e.store.chatType(id)
-	}
-	otid := methods.GenerateEpochID()
-	m := message{Chat: id, Sender: e.store.self, TS: time.Now().UnixMilli(), Kind: kindText, Text: text, State: stateSending}
-	if kind.IsWhatsApp() {
-		m.ID = strconv.FormatInt(otid&^deviceKindBits, 10)
-	} else {
-		m.OTID = strconv.FormatInt(otid, 10)
-		m.ID = "local:" + m.OTID
-	}
+	kind := e.kindOf(id)
+	m := e.outgoing(id, kind, time.Now().UnixMilli())
+	m.Kind, m.Text = kindText, text
 	e.writing.Lock()
 	err := e.store.putMessage(m, kind)
 	e.writing.Unlock()
@@ -57,8 +48,8 @@ func (e *Engine) Send(chat, text string) error {
 
 // Again sends a message that failed. It keeps its ID, so it can't arrive twice.
 func (e *Engine) Again(chat, id string) error {
-	m := message{Chat: number(chat), ID: id, Sender: e.store.self, Kind: kindText, State: stateSending}
-	err := e.store.db.QueryRow(`SELECT text, otid FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).Scan(&m.Text, &m.OTID)
+	m := message{Chat: number(chat), ID: id, Sender: e.store.self, State: stateSending}
+	err := e.store.db.QueryRow(`SELECT kind, text, otid, width, height FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).Scan(&m.Kind, &m.Text, &m.OTID, &m.Width, &m.Height)
 	if err != nil {
 		return errors.New("nothing to send again")
 	}
@@ -88,7 +79,11 @@ func (e *Engine) meet(id int64) {
 }
 
 func (e *Engine) deliver(m message, kind table.ThreadType) {
-	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 45*time.Second)
+	patience := 45 * time.Second
+	if m.Kind == kindPhoto {
+		patience = 3 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), patience)
 	defer cancel()
 	newID, at, err := "", int64(0), error(nil)
 	if kind.IsWhatsApp() {
@@ -97,6 +92,10 @@ func (e *Engine) deliver(m message, kind table.ThreadType) {
 		newID, err = e.deliverOpen(ctx, m)
 		if err == nil {
 			at, _ = methods.ParseMessageID(newID)
+			if m.Kind == kindPhoto { // it is looked for under its new name now
+				chat := strconv.FormatInt(m.Chat, 10)
+				_ = os.Link(e.pictureFile(chat, m.ID), e.pictureFile(chat, newID))
+			}
 		}
 	}
 	state := stateSent
@@ -121,17 +120,23 @@ func (e *Engine) deliverOpen(ctx context.Context, m message) (string, error) {
 	if err := client.WaitUntilCanSendMessages(ctx, 15*time.Second); err != nil {
 		return "", err
 	}
-	otid := number(m.OTID)
-	answer, err := client.ExecuteTasks(ctx,
-		&socket.SendMessageTask{
-			ThreadId:         m.Chat,
-			Otid:             otid,
-			Source:           table.MESSENGER_INBOX_IN_THREAD,
-			InitiatingSource: table.FACEBOOK_INBOX,
-			SendType:         table.TEXT,
-			SyncGroup:        1,
-			Text:             m.Text,
-		},
+	task := &socket.SendMessageTask{
+		ThreadId:         m.Chat,
+		Otid:             number(m.OTID),
+		Source:           table.MESSENGER_INBOX_IN_THREAD,
+		InitiatingSource: table.FACEBOOK_INBOX,
+		SendType:         table.TEXT,
+		SyncGroup:        1,
+		Text:             m.Text,
+	}
+	if m.Kind == kindPhoto {
+		picture, err := e.uploadOpen(ctx, client, m)
+		if err != nil {
+			return "", err
+		}
+		task.SendType, task.AttachmentFBIds = table.MEDIA, []int64{picture}
+	}
+	answer, err := client.ExecuteTasks(ctx, task,
 		&socket.ThreadMarkReadTask{ThreadId: m.Chat, LastReadWatermarkTs: time.Now().UnixMilli(), SyncGroup: 1},
 	)
 	if err != nil {
@@ -161,14 +166,19 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 	if secret == nil || !secret.WaitForConnection(15*time.Second) {
 		return 0, errors.New("encrypted chats are not connected")
 	}
+	said := &waConsumerApplication.ConsumerApplication_Content{
+		Content: &waConsumerApplication.ConsumerApplication_Content_MessageText{MessageText: &waCommon.MessageText{Text: proto.String(m.Text)}},
+	}
+	if m.Kind == kindPhoto {
+		var err error
+		if said, err = e.uploadSecret(ctx, secret, m); err != nil {
+			return 0, err
+		}
+	}
 	content := &waConsumerApplication.ConsumerApplication{
 		Payload: &waConsumerApplication.ConsumerApplication_Payload{
 			Payload: &waConsumerApplication.ConsumerApplication_Payload_Content{
-				Content: &waConsumerApplication.ConsumerApplication_Content{
-					Content: &waConsumerApplication.ConsumerApplication_Content_MessageText{
-						MessageText: &waCommon.MessageText{Text: proto.String(m.Text)},
-					},
-				},
+				Content: said,
 			},
 		},
 	}

@@ -2,8 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -95,15 +93,7 @@ var fetching = make(chan struct{}, 3) // no more than three at a time
 
 // Media fetches and opens the picture of an encrypted message and tells the name of the file with it.
 func (e *Engine) Media(chat, id string) (string, error) {
-	var text, detour string
-	if err := e.store.db.QueryRow(`SELECT data FROM orbit_media WHERE chat = ? AND id = ?`, number(chat), id).Scan(&text); err != nil {
-		text = "{}"
-		if e.store.db.QueryRow(`SELECT url FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), id).Scan(&detour) != nil || !strings.HasPrefix(detour, detourPath) {
-			return "", errors.New("this picture is not known")
-		}
-	}
-	name := sha256.Sum256([]byte(chat + "/" + id))
-	file := filepath.Join(e.pictures, hex.EncodeToString(name[:16]))
+	file := e.pictureFile(chat, id)
 	lock, _ := e.opening.LoadOrStore(file, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
 	defer lock.(*sync.Mutex).Unlock()
@@ -111,6 +101,13 @@ func (e *Engine) Media(chat, id string) (string, error) {
 		now := time.Now()
 		_ = os.Chtimes(file, now, now) // it was looked at, so it is kept longer
 		return file, nil
+	}
+	var text, detour string
+	if err := e.store.db.QueryRow(`SELECT data FROM orbit_media WHERE chat = ? AND id = ?`, number(chat), id).Scan(&text); err != nil {
+		text = "{}"
+		if e.store.db.QueryRow(`SELECT url FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), id).Scan(&detour) != nil || !strings.HasPrefix(detour, detourPath) {
+			return "", errors.New("this picture is not known")
+		}
 	}
 	var m media
 	if err := json.Unmarshal([]byte(text), &m); err != nil {
@@ -126,14 +123,7 @@ func (e *Engine) Media(chat, id string) (string, error) {
 		e.log.Err(err).Msg("Could not fetch a picture")
 		return "", errors.New(plain(err))
 	}
-	if err = os.MkdirAll(e.pictures, 0o700); err != nil {
-		return "", err
-	}
-	// Under another name first, or a picture that was cut off would pass for a whole one.
-	if err = os.WriteFile(file+".part", data, 0o600); err != nil {
-		return "", err
-	}
-	return file, os.Rename(file+".part", file)
+	return file, e.keepPicture(file, data)
 }
 
 func (e *Engine) download(ctx context.Context, chat, id string, m *media) ([]byte, error) {

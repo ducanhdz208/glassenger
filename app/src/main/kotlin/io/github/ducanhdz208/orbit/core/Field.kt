@@ -8,7 +8,7 @@ import kotlin.math.min
 data class Spot(val x: Float, val y: Float, val size: Float)
 
 /**
- * Seats around the person: four large ones close by for who wrote last, up to six smaller ones further out. Everybody has
+ * Seats around the person: four large ones close by for those one talks to most, up to six smaller ones further out. Everybody has
  * strayed from their seat a little, each in their own way and always in the same one, so that it looks like a sky and not
  * like a table, and the eye still finds everybody where they were.
  */

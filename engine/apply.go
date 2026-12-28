@@ -219,6 +219,7 @@ func (a *applier) message(m *table.WrappedMessage) {
 	if a.err = ensureChat(a.tx, chat, table.UNKNOWN_THREAD_TYPE); a.err != nil {
 		return
 	}
+	m.BlobAttachments = once(m.BlobAttachments)
 	kind, text, url := describe(m)
 	stored := message{
 		Chat: chat, ID: m.MessageId, Sender: m.SenderId, TS: m.TimestampMs,
@@ -234,6 +235,9 @@ func (a *applier) message(m *table.WrappedMessage) {
 		stored.Width, stored.Height = m.Stickers[0].PreviewWidth, m.Stickers[0].PreviewHeight
 	}
 	a.err = put(a.tx, a.self, stored)
+	if len(m.BlobAttachments) > 0 && a.err == nil { // what was stored of it before may have been more
+		a.run(`DELETE FROM orbit_messages WHERE chat = ?1 AND id LIKE ?2 || '#%' AND CAST(substr(id, length(?2) + 2) AS INTEGER) >= ?3`, chat, m.MessageId, len(m.BlobAttachments))
+	}
 	// Several pictures in one message stand below each other.
 	for i := 1; i < len(m.BlobAttachments) && kind == kindPhoto && a.err == nil; i++ {
 		blob := m.BlobAttachments[i]
@@ -244,4 +248,19 @@ func (a *applier) message(m *table.WrappedMessage) {
 			})
 		}
 	}
+}
+
+// once leaves out what Facebook names twice: a picture that is the latest message of a chat often comes as two equal attachments.
+// The same picture sent twice on purpose has two numbers.
+func once(all []*table.LSInsertBlobAttachment) []*table.LSInsertBlobAttachment {
+	known := make(map[string]bool)
+	kept := all[:0:0]
+	for _, blob := range all {
+		if blob.AttachmentFbid != "" && known[blob.AttachmentFbid] {
+			continue
+		}
+		known[blob.AttachmentFbid] = true
+		kept = append(kept, blob)
+	}
+	return kept
 }

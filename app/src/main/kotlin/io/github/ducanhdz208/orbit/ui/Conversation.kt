@@ -1,5 +1,7 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import io.github.ducanhdz208.orbit.call.CallButton
 import io.github.ducanhdz208.orbit.ui.theme.ownWords
 import androidx.compose.animation.core.tween
@@ -131,13 +133,15 @@ import java.time.ZoneId
 
 /** What was typed but not sent, for as long as the app lives. */
 private val drafts = HashMap<String, TextFieldState>()
+private val chosenPictures = HashMap<String, SnapshotStateList<Uri>>()
 
 private const val PAGE = 60
 
 /** One chat: their words on the left beside their picture, one's own on the right in the colour of the chat. */
 @Composable
 fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
-    val messenger = LocalContext.current.orbit.messenger
+    val app = LocalContext.current.orbit
+    val messenger = app.messenger
     val palette = LocalPalette.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -215,7 +219,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             chat, page, look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } },
             Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).imePadding().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 8.dp)
                 .onSizeChanged { bottom = it.height },
-        ) { text -> scope.launch { messenger.send(chat.id, text) } }
+        ) { text, pictures -> if (pictures.isEmpty()) scope.launch { messenger.send(chat.id, text) } else sendPictures(app, chat.id, pictures, text) }
     } }
     Viewer(picture) { picture = null }
 }
@@ -460,8 +464,12 @@ private fun Photo(message: Message, address: String?, shape: Shape) {
     val ratio = if (known) (message.width / message.height.toFloat()).coerceIn(0.5f, 2.4f) else if (sticker) 1f else 0.8f
     val wide = if (sticker) 108.dp else if (ratio >= 1f) 250.dp else (320.dp * ratio).coerceIn(150.dp, 230.dp)
     val frame = Modifier.width(wide).aspectRatio(ratio)
+    // An own picture gets another address once it is sent. The first one stays below until the other has loaded.
+    val first = remember { mutableStateOf<String?>(null) }.apply { if (value == null && message.mine && !address.isNullOrEmpty()) value = address }.value
     Box(if (sticker) frame else frame.clip(shape).background(palette.fill).border(0.7.dp, palette.rule, shape), Alignment.Center) {
+        if (first != null && first != address) AsyncImage(rememberPicture(first), null, Modifier.fillMaxSize(), contentScale = if (known && !sticker) ContentScale.Crop else ContentScale.Fit)
         when {
+            address.isNullOrEmpty() && first != null -> Unit
             address == null -> Text("Opening…", style = Type.footnote, color = palette.secondary)
             address.isEmpty() -> Text("Can't open it now.\nTap to try again.", Modifier.padding(12.dp), Type.footnote, palette.secondary, TextAlign.Center)
             else -> AsyncImage(
@@ -504,16 +512,18 @@ private fun withLinks(text: String): AnnotatedString {
 }
 
 @Composable
-private fun Composer(chat: Chat, page: com.kyant.backdrop.Backdrop, emoji: String, modifier: Modifier, onSend: (String) -> Unit) {
+private fun Composer(chat: Chat, page: com.kyant.backdrop.Backdrop, emoji: String, modifier: Modifier, onSend: (String, List<Uri>) -> Unit) {
     val palette = LocalPalette.current
     val app = LocalContext.current.orbit
     val haptics = LocalHapticFeedback.current
     val account = LocalContext.current.orbit.accounts.seat.value.key
     val draft = remember(chat.id) { drafts.getOrPut("$account/${chat.id}") { TextFieldState() } }
-    val ready by remember(draft) { derivedStateOf { draft.text.isNotBlank() } }
-    GlassBar(page, modifier.fillMaxWidth().heightIn(min = 54.dp), { RoundedRectangle(27.dp) }) {
+    val pictures = remember(chat.id) { chosenPictures.getOrPut("$account/${chat.id}") { mutableStateListOf() } }
+    val ready by remember(draft, pictures) { derivedStateOf { draft.text.isNotBlank() || pictures.isNotEmpty() } }
+    GlassBar(page, modifier.fillMaxWidth().heightIn(min = 54.dp), { RoundedRectangle(27.dp) }) { Column(Modifier.weight(1f)) { ChosenPictures(pictures); Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.align(Alignment.Bottom)) { PictureButton(pictures) }
         BasicTextField(
-            draft, Modifier.weight(1f).padding(start = 20.dp, end = 8.dp).padding(vertical = 14.dp),
+            draft, Modifier.weight(1f).padding(start = 12.dp, end = 8.dp).padding(vertical = 14.dp),
             textStyle = Type.body.copy(color = palette.ink), cursorBrush = SolidColor(LocalTint.current.voice(palette.dark)),
             lineLimits = TextFieldLineLimits.MultiLine(1, 6),
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
@@ -526,7 +536,7 @@ private fun Composer(chat: Chat, page: com.kyant.backdrop.Backdrop, emoji: Strin
         )
         Box(Modifier.align(Alignment.Bottom).size(54.dp), Alignment.Center) {
             androidx.compose.animation.AnimatedVisibility(!ready, enter = fadeIn(spring(1f, 1400f)), exit = fadeOut(spring(1f, 1400f))) {
-                QuickEmoji(emoji, onSend) { other -> app.looks.change(app.looks.key(account, chat.id)) { it.copy(emoji = other) } }
+                QuickEmoji(emoji, { onSend(it, emptyList()) }) { other -> app.looks.change(app.looks.key(account, chat.id)) { it.copy(emoji = other) } }
             }
             androidx.compose.animation.AnimatedVisibility(
                 ready, enter = fadeIn(spring(1f, 1400f)) + scaleIn(spring(0.6f, 900f), 0.5f), exit = fadeOut(spring(1f, 1400f)) + scaleOut(spring(1f, 1400f), 0.5f),
@@ -535,15 +545,16 @@ private fun Composer(chat: Chat, page: com.kyant.backdrop.Backdrop, emoji: Strin
                     Modifier.size(42.dp).clip(CircleShape).background(palette.accentBrush)
                         .clickable(role = Role.Button) {
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            onSend(draft.text.toString())
+                            onSend(draft.text.toString(), pictures.toList())
                             draft.clearText()
+                            pictures.clear()
                         }
                         .semantics { contentDescription = "Send" },
                     Alignment.Center,
                 ) { Icon(Icons.ArrowUp, null, color = palette.onAccent) }
             }
         }
-    }
+    } } }
 }
 
 /** What Orbit can't do, such as calls, the official app can. */

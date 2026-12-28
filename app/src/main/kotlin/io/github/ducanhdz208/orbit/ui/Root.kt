@@ -2,6 +2,11 @@
 
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.activity.compose.BackHandler
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
@@ -160,6 +165,9 @@ private fun Pages(account: String) {
         }
     }
 
+    // Until the chat is really gone, a hasty second step back must not turn the page below it.
+    BackHandler(open == null && motion.currentState != null) {}
+
     Box(Modifier.fillMaxSize()) {
     SharedTransitionLayout(Modifier.fillMaxSize().background(LocalPalette.current.ground)) {
         rememberTransition(motion, "pages").AnimatedContent(
@@ -174,9 +182,12 @@ private fun Pages(account: String) {
             ) {
                 saved.SaveableStateProvider(id ?: "home") {
                     if (id == null) {
-                        Home(chats) { chat ->
-                            flying = chat.id
-                            open = chat.id
+                        // An orb on its way home aims at its row. When a finger moves the list, it takes its place there at once.
+                        Box(Modifier.fillMaxSize().onDrag { if (open == null) flying = null }) {
+                            Home(chats, open == null && motion.currentState == null) { chat ->
+                                flying = chat.id
+                                open = chat.id
+                            }
                         }
                     } else {
                         TintedTheme(lookOf(id).tint ?: tintOf(id)) {
@@ -219,6 +230,18 @@ private fun Pages(account: String) {
         open = id
     }
     AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)) + slideInVertically(spring(0.9f, 420f)) { it / 6 }, exit = fadeOut(tween(200)) + slideOutVertically(spring(1f, 600f)) { it / 6 }) { PinPage(unlocking) { unlocking = false } }
+    }
+}
+
+/** Tells when a finger begins to move across, without taking anything from whoever is below. */
+private fun Modifier.onDrag(begins: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val moved = event.changes.any { (it.position - down.position).getDistance() > viewConfiguration.touchSlop / 2 }
+            if (moved) begins()
+        } while (!moved && event.changes.any { it.pressed })
     }
 }
 

@@ -82,8 +82,9 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 /** The room that the floating bar takes at the bottom, without the edge of the screen. */
 val BarRoom = 84.dp
 
+/** [here] is false while a chat is above it, or on its way. */
 @Composable
-fun Home(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
+fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     val palette = LocalPalette.current
     val page = rememberLayerBackdrop()
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -98,8 +99,9 @@ fun Home(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
     }
     val found = if (searching) remember(chats, words.text.toString()) { search(chats.orEmpty(), words.text.toString()) } else null
 
-    BackHandler(searching) { stopSearching() }
-    BackHandler(!searching && tab != 0) { tab = 0 }
+    // A chat that comes or goes is still above this page, and a step back belongs to it.
+    BackHandler(here && searching) { stopSearching() }
+    BackHandler(here && !searching && tab != 0) { tab = 0 }
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {

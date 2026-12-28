@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.mau.fi/whatsmeow/proto/waCommon"
@@ -22,9 +23,16 @@ import (
 // Made-up people: me is 100, Mai is 200, Tuan is 300.
 const me, mai, tuan = 100, 200, 300
 
-type quiet struct{ heard []string }
+type quiet struct {
+	lock  sync.Mutex
+	heard []string
+}
 
-func (q *quiet) Changed(what, chat string) { q.heard = append(q.heard, what+chat) }
+func (q *quiet) Changed(what, chat string) {
+	q.lock.Lock()
+	defer q.lock.Unlock()
+	q.heard = append(q.heard, what+chat)
+}
 
 func open(t *testing.T) *Engine {
 	t.Helper()

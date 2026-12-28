@@ -271,6 +271,10 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override suspend fun send(chat: String, text: String) = quietly { engine.await().send(chat, text) }
 
+    override suspend fun sendPictures(chat: String, files: List<String>): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().sendPictures(chat, files.joinToString("\n")) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
     override suspend fun again(chat: String, message: String) = quietly { engine.await().again(chat, message) }
 
     override suspend fun older(chat: String): String? = withContext(Dispatchers.IO) {

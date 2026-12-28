@@ -29,6 +29,8 @@ data class Chat(
     val emoji: String = "",
     /** When the other one was certainly there the last time, 0 if that is not known. */
     val seen: Long = 0,
+    /** How much was said there lately, above all by oneself. */
+    val close: Double = 0.0,
 ) {
     val title: String get() = name.ifBlank { "Somebody" }
 
@@ -65,7 +67,11 @@ data class Message(
     /** Where a card leads. */
     val link: String = "",
     val reactions: List<Reaction> = emptyList(),
+    /** Of an own message: stays the same when Facebook gives it another ID. */
+    val tag: String = "",
 ) {
+    val key: String get() = tag.ifEmpty { id }
+
     /** The picture is encrypted, and [Messenger.media] opens it. */
     val isSecret: Boolean get() = url.startsWith("orbit:")
 
@@ -175,6 +181,8 @@ interface Messenger {
     fun reconnect()
 
     suspend fun send(chat: String, text: String)
+    /** JPEG files, which arrive in this order. Null when they are in the chat, otherwise what to tell the person. */
+    suspend fun sendPictures(chat: String, files: List<String>): String?
     suspend fun again(chat: String, message: String)
 
     /** Null when it went well, [Link.LOCKED], [Link.BEGINNING], or what to tell the person. */

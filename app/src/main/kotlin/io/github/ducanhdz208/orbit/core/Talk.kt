@@ -18,7 +18,7 @@ sealed interface Line {
 
     /** Something that was said. [first] and [last] are the ends of what one person says in one go. */
     data class Said(val message: Message, val first: Boolean, val last: Boolean, override val gap: Int) : Line {
-        override val key get() = message.id
+        override val key get() = message.key
     }
 
     /** A new day, or a long silence. */
