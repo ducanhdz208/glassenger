@@ -6,6 +6,7 @@ import android.net.Network
 import android.os.SystemClock
 import android.util.Log
 import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.core.ChatInfo
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Message
@@ -30,12 +31,14 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /** Talks to Messenger through the Go engine. Everything that waits happens off the main thread. */
 class EngineMessenger(private val context: Context, private val scope: CoroutineScope, account: String) : Messenger, Listener {
@@ -104,12 +107,27 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                 if (link.value.state == Link.ONLINE) keepLogin(now)
             }
             "chats" -> news.tryEmit(CHATS)
+            "typing" -> typing(chat, true)
+            "quiet" -> typing(chat, false)
             else -> news.tryEmit(chat)
         }
     }
 
     private suspend fun learnMe() {
         if (loggedIn.value == true) me.value = json.decodeFromString(engine.await().me())
+    }
+
+    override val typing = MutableStateFlow<Set<String>>(emptySet())
+    private val typists = ConcurrentHashMap<String, Job>()
+
+    /** Messenger does not always say when somebody stops, so it is forgotten after a while. */
+    private fun typing(chat: String, on: Boolean) {
+        typists.remove(chat)?.cancel()
+        typing.update { if (on) it + chat else it - chat }
+        if (on) typists[chat] = scope.launch {
+            delay(12_000)
+            typing.update { it - chat }
+        }
     }
 
     override fun messages(chat: String, limit: Int): Flow<List<Message>> =
@@ -188,6 +206,15 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     }
 
     override suspend fun pin(chat: String, on: Boolean) = quietly { engine.await().pin(chat, on) }
+
+    override suspend fun mute(chat: String, on: Boolean): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().mute(chat, on) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override fun info(chat: String): Flow<ChatInfo> =
+        news.filter { it == chat || it == CHATS }.onStart { emit(chat) }.conflate()
+            .map { json.decodeFromString<ChatInfo>(engine.await().info(chat)) }
+            .distinctUntilChanged().flowOn(Dispatchers.IO)
 
     override fun noPicture(chat: String, why: String) {
         scope.launch(Dispatchers.IO) { runCatching { engine.await().noPicture(chat, why) } }

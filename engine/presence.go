@@ -1,0 +1,124 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+	"go.mau.fi/whatsmeow"
+	waTypes "go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix"
+	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+)
+
+// Who is there. Facebook has a way of telling, which it may or may not use with this kind of connection. Besides,
+// somebody who writes, types or reads is there at that moment. Nobody is ever shown as there without one of the two.
+
+const longestStay = 5 * 60 * 1000 // how far ahead Facebook's word is trusted
+
+func (a *applier) presence(news *table.LSTable) {
+	now := time.Now().UnixMilli()
+	seen := func(person, at int64) {
+		if person != a.self && at > 0 {
+			a.run(`UPDATE orbit_people SET seen = max(seen, ?) WHERE id = ?`, min(at, now+longestStay), person)
+		}
+	}
+	for _, p := range news.LSDeleteThenInsertContactPresence {
+		at := milliseconds(p.LastActiveTimestampMs)
+		if p.Status == 1 && milliseconds(p.ExpirationTimestampMs) > now {
+			at = max(at, milliseconds(p.ExpirationTimestampMs))
+		}
+		seen(p.ContactId, at)
+	}
+	for _, r := range news.LSUpdateReadReceipt {
+		seen(r.ContactId, r.ReadActionTimestampMs)
+	}
+	for _, t := range news.LSUpdateTypingIndicator {
+		if t.IsTyping {
+			seen(t.SenderId, now)
+		}
+	}
+}
+
+// milliseconds accepts seconds as well: Facebook uses both, whatever the name of a field says.
+func milliseconds(at int64) int64 {
+	if at > 0 && at < 100_000_000_000 {
+		return at * 1000
+	}
+	return at
+}
+
+// sayPresent tells Facebook that somebody is looking at the app, as its own page does, and asks by that who else is there.
+func (e *Engine) sayPresent(ctx context.Context, client *messagix.Client) {
+	news, err := client.ExecuteTasks(ctx, &socket.ReportAppStateTask{AppState: table.FOREGROUND, RequestID: uuid.NewString()})
+	if err != nil {
+		e.log.Err(err).Msg("Could not ask who is there")
+		return
+	}
+	e.log.Info().Msg(fmt.Sprintf("Asked who is there: %d people in the answer", len(news.LSDeleteThenInsertContactPresence)))
+	e.take(news)
+}
+
+// notePresence writes down how Facebook tells about people, without who they are.
+func (e *Engine) notePresence(news *table.LSTable) {
+	if n := len(news.LSDeleteThenInsertContactPresence); n > 0 {
+		one := news.LSDeleteThenInsertContactPresence[0]
+		e.log.Info().Msg(fmt.Sprintf("Facebook told about %d people, the first with status %d", n, one.Status))
+	}
+}
+
+func (e *Engine) typing(news *table.LSTable) {
+	for _, t := range news.LSUpdateTypingIndicator {
+		if t.SenderId == e.store.self {
+			continue
+		}
+		chat := t.ThreadKey
+		_ = e.store.db.QueryRow(`SELECT chat FROM orbit_keys WHERE fb_key = ?`, t.ThreadKey).Scan(&chat)
+		e.tellTyping(chat, t.IsTyping)
+	}
+}
+
+func (e *Engine) tellTyping(chat int64, on bool) {
+	what := "quiet"
+	if on {
+		what = "typing"
+	}
+	e.listener.Changed(what, strconv.FormatInt(chat, 10))
+}
+
+// secretPresence takes what the encrypted connection tells about people.
+func (e *Engine) secretPresence(event any) {
+	seen := func(who waTypes.JID, at time.Time) {
+		if number(who.User) == e.store.self || at.IsZero() {
+			return
+		}
+		e.writing.Lock()
+		_, _ = e.store.db.Exec(`UPDATE orbit_people SET seen = max(seen, ?) WHERE id = ?`, at.UnixMilli(), number(who.User))
+		e.writing.Unlock()
+		e.listener.Changed("chats", "")
+	}
+	switch news := event.(type) {
+	case *events.ChatPresence:
+		on := news.State == waTypes.ChatPresenceComposing
+		e.tellTyping(number(news.Chat.User), on && number(news.Sender.User) != e.store.self)
+		if on {
+			seen(news.Sender, time.Now())
+		}
+	case *events.Receipt:
+		if news.Type == waTypes.ReceiptTypeRead {
+			seen(news.Sender, news.Timestamp)
+		}
+	}
+}
+
+// greet makes the encrypted connection tell when somebody types.
+func (e *Engine) greet(ctx context.Context, secret *whatsmeow.Client) {
+	if err := secret.SendPresence(ctx, waTypes.PresenceAvailable); err != nil {
+		e.log.Warn().Err(err).Msg("Typing in encrypted chats will not be shown")
+	}
+}

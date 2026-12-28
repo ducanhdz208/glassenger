@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/store"
 	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -81,7 +82,7 @@ func (e *Engine) trySecret(ctx context.Context, client *messagix.Client) error {
 	secret.EnableDecryptedEventBuffer = true
 	secret.AddEventHandlerWithSuccessStatus(func(event any) (done bool) {
 		done = false
-		e.guard("encrypted event", func() { done = e.handleSecret(ctx, client, event) })
+		e.guard("encrypted event", func() { done = e.handleSecret(ctx, client, secret, event) })
 		return
 	})
 	e.lock.Lock()
@@ -94,10 +95,12 @@ func (e *Engine) trySecret(ctx context.Context, client *messagix.Client) error {
 	return secret.Connect()
 }
 
-func (e *Engine) handleSecret(ctx context.Context, client *messagix.Client, event any) bool {
+func (e *Engine) handleSecret(ctx context.Context, client *messagix.Client, secret *whatsmeow.Client, event any) bool {
 	switch news := event.(type) {
 	case *events.FBMessage:
 		return e.takeSecret(news)
+	case *events.ChatPresence, *events.Receipt:
+		e.secretPresence(event)
 	case *events.UndecryptableMessage:
 		if news.DecryptFailMode == events.DecryptFailHide {
 			return true
@@ -105,6 +108,7 @@ func (e *Engine) handleSecret(ctx context.Context, client *messagix.Client, even
 		return e.keep(news.Info, message{ID: news.Info.ID, Kind: kindLocked})
 	case *events.Connected:
 		e.setState(func(s *status) { s.Encrypted, s.Trouble = true, "" })
+		go e.guard("presence", func() { e.greet(ctx, secret) })
 		go e.guard("history", func() { e.lookForHistory(ctx, client) })
 	case *events.Disconnected:
 		e.setState(func(s *status) { s.Encrypted = false })

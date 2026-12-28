@@ -88,6 +88,19 @@ object Talk {
 
     fun clock(ts: Long, zone: ZoneId): String = Instant.ofEpochMilli(ts).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))
 
+    private const val HERE = 2 * MINUTE
+
+    fun isHere(seen: Long, now: Long): Boolean = seen > 0 && now < seen + HERE
+
+    /** "Active now", "Active 12m ago", or null when it is too long ago to be of interest. */
+    fun active(seen: Long, now: Long): String? = when {
+        seen <= 0 -> null
+        isHere(seen, now) -> "Active now"
+        now - seen < HOUR -> "Active ${(now - seen) / MINUTE}m ago"
+        now - seen < 24 * HOUR -> "Active ${(now - seen) / HOUR}h ago"
+        else -> null
+    }
+
     /** One to three emoji and nothing else are shown large. */
     fun isEmojiOnly(text: String): Boolean {
         if (text.isEmpty() || text.length > 24) return false

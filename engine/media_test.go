@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -84,5 +85,42 @@ func TestSeveralPhotosInOneMessage(t *testing.T) {
 	e.take(&table.LSTable{LSDeleteMessage: []*table.LSDeleteMessage{{ThreadKey: mai, MessageId: "mid.$p"}}})
 	if m := messages(t, e, mai); len(m) != 1 || m[0].Kind != kindUnsent || m[0].URL != "" {
 		t.Errorf("unsent pictures are still there: %+v", m)
+	}
+}
+
+func TestInfoShowsPeopleAndPhotos(t *testing.T) {
+	e := open(t)
+	e.take(people())
+	e.take(&table.LSTable{
+		LSDeleteThenInsertThread: []*table.LSDeleteThenInsertThread{{ThreadKey: 900, ThreadType: table.GROUP_THREAD, ThreadName: "Trip", FolderName: "inbox", LastActivityTimestampMs: 9, CustomEmoji: "🚌"}},
+		LSAddParticipantIdToGroupThread: []*table.LSAddParticipantIdToGroupThread{
+			{ThreadKey: 900, ContactId: tuan, Nickname: "Captain"}, {ThreadKey: 900, ContactId: me}, {ThreadKey: 900, ContactId: 400},
+		},
+	})
+	_ = e.store.putMessage(message{Chat: 900, ID: "1", Sender: tuan, TS: 1, Kind: kindPhoto, URL: "https://1"}, table.GROUP_THREAD)
+	_ = e.store.putMessage(message{Chat: 900, ID: "2", Sender: tuan, TS: 2, Kind: kindText, Text: "x"}, table.GROUP_THREAD)
+	_ = e.store.putMessage(message{Chat: 900, ID: "3", Sender: tuan, TS: 3, Kind: kindPhoto, URL: "https://3"}, table.GROUP_THREAD)
+	text, err := e.Info("900")
+	var info struct {
+		Members []Member
+		Photos  []Message
+	}
+	if err != nil || json.Unmarshal([]byte(text), &info) != nil {
+		t.Fatal(text, err)
+	}
+	if len(info.Members) != 3 || !info.Members[0].Me || info.Members[2].Nick != "Captain" && info.Members[1].Nick != "Captain" {
+		t.Errorf("%+v", info.Members)
+	}
+	if len(info.Photos) != 2 || info.Photos[0].ID != "3" {
+		t.Errorf("the latest photo comes first: %+v", info.Photos)
+	}
+	if c := chats(t, e); c[0].Emoji != "🚌" {
+		t.Errorf("%+v", c)
+	}
+	if ids, _ := e.store.facesMissing(900, 1000, 9); len(ids) != 2 {
+		t.Error("the one who never spoke has a face too:", ids)
+	}
+	if err = e.Mute("900", true); err == nil {
+		t.Error("muted without a connection")
 	}
 }

@@ -193,3 +193,18 @@ class LoginPageTest {
         assertEquals("www.facebook.com/checkpoint/#", LoginPage.plain("https://www.facebook.com/checkpoint/1501092823525282/?next=x"))
     }
 }
+
+class PresenceTest {
+    private val now = 1_800_000_000_000L
+    private val minute = 60_000L
+
+    @Test
+    fun `being there wears off`() {
+        assertEquals(null, Talk.active(0, now))
+        assertEquals("Active now", Talk.active(now - minute, now))
+        assertEquals("Active 12m ago", Talk.active(now - 12 * minute, now))
+        assertEquals("Active 3h ago", Talk.active(now - 200 * minute, now))
+        assertEquals(null, Talk.active(now - 25 * 60 * minute, now))
+        assertFalse(Talk.isHere(0, now))
+    }
+}

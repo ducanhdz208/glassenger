@@ -62,7 +62,8 @@ import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
-import io.github.ducanhdz208.orbit.ui.parts.Orb
+import io.github.ducanhdz208.orbit.ui.parts.LiveOrb
+import io.github.ducanhdz208.orbit.ui.parts.rememberNow
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
@@ -159,7 +160,7 @@ private fun Person(chat: Chat, onOpen: (Chat) -> Unit) {
         Modifier.width(82.dp).clip(RoundedRectangle(20.dp)).clickable(null, null, role = Role.Button) { onOpen(chat) }.padding(vertical = 8.dp),
         Arrangement.spacedBy(7.dp), Alignment.CenterHorizontally,
     ) {
-        Orb(chat, 62.dp)
+        LiveOrb(chat, 62.dp, rememberNow())
         Text(
             chat.short, Modifier.padding(horizontal = 4.dp), if (chat.unread) Type.footnoteStrong else Type.footnote,
             if (chat.unread) palette.ink else palette.secondary, TextAlign.Center, maxLines = 1,
@@ -218,14 +219,15 @@ private fun ChatRow(chat: Chat, time: String, onOpen: (Chat) -> Unit) {
                 .heightIn(min = 78.dp).padding(horizontal = 12.dp, vertical = 9.dp),
             Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
         ) {
-            Orb(chat, 58.dp, Modifier.flies(chat.id))
+            LiveOrb(chat, 58.dp, rememberNow(), Modifier.flies(chat.id))
             Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(chat.title, Modifier.weight(1f, fill = false), if (chat.unread) Type.headline else Type.body, maxLines = 1)
                     if (chat.pinned) Icon(Icons.Pin, "pinned", size = 14.dp, color = palette.secondary)
                     if (chat.muted) Icon(Icons.Muted, "muted", size = 14.dp, color = palette.secondary)
                 }
-                Text(
+                val typing by LocalContext.current.orbit.messenger.typing.collectAsStateWithLifecycle()
+                if (chat.id in typing) Text("typing…", style = Type.subheadStrong, color = palette.control, maxLines = 1) else Text(
                     chat.line, style = if (chat.unread) Type.subheadStrong else Type.subhead,
                     color = if (chat.unread) palette.ink else palette.secondary, maxLines = 1,
                 )
@@ -258,6 +260,8 @@ private fun RowMenu(chat: Chat, onClose: () -> Unit) {
                 name, Modifier.fillMaxWidth().clickable(role = Role.Button) { onClose(); scope.launch { work() } }.padding(horizontal = 18.dp, vertical = 14.dp),
             )
             entry(if (chat.pinned) "Unpin" else "Pin to top") { messenger.pin(chat.id, !chat.pinned) }
+            Box(Modifier.fillMaxWidth().height(0.7.dp).background(palette.rule))
+            entry(if (chat.muted) "Unmute" else "Mute") { messenger.mute(chat.id, !chat.muted) }
             if (chat.unread) {
                 Box(Modifier.fillMaxWidth().height(0.7.dp).background(palette.rule))
                 entry("Mark as read") { messenger.seen(chat.id) }

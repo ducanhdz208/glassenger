@@ -60,7 +60,7 @@ fun Modifier.flies(chat: String): Modifier {
     val flight = LocalFlight.current
     if (flight == null || flight.chat != chat) return this
     // On the way home it takes its time and swings a little into its place.
-    val path = remember(flight.home) { if (flight.home) spring<Rect>(0.74f, 170f) else spring(0.86f, 420f) }
+    val path = remember(flight.home) { if (flight.home) spring<Rect>(0.76f, 260f) else spring(0.86f, 420f) }
     return with(flight.stage) { this@flies.sharedElement(rememberSharedContentState(chat), flight.scene, boundsTransform = { _, _ -> path }) }
 }
 
@@ -111,7 +111,7 @@ private fun Pages() {
             transitionSpec = {
                 if (targetState != null) fadeIn(tween(TRAVEL)) togetherWith fadeOut(tween(TRAVEL / 3))
                 // Slower than the way in: the chat sinks back while the list rises to meet it.
-                else (fadeIn(tween(HOME)) + scaleIn(spring(0.8f, 190f), 0.94f)) togetherWith (fadeOut(tween(HOME * 2 / 3)) + scaleOut(spring(0.9f, 190f), 0.9f))
+                else (fadeIn(tween(HOME)) + scaleIn(spring(0.82f, 290f), 0.94f)) togetherWith (fadeOut(tween(HOME * 2 / 3)) + scaleOut(spring(0.9f, 290f), 0.9f))
             },
         ) { id ->
             CompositionLocalProvider(
@@ -124,7 +124,7 @@ private fun Pages() {
                             open = chat.id
                         }
                     } else {
-                        TintedTheme(remember(id) { Tint.of(id) }) {
+                        TintedTheme(lookOf(id).tint ?: remember(id) { Tint.of(id) }) {
                             Conversation(chats?.firstOrNull { it.id == id } ?: Chat(id)) { open = null }
                         }
                     }
@@ -136,4 +136,4 @@ private fun Pages() {
 }
 
 private const val TRAVEL = 260
-private const val HOME = 420
+private const val HOME = 320

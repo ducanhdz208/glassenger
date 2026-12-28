@@ -25,6 +25,10 @@ data class Chat(
     val group: Boolean = false,
     val muted: Boolean = false,
     val pinned: Boolean = false,
+    /** The quick emoji that was set in Messenger. */
+    val emoji: String = "",
+    /** When the other one was certainly there the last time, 0 if that is not known. */
+    val seen: Long = 0,
 ) {
     val title: String get() = name.ifBlank { "Somebody" }
 
@@ -122,6 +126,9 @@ interface Messenger {
 
     fun messages(chat: String, limit: Int): Flow<List<Message>>
 
+    /** The chats in which somebody is typing. */
+    val typing: StateFlow<Set<String>>
+
     fun login(cookies: String)
     fun wake()
 
@@ -140,6 +147,10 @@ interface Messenger {
     suspend fun media(chat: String, message: String): String?
     suspend fun unlock(pin: String): Unlocked
     suspend fun pin(chat: String, on: Boolean)
+
+    /** Null when it went well, otherwise what to tell the person. */
+    suspend fun mute(chat: String, on: Boolean): String?
+    fun info(chat: String): Flow<ChatInfo>
 
     /** The picture of a chat could not be loaded. */
     fun noPicture(chat: String, why: String)

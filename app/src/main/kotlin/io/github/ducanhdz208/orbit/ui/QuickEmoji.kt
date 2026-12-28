@@ -1,0 +1,102 @@
+package io.github.ducanhdz208.orbit.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+import io.github.ducanhdz208.orbit.ui.theme.Type
+import kotlinx.coroutines.launch
+
+/** What Messenger sends when nobody has chosen anything. */
+const val LIKE = "👍"
+
+private val choices = listOf(
+    "👍", "❤️", "😂", "😮", "😢", "😡", "🔥", "🎉", "🙏", "👏", "💯", "✨", "😍", "🥰", "😘", "🤗", "😎", "🤔", "😴", "🙈", "💀", "🐧", "🌸", "☕",
+)
+
+/** One tap sends the emoji of the chat. Holding it offers others. */
+@Composable
+fun QuickEmoji(emoji: String, onSend: (String) -> Unit, onChange: (String) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val size = remember { Animatable(1f) }
+    var choosing by remember { mutableStateOf(false) }
+    Box(
+        Modifier.size(54.dp).combinedClickable(
+            null, null, role = Role.Button, onLongClickLabel = "Choose another emoji",
+            onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); choosing = true },
+        ) {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            onSend(emoji)
+            scope.launch {
+                size.snapTo(1.45f)
+                size.animateTo(1f, spring(0.42f, 420f))
+            }
+        }.semantics { contentDescription = "Send $emoji" },
+        Alignment.Center,
+    ) {
+        Text(emoji, Modifier.graphicsLayer { scaleX = size.value; scaleY = size.value; clip = false }, Type.body.copy(fontSize = 25.sp, lineHeight = 32.sp))
+        if (choosing) {
+            val palette = LocalPalette.current
+            val rise = with(LocalDensity.current) { (-58).dp.roundToPx() }
+            Popup(Alignment.BottomEnd, IntOffset(0, rise), { choosing = false }, PopupProperties(focusable = true)) {
+                Column(
+                    Modifier.padding(12.dp).shadow(18.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp))
+                        .background(if (palette.dark) palette.pressed else palette.ground).width(300.dp).padding(8.dp),
+                ) { EmojiGrid(emoji) { choosing = false; onChange(it) } }
+            }
+        }
+    }
+}
+
+@Composable
+fun EmojiGrid(chosen: String, modifier: Modifier = Modifier, onChoose: (String) -> Unit) {
+    // The one that was set in Messenger may be none of these.
+    val all = remember(chosen) { if (chosen in choices) choices else listOf(chosen) + choices.dropLast(1) }
+    Column(modifier) {
+        for (row in all.chunked(6)) Row(Modifier.fillMaxWidth()) {
+            for (emoji in row) Box(
+                Modifier.weight(1f).height(48.dp).selectable(emoji == chosen, null, null, role = Role.RadioButton) { onChoose(emoji) }, Alignment.Center,
+            ) {
+                Box(Modifier.size(44.dp).clip(CircleShape).background(if (emoji == chosen) LocalPalette.current.fill else androidx.compose.ui.graphics.Color.Transparent), Alignment.Center) {
+                    Text(emoji, style = Type.body.copy(fontSize = 25.sp, lineHeight = 32.sp))
+                }
+            }
+        }
+    }
+}

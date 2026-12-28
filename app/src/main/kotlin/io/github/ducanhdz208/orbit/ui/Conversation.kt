@@ -10,6 +10,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
@@ -47,6 +49,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -98,17 +101,19 @@ import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Line
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.Scene
 import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.parts.GlassBar
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.LiveOrb
 import io.github.ducanhdz208.orbit.ui.parts.Orb
+import io.github.ducanhdz208.orbit.ui.parts.rememberNow
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.TopEdge
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
-import io.github.ducanhdz208.orbit.ui.theme.Ground
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.LocalTint
 import io.github.ducanhdz208.orbit.ui.theme.Type
@@ -143,6 +148,9 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
     var beginning by remember { mutableStateOf<String?>(null) }
     var bottom by remember { mutableIntStateOf(0) }
     var picture by remember { mutableStateOf<String?>(null) }
+    var info by rememberSaveable { mutableStateOf(false) }
+    val look = lookOf(chat.id)
+    val busy = look.scene != Scene.PLAIN
 
     val navigation = with(density) { (WindowInsets.navigationBars.getBottom(this) - WindowInsets.ime.getBottom(this)).coerceAtLeast(0).toDp() }
 
@@ -174,9 +182,9 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalBusy provides busy) { Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {
-            Ground()
+            ChatGround(look)
             LazyColumn(
                 Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding(), list,
                 PaddingValues(start = 10.dp, end = 12.dp, top = topRoom() + 66.dp, bottom = with(density) { bottom.toDp() } + navigation + 22.dp),
@@ -184,9 +192,7 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
             ) {
                 items(shown, { it.key }, { it::class }) { line ->
                     when (line) {
-                        is Line.Pause -> Text(
-                            line.label, Modifier.fillMaxWidth().padding(top = line.gap.dp), Type.footnote, palette.secondary, TextAlign.Center,
-                        )
+                        is Line.Pause -> Box(Modifier.fillMaxWidth().padding(top = line.gap.dp), Alignment.Center) { Aside(line.label) }
                         is Line.Said -> Said(chat, line, zone, { picture = it }) { scope.launch { messenger.again(chat.id, line.message.id) } }
                     }
                 }
@@ -196,14 +202,17 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
                 Past(if (beginning == Link.BEGINNING) "Nothing here yet" else beginning, looking)
             }
         }
-        TopEdge(page, below = 88, full = 0.72f, tint = 0.97f)
-        Header(chat, page, onBack)
+        TopEdge(page, below = 88, full = 0.72f, tint = if (busy) 0.35f else 0.97f)
+        Header(chat, page, onBack) { info = true }
         Composer(
-            chat, page,
+            chat, page, look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } },
             Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).imePadding().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 8.dp)
                 .onSizeChanged { bottom = it.height },
         ) { text -> scope.launch { messenger.send(chat.id, text) } }
-    }
+    } }
+    AnimatedVisibility(
+        info, enter = slideInHorizontally(spring(0.9f, 380f)) { it } + fadeIn(spring(1f, 700f)), exit = slideOutHorizontally(spring(0.95f, 260f)) { it } + fadeOut(spring(1f, 260f)),
+    ) { InfoPage(chat) { info = false } }
     picture?.let { Viewer(it) { picture = null } }
 }
 
@@ -216,17 +225,17 @@ private fun Past(state: String?, looking: Boolean) {
     Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
         if (state == Link.LOCKED) {
             Icon(Icons.Lock, null, size = 24.dp, color = palette.secondary)
-            Text("Older messages are locked with your Messenger PIN", Modifier.widthIn(max = 260.dp), Type.subhead, palette.secondary, TextAlign.Center)
+            Aside("Older messages are locked with your Messenger PIN", Modifier.widthIn(max = 280.dp), Type.subhead)
             LiquidButton(unlock, plain, height = 46.dp, floats = false, lit = true) { Text("Enter PIN", style = Type.subheadStrong, color = palette.onAccent) }
         } else {
             val words = if (looking) "Looking further back…" else if (state == Link.BEGINNING) "This is where it began" else state.orEmpty()
-            Text(words, style = Type.footnote, color = palette.secondary, align = TextAlign.Center)
+            if (words.isNotEmpty()) Aside(words)
         }
     }
 }
 
 @Composable
-private fun Header(chat: Chat, page: com.kyant.backdrop.Backdrop, onBack: () -> Unit) {
+private fun Header(chat: Chat, page: com.kyant.backdrop.Backdrop, onBack: () -> Unit, onInfo: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     Row(
@@ -235,11 +244,15 @@ private fun Header(chat: Chat, page: com.kyant.backdrop.Backdrop, onBack: () -> 
     ) {
         LiquidButton(onBack, page, Modifier.semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp) { Icon(Icons.Back, null) }
         Box(Modifier.weight(1f), Alignment.Center) {
-            GlassBar(page, Modifier.heightIn(min = 52.dp)) {
-                Orb(chat, 40.dp, Modifier.padding(start = 0.dp).padding(6.dp).flies(chat.id))
+            GlassBar(page, Modifier.heightIn(min = 52.dp).clickable(null, null, role = Role.Button, onClickLabel = "Chat info", onClick = onInfo)) {
+                val now = rememberNow()
+                val typing by context.orbit.messenger.typing.collectAsStateWithLifecycle()
+                Box(Modifier.padding(6.dp)) { LiveOrb(chat, 40.dp, now, Modifier.flies(chat.id)) }
                 Column(Modifier.padding(start = 4.dp, end = 18.dp).padding(vertical = 5.dp)) {
                     Text(chat.title, style = Type.subheadStrong, maxLines = 1)
-                    if (chat.encrypted) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val state = if (chat.id in typing) "typing…" else if (chat.group) null else Talk.active(chat.seen, now)
+                    if (state != null) Text(state, style = Type.caption, color = palette.secondary, maxLines = 1)
+                    else if (chat.encrypted) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Lock, null, size = 10.dp, color = palette.secondary)
                         Text("Encrypted", style = Type.caption, color = palette.secondary, maxLines = 1)
                     }
@@ -266,7 +279,7 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
     val message = line.message
     val palette = LocalPalette.current
     if (message.kind == Message.INFO) {
-        Text(message.text, Modifier.fillMaxWidth().padding(top = line.gap.dp).padding(horizontal = 24.dp), Type.footnote, palette.secondary, TextAlign.Center)
+        Box(Modifier.fillMaxWidth().padding(top = line.gap.dp).padding(horizontal = 24.dp), Alignment.Center) { Aside(message.text) }
         return
     }
     val context = LocalContext.current
@@ -303,7 +316,7 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
             horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
         ) {
             if (chat.group && line.first && !message.mine) {
-                Text(message.sender.ifEmpty { "Somebody" }, Modifier.padding(start = 12.dp, bottom = 3.dp), Type.caption, palette.secondary, maxLines = 1)
+                Aside(message.sender.ifEmpty { "Somebody" }, Modifier.padding(start = if (LocalBusy.current) 4.dp else 12.dp, bottom = 3.dp), Type.caption)
             }
             Column(
                 Modifier.graphicsLayer { alpha = if (sending) 0.55f else 1f }.then(touch),
@@ -313,13 +326,13 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
                 if (message.url.isNotEmpty()) Photo(message, address.value, shape)
                 if (message.text.isNotEmpty()) Words(message, shape)
                 else if (message.url.isEmpty()) Text(
-                    message.kind, Modifier.clip(shape).background(palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, palette.secondary,
+                    message.kind, Modifier.clip(shape).background(if (LocalBusy.current) palette.bubble else palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, palette.secondary,
                 )
             }
             if (failed) {
                 Text("Not sent. Tap it to try again.", Modifier.padding(top = 3.dp, end = 4.dp), Type.footnoteStrong, palette.danger)
             } else if (timeShown) {
-                Text(Talk.clock(message.ts, zone), Modifier.padding(horizontal = 12.dp, vertical = 2.dp), Type.caption, palette.secondary)
+                Aside(Talk.clock(message.ts, zone), Modifier.padding(horizontal = 10.dp, vertical = 2.dp), Type.caption)
             }
         }
     }
@@ -329,7 +342,7 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
 private fun Message.speaker(chat: Chat): Chat = if (!chat.group) chat else Chat(from.ifEmpty { sender }, sender, face)
 
 /** Where a picture can be loaded from. [value] is null while an encrypted one is being opened, and empty if that failed. */
-private class Address(start: String?) {
+class Address(start: String?) {
     var value by mutableStateOf(start)
     var tries by mutableIntStateOf(0)
 
@@ -340,7 +353,7 @@ private class Address(start: String?) {
 }
 
 @Composable
-private fun rememberAddress(chat: Chat, message: Message): Address {
+fun rememberAddress(chat: Chat, message: Message): Address {
     val messenger = LocalContext.current.orbit.messenger
     val address = remember(message.id, message.url) { Address(message.url.takeUnless { message.isSecret }) }
     if (message.isSecret) {
@@ -407,8 +420,9 @@ private fun withLinks(text: String): AnnotatedString {
 }
 
 @Composable
-private fun Composer(chat: Chat, page: com.kyant.backdrop.Backdrop, modifier: Modifier, onSend: (String) -> Unit) {
+private fun Composer(chat: Chat, page: com.kyant.backdrop.Backdrop, emoji: String, modifier: Modifier, onSend: (String) -> Unit) {
     val palette = LocalPalette.current
+    val app = LocalContext.current.orbit
     val haptics = LocalHapticFeedback.current
     val account = LocalContext.current.orbit.accounts.seat.value.key
     val draft = remember(chat.id) { drafts.getOrPut("$account/${chat.id}") { TextFieldState() } }
@@ -427,6 +441,9 @@ private fun Composer(chat: Chat, page: com.kyant.backdrop.Backdrop, modifier: Mo
             },
         )
         Box(Modifier.align(Alignment.Bottom).size(54.dp), Alignment.Center) {
+            androidx.compose.animation.AnimatedVisibility(!ready, enter = fadeIn(spring(1f, 1400f)), exit = fadeOut(spring(1f, 1400f))) {
+                QuickEmoji(emoji, onSend) { other -> app.looks.change(app.looks.key(account, chat.id)) { it.copy(emoji = other) } }
+            }
             androidx.compose.animation.AnimatedVisibility(
                 ready, enter = fadeIn(spring(1f, 1400f)) + scaleIn(spring(0.6f, 900f), 0.5f), exit = fadeOut(spring(1f, 1400f)) + scaleOut(spring(1f, 1400f), 0.5f),
             ) {

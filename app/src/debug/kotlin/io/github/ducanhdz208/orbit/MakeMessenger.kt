@@ -8,8 +8,10 @@ import android.graphics.Paint
 import io.github.ducanhdz208.orbit.core.Account
 import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.core.ChatInfo
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Me
+import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.core.Unlocked
@@ -72,6 +74,7 @@ private class Pretend(private val account: String, private val page: String) : M
                 "${100200300L + index * 7717L}", name, snippet = words, activity = now - (index * index * 11L + 2) * minute, unread = index in listOf(0, 1),
                 encrypted = index % 3 != 1, group = name in groups, mine = index % 4 == 2, muted = index in listOf(5, 10), pinned = index == 0,
                 sender = if (name in groups) "Linh" else "",
+                seen = when (index) { 0 -> now + 10 * minute; 2 -> now - 12 * minute; 4 -> now + 10 * minute; 6 -> now - 180 * minute; else -> 0 },
                 // Dead addresses, as Facebook gives them: the spare one, or the faces, have to step in.
                 picture = if (index in listOf(2, 3, 5)) "http://127.0.0.1:9/dead" else "", spare = if (index == 2) page else "",
                 faces = if (index == 5) listOf(page, page) else emptyList(),
@@ -109,6 +112,7 @@ private class Pretend(private val account: String, private val page: String) : M
     }
 
     override fun messages(chat: String, limit: Int): Flow<List<Message>> = said.map { it[chat].orEmpty().takeLast(limit) }
+    override val typing = MutableStateFlow(setOf("${100200300L + 3 * 7717L}"))
     override fun login(cookies: String) { loggedIn.value = true }
     override fun wake() = Unit
     override fun rest(atOnce: Boolean) = Unit
@@ -157,6 +161,17 @@ private class Pretend(private val account: String, private val page: String) : M
 
     override suspend fun pin(chat: String, on: Boolean) =
         chats.update { list -> list?.map { if (it.id == chat) it.copy(pinned = on) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
+
+    override suspend fun mute(chat: String, on: Boolean): String? {
+        chats.update { list -> list?.map { if (it.id == chat) it.copy(muted = on) else it } }
+        return null
+    }
+
+    override fun info(chat: String): Flow<ChatInfo> = said.map { all ->
+        val group = chats.value.orEmpty().any { it.id == chat && it.group }
+        val people = listOf(Member("11", "Main Account", me = true), Member("21", "Linh Trần", "Linh"), Member("22", "Tuấn Lê", "Captain"), Member("23", "Kiên Đỗ"))
+        ChatInfo("Mai Phạm Thu", if (group) people else emptyList(), all[chat].orEmpty().filter { it.kind == Message.PHOTO })
+    }
 
     override fun noPicture(chat: String, why: String) = Unit
     override suspend fun more() = Unit

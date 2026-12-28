@@ -34,7 +34,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 )
 
-// Listener hears that something changed: "chats", "messages" (with the chat) or "state".
+// Listener hears that something changed: "chats", "messages" (with the chat), "typing" and "quiet" (with the chat) or "state".
 // It is called from many threads and has to return quickly.
 type Listener interface {
 	Changed(what string, chat string)
@@ -234,10 +234,13 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 	switch news := event.(type) {
 	case *table.LSTable:
 		e.take(news)
+		e.typing(news)
+		e.notePresence(news)
 		client.PostHandlePublishResponse(news)
 	case *messagix.ConnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
 		go e.guard("encryption", func() { e.connectSecret(ctx, client) })
+		go e.guard("presence", func() { e.sayPresent(ctx, client) })
 		go e.guard("pictures", func() { e.fetchPictures(ctx, client) })
 	case *messagix.ReconnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })

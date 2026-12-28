@@ -16,6 +16,7 @@ func (s *archive) apply(news *table.LSTable) (map[int64]bool, error) {
 		a.keys(news)
 		a.chats(news)
 		a.messages(news)
+		a.presence(news)
 		return a.err
 	})
 	return changed, err
@@ -87,6 +88,7 @@ type thread struct {
 	key, activity, readTo, muted   int64
 	kind                           table.ThreadType
 	name, picture, snippet, folder string
+	emoji                          string
 }
 
 func (a *applier) thread(t thread) {
@@ -105,30 +107,30 @@ func (a *applier) thread(t thread) {
 		return
 	}
 	a.run(`
-		INSERT INTO orbit_chats (id, fb_key, type, name, picture, snippet, activity, read_to, folder, muted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_chats (id, fb_key, type, name, picture, snippet, activity, read_to, folder, muted, emoji) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			open_id = CASE WHEN excluded.type IN (15, 16) AND type NOT IN (0, 15, 16) THEN id ELSE open_id END,
 			fb_key = excluded.fb_key,
 			type = CASE WHEN excluded.type = 0 THEN type ELSE excluded.type END,
-			name = excluded.name, folder = excluded.folder, muted = excluded.muted,
+			name = excluded.name, folder = excluded.folder, muted = excluded.muted, emoji = excluded.emoji,
 			picture = CASE WHEN excluded.picture = '' THEN picture ELSE excluded.picture END,
 			snippet = CASE WHEN excluded.snippet <> '' AND excluded.activity >= activity THEN excluded.snippet ELSE snippet END,
 			activity = max(activity, excluded.activity),
 			read_to = max(read_to, excluded.read_to)`,
-		id, t.key, int64(t.kind), t.name, t.picture, t.snippet, t.activity, t.readTo, t.folder, t.muted)
+		id, t.key, int64(t.kind), t.name, t.picture, t.snippet, t.activity, t.readTo, t.folder, t.muted, t.emoji)
 }
 
 func (a *applier) chats(news *table.LSTable) {
 	for _, t := range news.LSDeleteThenInsertThread {
 		a.thread(thread{
 			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: firstOf(t.ThreadPictureUrl, t.ThreadPictureUrlFallback),
-			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs,
+			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji,
 		})
 	}
 	for _, t := range news.LSUpdateOrInsertThread {
 		a.thread(thread{
 			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: firstOf(t.ThreadPictureUrl, t.ThreadPictureUrlFallback),
-			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs,
+			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji,
 		})
 	}
 	for _, l := range news.LSCreateOpenToE2EEThreadLink {

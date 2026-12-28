@@ -5,6 +5,7 @@ import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.firstAccounts
 import io.github.ducanhdz208.orbit.makeMessenger
+import io.github.ducanhdz208.orbit.orbit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +51,7 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
         // It is still connected, so that it can sign off at Facebook, and hangs up by itself after that.
         move(store.value.active, hangUp = false)
         gone.messenger.logout()
+        context.orbit.looks.forget(gone.key)
     }
 
     private fun move(key: String, hangUp: Boolean) {

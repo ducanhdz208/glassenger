@@ -8,6 +8,7 @@ import android.os.Bundle
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.data.Accounts
 import io.github.ducanhdz208.orbit.data.JsonStore
+import io.github.ducanhdz208.orbit.data.Looks
 import io.github.ducanhdz208.orbit.ui.theme.Look
 import io.github.ducanhdz208.orbit.update.UpdateJob
 import io.github.ducanhdz208.orbit.update.Updates
@@ -37,6 +38,7 @@ class OrbitApp : Application() {
     /** The one of the account that is shown. */
     val messenger: Messenger get() = accounts.seat.value.messenger
     val updates by lazy { Updates(this, scope) }
+    val looks by lazy { Looks(this, scope) }
     val settings by lazy { JsonStore(File(filesDir, "settings.json"), Settings.serializer(), Settings(), scope) }
 
     private val notes = ArrayDeque<String>()

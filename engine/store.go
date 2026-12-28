@@ -86,6 +86,7 @@ func openStore(dir string) (*archive, error) {
 // What came after 0.1.0. A phone that is updated keeps its database, so every column is added on its own.
 var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_chats", "muted", "INTEGER NOT NULL DEFAULT 0"},      // until when, -1 for ever
+	{"orbit_chats", "emoji", "TEXT NOT NULL DEFAULT ''"},        // the one that the people in it have chosen
 	{"orbit_chats", "pinned", "INTEGER NOT NULL DEFAULT 0"},     // when it was pinned, in Orbit only
 	{"orbit_chats", "open_id", "INTEGER NOT NULL DEFAULT 0"},    // the chat before it was encrypted
 	{"orbit_chats", "archive_to", "INTEGER NOT NULL DEFAULT 0"}, // how far back the locked history was read
@@ -93,6 +94,7 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_members", "nick", "TEXT NOT NULL DEFAULT ''"},
 	{"orbit_messages", "width", "INTEGER NOT NULL DEFAULT 0"}, // of a picture, so that its room is known before it is loaded
 	{"orbit_messages", "height", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_people", "seen", "INTEGER NOT NULL DEFAULT 0"},  // when somebody was certainly there the last time
 	{"orbit_people", "asked", "INTEGER NOT NULL DEFAULT 0"}, // when Facebook was last asked for the picture
 }
 
@@ -174,6 +176,11 @@ func put(tx *sql.Tx, self int64, m message) error {
 		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State, m.Width, m.Height)
 	if err != nil {
 		return err
+	}
+	if m.Sender != self && m.Kind != kindInfo {
+		if _, err = tx.Exec(`UPDATE orbit_people SET seen = max(seen, ?) WHERE id = ?`, m.TS, m.Sender); err != nil {
+			return err
+		}
 	}
 	_, err = tx.Exec(`
 		UPDATE orbit_chats SET
@@ -271,6 +278,8 @@ type Chat struct {
 	Group     bool     `json:"group"`
 	Muted     bool     `json:"muted"`
 	Pinned    bool     `json:"pinned"`
+	Emoji     string   `json:"emoji"`
+	Seen      int64    `json:"seen"` // when the other one was there the last time, as far as is known
 }
 
 type Message struct {
@@ -293,8 +302,8 @@ const hidden = `('other', 'spam', 'pending', 'montage', 'hidden', 'legacy', 'dis
 
 func (s *archive) chats() ([]Chat, error) {
 	rows, err := s.db.Query(`
-		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.read_to, c.muted, c.pinned,
-			coalesce(p.name, ''), coalesce(p.picture, ''), coalesce(own.nick, ''),
+		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.read_to, c.muted, c.pinned, c.emoji,
+			coalesce(p.name, ''), coalesce(p.picture, ''), coalesce(p.seen, 0), coalesce(own.nick, ''),
 			coalesce(l.sender, 0), coalesce(l.ts, 0), coalesce(l.kind, ''), coalesce(l.text, ''),
 			coalesce(nullif(ln.nick, ''), nullif(lp.first, ''), lp.name, ''),
 			coalesce((SELECT group_concat(called, ', ') FROM (
@@ -324,8 +333,8 @@ func (s *archive) chats() ([]Chat, error) {
 		var kind table.ThreadType
 		var c Chat
 		var personName, personPicture, nick, lastKind, lastText, lastName, members, faces string
-		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &readTo, &muted, &pinned,
-			&personName, &personPicture, &nick, &lastSender, &lastTS, &lastKind, &lastText, &lastName, &members, &faces); err != nil {
+		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &readTo, &muted, &pinned, &c.Emoji,
+			&personName, &personPicture, &c.Seen, &nick, &lastSender, &lastTS, &lastKind, &lastText, &lastName, &members, &faces); err != nil {
 			return nil, err
 		}
 		if !isChat(kind) {
@@ -360,13 +369,18 @@ func (s *archive) chats() ([]Chat, error) {
 }
 
 func (s *archive) messages(chat int64, limit int) ([]Message, error) {
+	return s.said(chat, limit, "")
+}
+
+// said reads messages of a chat, all of them or those that fit the condition.
+func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 	rows, err := s.db.Query(`
 		SELECT * FROM (
 			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state,
 				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
 			FROM orbit_messages m LEFT JOIN orbit_people p ON p.id = m.sender
 				LEFT JOIN orbit_members n ON n.chat = m.chat AND n.person = m.sender
-			WHERE m.chat = ? ORDER BY m.ts DESC, m.id DESC LIMIT ?
+			WHERE m.chat = ? `+only+` ORDER BY m.ts DESC, m.id DESC LIMIT ?
 		) ORDER BY 3, 1`, chat, limit)
 	if err != nil {
 		return nil, err
@@ -415,12 +429,14 @@ func (s *archive) withoutPicture(since int64, limit int) (ids []int64, err error
 	return ids, rows.Err()
 }
 
-// facesMissing are the people who spoke in a chat and whose picture or name is not known.
+// facesMissing are the people in a chat, those who spoke last first, whose picture or name is not known.
 func (s *archive) facesMissing(chat, since int64, limit int) (ids []int64, err error) {
 	rows, err := s.db.Query(`
-		SELECT m.sender FROM orbit_messages m LEFT JOIN orbit_people p ON p.id = m.sender
-		WHERE m.chat = ?1 AND m.sender NOT IN (0, ?2) AND (p.id IS NULL OR p.picture = '' AND p.asked < ?3)
-		GROUP BY m.sender ORDER BY max(m.ts) DESC LIMIT ?4`, chat, s.self, since, limit)
+		SELECT m.who FROM (
+			SELECT sender AS who, ts FROM orbit_messages WHERE chat = ?1 UNION ALL SELECT person, 0 FROM orbit_members WHERE chat = ?1
+		) m LEFT JOIN orbit_people p ON p.id = m.who
+		WHERE m.who NOT IN (0, ?2) AND (p.id IS NULL OR p.picture = '' AND p.asked < ?3)
+		GROUP BY m.who ORDER BY max(m.ts) DESC LIMIT ?4`, chat, s.self, since, limit)
 	if err != nil {
 		return nil, err
 	}
