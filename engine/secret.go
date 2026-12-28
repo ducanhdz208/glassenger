@@ -110,7 +110,10 @@ func (e *Engine) handleSecret(ctx context.Context, client *messagix.Client, secr
 	case *events.Connected:
 		e.setState(func(s *status) { s.Encrypted, s.Trouble = true, "" })
 		go e.guard("presence", func() { e.greet(ctx, secret) })
-		go e.guard("history", func() { e.lookForHistory(ctx, client) })
+		go e.guard("history", func() {
+			e.findSecretGroups(ctx, secret)
+			e.lookForHistory(ctx, client)
+		})
 	case *events.Disconnected:
 		e.setState(func(s *status) { s.Encrypted = false })
 	case events.PermanentDisconnect:
@@ -156,7 +159,7 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 		return e.told(news.Info, err)
 	}
 	kind, text, isMessage := describeSecret(news)
-	return !isMessage || e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Quote: quoteOf(news), Media: openMedia(payload.GetContent(), nil)})
+	return !isMessage || e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Quote: quoteOf(news), Link: linkOf(news), Media: openMedia(payload.GetContent(), nil)})
 }
 
 // describeSecret sums up an encrypted message. The last value is false for housekeeping and reactions.
@@ -165,13 +168,8 @@ func describeSecret(news *events.FBMessage) (kind, text string, isMessage bool) 
 	if content != nil {
 		return describeEncrypted(content)
 	}
-	if answer := news.GetArmadillo().GetPayload().GetContent().GetNoteReplyMessage(); answer != nil {
-		if words := answer.GetTextContent().GetText(); words != "" {
-			return kindText, words, true
-		}
-		return kindSticker, "", true
-	}
-	return kindLink, "", news.GetArmadillo().GetPayload().GetContent() != nil
+	s, isMessage := describeArmadillo(news.GetArmadillo().GetPayload().GetContent())
+	return s.kind, s.text, isMessage
 }
 
 // quoteOf is the note that a message answers.

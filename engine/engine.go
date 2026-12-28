@@ -86,9 +86,10 @@ type Engine struct {
 	asking    sync.Mutex // for the people above the chats, one round at a time
 	reading   sync.Mutex // one page of the history at a time
 
-	pictures string   // the folder of opened pictures
-	lost     sync.Map // whose picture did not load
-	opening  sync.Map // one lock for each of them
+	pictures  string   // the folder of opened pictures
+	seenAgain sync.Map // the chats whose empty cards were looked at again
+	lost      sync.Map // whose picture did not load
+	opening   sync.Map // one lock for each of them
 
 	writing sync.Mutex // news are stored in the order in which they come
 }
@@ -333,6 +334,10 @@ func (e *Engine) Messages(chat string, limit int) (string, error) {
 	return toJSON(list), err
 }
 
+// SetZone tells how far the clock of the phone is from UTC, in seconds. Go can't find that out on Android, and the journal should
+// show the same time as the phone.
+func SetZone(seconds int) { time.Local = time.FixedZone("phone", seconds) }
+
 // Log is a short technical journal without names or messages.
 func (e *Engine) Log() string {
 	var lines []string
@@ -345,7 +350,7 @@ func (e *Engine) Log() string {
 }
 
 // results are kept over a restart, because each is only asked for now and then.
-var results = []string{"row of people", "active status", "search for chats"}
+var results = []string{"row of people", "active status", "encrypted groups", "search for chats"}
 
 func (e *Engine) result(name, text string) {
 	e.log.Info().Msg(name + ": " + text)

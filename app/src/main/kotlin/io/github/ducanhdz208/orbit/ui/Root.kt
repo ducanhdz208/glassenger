@@ -2,6 +2,17 @@
 
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.Icon
+import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
+import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.core.animateFloatAsState
 import io.github.ducanhdz208.orbit.ui.parts.Repainting
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalView
@@ -50,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Crowd
+import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.theme.GlowTheme
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
@@ -117,6 +129,8 @@ private fun Pages(account: String) {
     val saved = rememberSaveableStateHolder()
     var info by rememberSaveable { mutableStateOf(false) }
     var unlocking by rememberSaveable { mutableStateOf(false) }
+    val hero = remember { Hero() }
+    var naming by remember { mutableStateOf<Member?>(null) }
     var held by remember { mutableStateOf<Held?>(null) }
     val hold = remember { { it: Held -> held = it } }
     var note by remember { mutableStateOf<NotePage?>(null) }
@@ -156,7 +170,7 @@ private fun Pages(account: String) {
             },
         ) { id ->
             CompositionLocalProvider(
-                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying, open == null), LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold,
+                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying, open == null), LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHero provides hero,
             ) {
                 saved.SaveableStateProvider(id ?: "home") {
                     if (id == null) {
@@ -175,14 +189,22 @@ private fun Pages(account: String) {
     }
     // Above everything that flies: an orb on its way into the chat must not be seen on this page.
     val about = remember { mutableStateOf(open) }.apply { if (open != null) value = open }.value
-    AnimatedVisibility(
-        info && open != null, enter = slideInHorizontally(spring(0.9f, 380f)) { it } + fadeIn(spring(1f, 700f)),
-        exit = slideOutHorizontally(spring(1f, 520f)) { it } + fadeOut(spring(1f, 520f)),
-    ) {
-        if (about != null) TintedTheme(lookOf(about).tint ?: tintOf(about)) {
-            // A second tap on the same spot means the button of the chat below.
-            InfoPage(chatOf(about), info) { if (info) info = false else open = null }
+    val share by animateFloatAsState(if (info && open != null) 1f else 0f, spring(0.9f, 330f, 0.002f), label = "about")
+    hero.share = share.coerceIn(0f, 1f)
+    if (about != null && (share > 0f || info && open != null)) TintedTheme(lookOf(about).tint ?: tintOf(about)) {
+        val chat = chatOf(about)
+        val leave = { if (info) info = false else open = null }
+        CompositionLocalProvider(LocalHero provides hero) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (hero.share * 1.5f).coerceAtMost(1f) }) { InfoPage(chat, info, leave) { naming = it } }
         }
+        Travelling(hero, chat)
+        // The same button in the same place on both pages: it does not move, only what lies behind it changes.
+        val ground = LocalPalette.current.ground
+        LiquidButton(
+            leave, rememberCanvasBackdrop { drawRect(ground) },
+            Modifier.statusBarsPadding().padding(start = 12.dp, top = 6.dp).graphicsLayer { alpha = (hero.share * 5f).coerceAtMost(1f) }.semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp,
+        ) { Icon(Icons.Back, null) }
+        Naming(chat, naming.takeIf { info }) { naming = null }
     }
     held?.let { one ->
         key(one) {

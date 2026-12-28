@@ -191,6 +191,9 @@ func (e *Engine) olderSecret(ctx context.Context, client *messagix.Client, chat 
 		_ = e.store.setNote("backup", HistoryLocked)
 		e.setState(func(s *status) { s.History = HistoryLocked })
 		return false, errors.New(Locked)
+	case errors.Is(err, securehistory.ErrArchiveRangeRejected):
+		e.log.Warn().Msg("The server refused the history of one chat")
+		return false, errRefusedOne
 	case err != nil:
 		e.log.Err(err).Msg("Could not read the encrypted history")
 		return false, errors.New(plain(err))
@@ -248,7 +251,7 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 		return message{}, false
 	}
 	m := message{
-		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text, Quote: quoteOf(content),
+		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text, Quote: quoteOf(content), Link: linkOf(content),
 		Media: openMedia(content.GetConsumerApplication().GetPayload().GetContent(), old.Attachments),
 	}
 	var edited int64
@@ -322,13 +325,15 @@ func (e *Engine) fillChats(ctx context.Context, client *messagix.Client) {
 		if now, _ := e.clients(); now != client || ctx.Err() != nil {
 			return // hung up in the meantime; the rest follows next time
 		}
-		if _, err = e.olderSecret(ctx, client, c.id, c.kind, 20); err != nil {
+		if _, err = e.olderSecret(ctx, client, c.id, c.kind, 20); err != nil && !errors.Is(err, errRefusedOne) {
 			return
 		}
 		time.Sleep(350 * time.Millisecond)
 	}
 	e.searchChats(ctx, client)
 }
+
+var errRefusedOne = errors.New("Messenger does not give out these messages")
 
 // searchChats looks into the backup for chats with people of whom there is none in the list. Facebook does not name every
 // encrypted chat to a new device, but the backup has them. A few people each time, slowly, and nobody twice in a month.
@@ -347,12 +352,14 @@ func (e *Engine) searchChats(ctx context.Context, client *messagix.Client) {
 		}
 	}
 	_ = rows.Close()
-	looked, found := 0, 0
+	looked, found, wrong := 0, 0, 0
 	for _, id := range people {
 		if now, _ := e.clients(); now != client || ctx.Err() != nil {
 			break
 		}
-		if _, err = e.olderSecret(ctx, client, id, table.ENCRYPTED_OVER_WA_ONE_TO_ONE, 20); err != nil {
+		if _, err = e.olderSecret(ctx, client, id, table.ENCRYPTED_OVER_WA_ONE_TO_ONE, 20); errors.Is(err, errRefusedOne) && wrong < 5 {
+			wrong++ // the server stumbles over some people; the others are still worth a look
+		} else if err != nil {
 			break // it is written down there already
 		}
 		looked++
@@ -364,7 +371,7 @@ func (e *Engine) searchChats(ctx context.Context, client *messagix.Client) {
 		time.Sleep(600 * time.Millisecond)
 	}
 	if looked > 0 {
-		e.result("search for chats", fmt.Sprintf("%d people looked up in the backup, %d chats found", looked, found))
+		e.result("search for chats", fmt.Sprintf("%d people looked up in the backup, %d chats found, %d refused", looked, found, wrong))
 	}
 }
 

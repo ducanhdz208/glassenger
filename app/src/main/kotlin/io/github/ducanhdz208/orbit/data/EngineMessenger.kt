@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.data
 
+import java.util.TimeZone
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -75,6 +76,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     init {
         scope.launch(Dispatchers.IO) {
             val folder = File(context.noBackupFilesDir, "engine$account").apply { mkdirs() }
+            Engine.setZone(TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000L)
             runCatching { Engine.open(folder.path, this@EngineMessenger) }
                 .onSuccess { engine.complete(it) }
                 .onFailure {
@@ -291,6 +293,10 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override suspend fun react(chat: String, message: String, emoji: String): String? = withContext(Dispatchers.IO) {
         runCatching { engine.await().react(chat, message, emoji) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun nickname(chat: String, person: String, name: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().nickname(chat, person, name) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
     override fun info(chat: String): Flow<ChatInfo> =

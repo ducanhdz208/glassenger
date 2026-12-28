@@ -24,5 +24,5 @@ object News {
     /** Whether it is worth looking into a chat at all. */
     fun mayRing(chat: Chat, told: Told, key: String): Boolean = chat.unread && !chat.muted && !told.knows(key, chat.activity)
 
-    fun words(message: Message): String = message.text.ifBlank { message.kind }
+    fun words(message: Message): String = message.text.ifBlank { message.kind }.replace('\n', ' ')
 }

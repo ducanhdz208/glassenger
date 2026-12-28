@@ -37,6 +37,9 @@ object Icons {
     val Check = icon("check") { line("M5 12.8L10 17.6L19.2 7", 2.6f) }
     val Cross = icon("cross") { line("M6 6L18 18M18 6L6 18", 2.4f) }
     val Back = icon("back") { line("M15.5 4L7.5 12L15.5 20", 2.4f) }
+    val Forward = icon("forward") { line("M8.5 4L16.5 12L8.5 20", 2.8f) }
+    val Pen = icon("pen") { line("M4.5 19.5L5.6 15L15.8 4.8a2 2 0 0 1 2.8 0l0.6 0.6a2 2 0 0 1 0 2.8L9 18.4z", 2.1f) }
+    val Open = icon("open") { line("M10 5H6.5A2 2 0 0 0 4.5 7V17.5a2 2 0 0 0 2 2H17a2 2 0 0 0 2 -2V14M14 4.5H19.5V10M19 5L11.5 12.5", 2.1f) }
     val ArrowUp = icon("send") { line("M12 19.5V5M5.8 11.2L12 5L18.2 11.2", 2.6f) }
     val Search = icon("search") { line(circle(10.5f, 10.5f, 6.3f) + "M15.3 15.3L20 20", 2.4f) }
     val Orbit = icon("orbit") {

@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit
 
+import kotlinx.coroutines.flow.combine
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -100,6 +101,7 @@ private class Pretend(private val account: String, private val page: String, pri
             say(1590, false, "same, I just guessed and moved on"), say(1589, false, "the notes are at https://example.com/notes"),
             say(212, true, "you free tonight?"), say(208, false, "yeah, 8?"), say(207, true, "perfect. same place as last time, or somewhere closer to you?"),
             say(205, false, "closer to me 🙏"), say(204, false, "", "Voice message"),
+            say(204, false, "Missed voice call", Message.CALL), say(204, false, "Ten quiet places to study\nexample.com", Message.LINK).copy(link = "https://example.com/places"),
             Message("${chat.id}-s", who, chat.id, "", false, chat.activity - 204 * minute, Message.PHOTO, url = "orbit:s", width = 540, height = 900), say(203, true, "😂😂"), say(0, false, chat.snippet),
         )
     }
@@ -241,9 +243,19 @@ private class Pretend(private val account: String, private val page: String, pri
         return null
     }
 
-    override fun info(chat: String): Flow<ChatInfo> = said.map { all ->
+    private val nicks = MutableStateFlow(mapOf("21" to "Linh", "22" to "Captain"))
+
+    override suspend fun nickname(chat: String, person: String, name: String): String? {
+        delay(600)
+        if (name == "fail") return "Messenger refused the nickname"
+        nicks.update { it + (person to name) }
+        chats.update { list -> list?.map { if (it.id == chat && it.id == person) it.copy(name = name.ifEmpty { "Mai Phạm Thu" }) else it } }
+        return null
+    }
+
+    override fun info(chat: String): Flow<ChatInfo> = combine(said, nicks) { all, nick ->
         val group = chats.value.orEmpty().any { it.id == chat && it.group }
-        val people = listOf(Member("11", "Main Account", me = true), Member("21", "Linh Trần", "Linh"), Member("22", "Tuấn Lê", "Captain"), Member("23", "Kiên Đỗ"))
+        val people = listOf(Member("11", "Main Account", me = true), Member("21", "Linh Trần"), Member("22", "Tuấn Lê"), Member("23", "Kiên Đỗ")).map { it.copy(nick = nick[it.id].orEmpty()) }
         ChatInfo("Mai Phạm Thu", if (group) people else emptyList(), all[chat].orEmpty().filter { it.kind == Message.PHOTO })
     }
 

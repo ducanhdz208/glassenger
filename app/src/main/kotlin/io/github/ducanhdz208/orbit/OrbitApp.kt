@@ -92,6 +92,10 @@ class OrbitApp : Application() {
         }
     }
 
+    fun setNickname(chat: String, person: String, name: String) {
+        scope.launch(Dispatchers.Main) { messenger.nickname(chat, person, name)?.let { Toast.makeText(this@OrbitApp, it, Toast.LENGTH_SHORT).show() } }
+    }
+
     /** Why Android ended Orbit the last times. */
     private fun endings(): String = getSystemService(ActivityManager::class.java)?.getHistoricalProcessExitReasons(null, 0, 5).orEmpty().joinToString("; ") {
         val at = Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault())

@@ -100,6 +100,7 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_members", "nick", "TEXT NOT NULL DEFAULT ''"},
 	{"orbit_messages", "width", "INTEGER NOT NULL DEFAULT 0"}, // of a picture, so that its room is known before it is loaded
 	{"orbit_messages", "height", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_messages", "link", "TEXT NOT NULL DEFAULT ''"},  // where a card leads
 	{"orbit_messages", "quote", "TEXT NOT NULL DEFAULT ''"}, // the note that was answered
 	{"orbit_tray", "story", "TEXT NOT NULL DEFAULT ''"},     // by which a note is answered, empty where that is not wanted
 	{"orbit_tray", "ends", "INTEGER NOT NULL DEFAULT 0"},
@@ -122,6 +123,10 @@ INSERT OR IGNORE INTO orbit_notes VALUES ('pictures again', '1');
 -- Up to 0.3.1 reactions were left out.
 UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'reactions again');
 INSERT OR IGNORE INTO orbit_notes VALUES ('reactions again', '1');
+-- Up to 0.9.0 cards had no words.
+UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'cards again')
+	AND id IN (SELECT chat FROM orbit_messages WHERE kind = 'Link' AND text = '');
+INSERT OR IGNORE INTO orbit_notes VALUES ('cards again', '1');
 -- Up to 0.8.0 a detour was taken for the address of a picture.
 UPDATE orbit_people SET detour = picture, picture = '', asked = 0 WHERE picture LIKE '/%';
 UPDATE orbit_chats SET detour = picture, picture = '' WHERE picture LIKE '/%';`
@@ -163,6 +168,7 @@ type message struct {
 	URL    string
 	OTID   string
 	Quote  string
+	Link   string
 	State  int
 	Width  int64
 	Height int64
@@ -190,13 +196,14 @@ func put(tx *sql.Tx, self int64, m message) error {
 		}
 	}
 	_, err := tx.Exec(`
-		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height, quote) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height, quote, link) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (chat, id) DO UPDATE SET
 			ts = excluded.ts, kind = excluded.kind, text = excluded.text,
 			url = CASE WHEN excluded.url = '' THEN url ELSE excluded.url END,
+			link = CASE WHEN excluded.link = '' THEN link ELSE excluded.link END,
 			quote = CASE WHEN excluded.quote = '' THEN quote ELSE excluded.quote END,
 			state = excluded.state, width = excluded.width, height = excluded.height`,
-		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State, m.Width, m.Height, m.Quote)
+		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State, m.Width, m.Height, m.Quote, m.Link)
 	if err != nil {
 		return err
 	}
@@ -329,6 +336,7 @@ type Message struct {
 	State  int    `json:"state"`
 
 	Quote     string     `json:"quote,omitempty"`
+	Link      string     `json:"link,omitempty"`
 	Reactions []Reaction `json:"reactions,omitempty"`
 }
 
@@ -336,8 +344,9 @@ type Message struct {
 // to its own web page nor to Orbit, so the old one becomes it. moved does that.
 const moved = `UPDATE orbit_chats SET type = 15, open_id = id, fb_key = 0, folder = 'inbox' WHERE type = 1 AND folder = 'e2ee_cutover'`
 
-// A group gets another number. The old one is shown as long as the new one is not there.
-const lonely = `(c.folder = 'e2ee_cutover' AND c.type = 2 AND NOT EXISTS (
+// The groups of a community stand among the other chats, as in the app.
+// A group that is moved to encryption gets another number. The old one is shown as long as the new one is not there.
+const lonely = `(c.folder = 'community' AND c.type IN (18, 27) OR c.folder = 'e2ee_cutover' AND c.type = 2 AND NOT EXISTS (
 	SELECT 1 FROM orbit_keys k JOIN orbit_chats o ON o.id = k.chat WHERE k.fb_key = c.id AND o.id <> c.id AND o.activity > 0))`
 
 // hidden folders hold message requests, spam, archived chats and old chats that were replaced by an encrypted one.
@@ -427,7 +436,7 @@ func (s *archive) messages(chat int64, limit int) ([]Message, error) {
 func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 	rows, err := s.db.Query(`
 		SELECT * FROM (
-			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state, m.quote,
+			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state, m.quote, m.link,
 				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
 			FROM orbit_messages m LEFT JOIN orbit_people p ON p.id = m.sender
 				LEFT JOIN orbit_members n ON n.chat = m.chat AND n.person = m.sender
@@ -441,7 +450,7 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 	for rows.Next() {
 		var m Message
 		var sender int64
-		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.Sender, &m.Face); err != nil {
+		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.Link, &m.Sender, &m.Face); err != nil {
 			return nil, err
 		}
 		m.Mine = sender == s.self
@@ -510,12 +519,15 @@ func (s *archive) chatType(id int64) (kind table.ThreadType, fbKey int64) {
 	return
 }
 
+// communityChat is a kind that the library has no name for. It was seen in the folder of communities.
+const communityChat table.ThreadType = 27
+
 // isChat leaves out folders, stories and community channels, which are not conversations.
 func isChat(kind table.ThreadType) bool {
 	switch kind {
 	case table.ONE_TO_ONE, table.GROUP_THREAD, table.MARKETPLACE, table.ENCRYPTED_OVER_WA_ONE_TO_ONE,
 		table.ENCRYPTED_OVER_WA_GROUP, table.AI_BOT, table.TINCAN_ONE_TO_ONE, table.UNKNOWN_THREAD_TYPE, table.ROOM, table.TINCAN_GROUP_DISAPPEARING,
-		table.TINCAN_ONE_TO_ONE_DISAPPEARING, table.LWG, table.DISCOVERABLE_PUBLIC_CHAT, table.DISCOVERABLE_PUBLIC_BROADCAST_CHAT, table.DISCOVERABLE_PUBLIC_CHAT_V2:
+		table.TINCAN_ONE_TO_ONE_DISAPPEARING, table.LWG, table.COMMUNITY_GROUP, communityChat, table.DISCOVERABLE_PUBLIC_CHAT, table.DISCOVERABLE_PUBLIC_BROADCAST_CHAT, table.DISCOVERABLE_PUBLIC_CHAT_V2:
 		return true
 	}
 	return false

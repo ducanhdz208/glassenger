@@ -15,6 +15,13 @@ const (
 	kindFile    = "File"
 	kindSticker = "Sticker"
 	kindLink    = "Link"
+	kindCall    = "Call"
+	kindAlbum   = "Photos"
+	kindOnce    = "Photo to look at once"
+	kindPayment = "Payment"
+	kindPlace   = "Place"
+	kindContact = "Contact"
+	kindPoll    = "Poll"
 	kindInfo    = "Info" // "Mai named the group", not said by anybody
 	kindUnsent  = "Unsent message"
 	kindOther   = "Message Orbit can't show yet"
@@ -46,7 +53,8 @@ func describe(m *table.WrappedMessage) (kind, text, url string) {
 	case m.Text != "":
 		return kindText, m.Text, ""
 	case len(m.XMAAttachments) > 0:
-		return kindLink, m.XMAAttachments[0].TitleText, ""
+		s := describeCard(m.XMAAttachments[0])
+		return s.kind, s.text, s.picture
 	}
 	return kindOther, "", ""
 }
@@ -69,6 +77,14 @@ func describeEncrypted(content *waConsumerApplication.ConsumerApplication_Conten
 		return kindFile, c.DocumentMessage.GetFileName(), true
 	case *waConsumerApplication.ConsumerApplication_Content_StickerMessage:
 		return kindSticker, "", true
+	case *waConsumerApplication.ConsumerApplication_Content_LocationMessage, *waConsumerApplication.ConsumerApplication_Content_LiveLocationMessage:
+		return kindPlace, "", true
+	case *waConsumerApplication.ConsumerApplication_Content_ContactMessage, *waConsumerApplication.ConsumerApplication_Content_ContactsArrayMessage:
+		return kindContact, "", true
+	case *waConsumerApplication.ConsumerApplication_Content_PollCreationMessage:
+		return kindPoll, c.PollCreationMessage.GetName(), true
+	case *waConsumerApplication.ConsumerApplication_Content_ViewOnceMessage:
+		return kindOnce, "", true
 	case *waConsumerApplication.ConsumerApplication_Content_ReactionMessage,
 		*waConsumerApplication.ConsumerApplication_Content_PollUpdateMessage,
 		*waConsumerApplication.ConsumerApplication_Content_EditMessage:

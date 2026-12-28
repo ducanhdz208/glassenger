@@ -188,12 +188,7 @@ fun NotePages(page: NotePage?, chats: List<Chat>, onShow: (NotePage?) -> Unit, o
     val sheet = remember { mutableStateOf<NotePage?>(null) }.apply { if (page != null && page != NotePage.Write) value = page }.value
     val open = page != null && page != NotePage.Write
     BackHandler(page != null) { onShow(null) }
-    AnimatedVisibility(open, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null, onClickLabel = "Close") { onShow(null) })
-    }
-    AnimatedVisibility(open, enter = slideInVertically(spring(0.86f, 420f)) { it }, exit = slideOutVertically(spring(1f, 600f)) { it }) {
-        Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
-            Sheet({ onShow(null) }) {
+    SheetOver(open, { onShow(null) }, back = false) {
                 if (sheet is NotePage.Of) {
                     val friend = friends.firstOrNull { it.id == sheet.person } ?: Friend(sheet.person)
                     val chat = chats.firstOrNull { it.id == sheet.person } ?: Crowd.asChat(friend)
@@ -202,11 +197,21 @@ fun NotePages(page: NotePage?, chats: List<Chat>, onShow: (NotePage?) -> Unit, o
                     val me = friends.firstOrNull { it.me } ?: Friend("", me = true)
                     MyNote(me, now, { onShow(null) }) { onShow(NotePage.Write) }
                 }
-            }
-        }
     }
     AnimatedVisibility(page == NotePage.Write, enter = slideInVertically(spring(0.9f, 420f)) { it / 3 } + fadeIn(tween(180)), exit = slideOutVertically(spring(1f, 600f)) { it / 3 } + fadeOut(tween(160))) {
         NewNote(friends.firstOrNull { it.me } ?: Friend("", me = true), page == NotePage.Write) { onShow(null) }
+    }
+}
+
+/** A sheet above everything, with the rest in the dark. */
+@Composable
+fun SheetOver(shown: Boolean, onClose: () -> Unit, back: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    if (back) BackHandler(shown, onClose)
+    AnimatedVisibility(shown, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null, onClickLabel = "Close", onClick = onClose))
+    }
+    AnimatedVisibility(shown, enter = slideInVertically(spring(0.86f, 420f)) { it }, exit = slideOutVertically(spring(1f, 600f)) { it }) {
+        Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Sheet(onClose, content) }
     }
 }
 

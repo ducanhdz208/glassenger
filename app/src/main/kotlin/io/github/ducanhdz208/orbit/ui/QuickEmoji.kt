@@ -62,7 +62,7 @@ fun QuickEmoji(emoji: String, onSend: (String) -> Unit, onChange: (String) -> Un
     Box(
         Modifier.size(54.dp).combinedClickable(
             null, null, role = Role.Button, onLongClickLabel = "Choose another emoji",
-            onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); choosing = true },
+            onLongClick = { choosing = true },
         ) {
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             onSend(emoji)

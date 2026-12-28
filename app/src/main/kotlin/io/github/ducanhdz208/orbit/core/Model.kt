@@ -62,6 +62,8 @@ data class Message(
     val state: Int = SENT,
     /** The note that this answers. */
     val quote: String = "",
+    /** Where a card leads. */
+    val link: String = "",
     val reactions: List<Reaction> = emptyList(),
 ) {
     /** The picture is encrypted, and [Messenger.media] opens it. */
@@ -78,6 +80,8 @@ data class Message(
         const val INFO = "Info"
         const val STICKER = "Sticker"
         const val UNSENT = "Unsent message"
+        const val LINK = "Link"
+        const val CALL = "Call"
     }
 }
 
@@ -186,6 +190,8 @@ interface Messenger {
     suspend fun mute(chat: String, on: Boolean): String?
     /** Puts an emoji on a message, or takes it back when it is empty. Null when it went well, otherwise what to tell the person. */
     suspend fun react(chat: String, message: String, emoji: String): String?
+    /** Everybody in the chat sees it, in Messenger as well. An empty one takes it away. Null when it went well. */
+    suspend fun nickname(chat: String, person: String, name: String): String?
     fun info(chat: String): Flow<ChatInfo>
 
     /** The picture of a chat could not be loaded. */

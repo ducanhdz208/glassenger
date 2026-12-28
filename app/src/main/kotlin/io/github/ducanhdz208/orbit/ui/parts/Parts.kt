@@ -119,7 +119,7 @@ fun AccentPicker(chosen: Look, names: (Look) -> String, onChoose: (Look) -> Unit
     val around = LocalPalette.current
     Row(modifier.fillMaxWidth().selectableGroup().padding(horizontal = 10.dp, vertical = 12.dp)) {
         for (look in Look.entries) {
-            val colors = paletteOf(look, around.dark).mark
+            val colors = paletteOf(look, around.dark).let { if (look == Look.MONO) it.accent else it.mark }
             val ring by animateColorAsState(if (look == chosen) around.ink else Color.Transparent, tween(220), label = "ring")
             Column(
                 Modifier.weight(1f).clip(RoundedRectangle(16.dp)).selectable(look == chosen, role = Role.RadioButton) { onChoose(look) }.padding(vertical = 6.dp),

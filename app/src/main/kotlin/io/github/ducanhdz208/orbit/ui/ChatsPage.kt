@@ -200,7 +200,6 @@ private fun LockedCard(modifier: Modifier, onLater: () -> Unit) {
 @Composable
 private fun ChatRow(chat: Chat, time: String, onOpen: (Chat) -> Unit) {
     val palette = LocalPalette.current
-    val haptics = LocalHapticFeedback.current
     val hold = LocalHold.current
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
@@ -209,7 +208,7 @@ private fun ChatRow(chat: Chat, time: String, onOpen: (Chat) -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).onGloballyPositioned { place[0] = it.boundsInRoot() }.clip(RoundedRectangle(22.dp)).background(if (pressed) palette.fill else Color.Transparent)
             .combinedClickable(
                 touch, null, role = Role.Button, onLongClickLabel = "More",
-                onLongClick = { place[0]?.let { haptics.performHapticFeedback(HapticFeedbackType.LongPress); hold(Held(chat, time, it)) } },
+                onLongClick = { place[0]?.let { hold(Held(chat, time, it)) } },
             ) { onOpen(chat) }
             .padding(horizontal = 12.dp, vertical = 9.dp),
     ) { ChatLine(chat, time, Modifier.flies(chat.id)) }

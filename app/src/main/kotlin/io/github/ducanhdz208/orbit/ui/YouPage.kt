@@ -1,5 +1,7 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Segments
 import io.github.ducanhdz208.orbit.ui.parts.LocalRepaint
 import android.Manifest
@@ -254,5 +256,6 @@ private fun Action(name: String, value: String = "", color: Color, tap: () -> Un
     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
 ) {
     Text(name, Modifier.weight(1f), color = color)
-    if (value.isNotEmpty()) Text(value, color = LocalPalette.current.secondary)
+    // A row that does something shows it: in the colour for that, or by the arrow.
+    if (value.isNotEmpty()) Text(value, color = LocalPalette.current.control) else Icon(Icons.Forward, null, size = 14.dp, color = LocalPalette.current.faint)
 }

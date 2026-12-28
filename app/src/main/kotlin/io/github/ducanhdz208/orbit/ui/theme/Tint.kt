@@ -38,12 +38,19 @@ enum class Tint(val from: Color, val to: Color, val pale: Color) {
     }
 }
 
+/** One's own words: the ground and the letters on it. Without a colour they stand out by light and dark alone. */
+val ownWords: Pair<Color, Color>
+    @Composable get() {
+        val tint = LocalTint.current
+        return if (tint != Tint.GRAPHITE) tint.from to Color.White else if (LocalPalette.current.dark) Color(0xFFE9E9ED) to Color(0xFF0B0B0C) else Color(0xFF1C1C1E) to Color.White
+    }
+
 /** The colour of a chat for which nobody has chosen one. */
 @Composable
 fun tintOf(id: String): Tint = if (LocalPalette.current.mono) Tint.GRAPHITE else remember(id) { Tint.of(id) }
 
 /** The colours of the app with the accent of one chat. */
-fun Palette.tinted(tint: Tint): Palette = Palette(
+fun Palette.tinted(tint: Tint): Palette = if (mono && tint == Tint.GRAPHITE) this else Palette(
     dark, ground, card, ink, secondary, faint, rule, fill, pressed, track,
     accent = listOf(tint.from, tint.to), onAccent = Color.White, control = tint.from, mark = listOf(tint.from, tint.to),
     danger = danger, glass = glass,

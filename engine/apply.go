@@ -213,6 +213,10 @@ func (a *applier) message(m *table.WrappedMessage) {
 		Chat: chat, ID: m.MessageId, Sender: m.SenderId, TS: m.TimestampMs,
 		Kind: kind, Text: text, URL: url, OTID: m.OfflineThreadingId,
 	}
+	if len(m.XMAAttachments) > 0 && (kind == kindLink || kind == kindCall) {
+		s := describeCard(m.XMAAttachments[0])
+		stored.Link, stored.Width, stored.Height = s.link, s.width, s.height
+	}
 	if url != "" && len(m.BlobAttachments) > 0 {
 		stored.Width, stored.Height = m.BlobAttachments[0].PreviewWidth, m.BlobAttachments[0].PreviewHeight
 	} else if url != "" && len(m.Stickers) > 0 {

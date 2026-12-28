@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.theme.ownWords
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
 import android.content.ClipData
@@ -249,7 +250,7 @@ private fun Header(chat: Chat, page: com.kyant.backdrop.Backdrop, onBack: () -> 
             GlassBar(page, Modifier.heightIn(min = 52.dp).clickable(null, null, role = Role.Button, onClickLabel = "Chat info", onClick = onInfo)) {
                 val now = rememberNow()
                 val typing by context.orbit.messenger.typing.collectAsStateWithLifecycle()
-                Box(Modifier.padding(6.dp)) { LiveOrb(chat, 40.dp, now, Modifier.flies(chat.id)) }
+                Box(Modifier.padding(6.dp)) { LiveOrb(chat, 40.dp, now, Modifier.flies(chat.id), around = Modifier.heroPlace(large = false)) }
                 Column(Modifier.padding(start = 4.dp, end = 18.dp).padding(vertical = 5.dp)) {
                     Text(chat.title, style = Type.subheadStrong, maxLines = 1)
                     val state = if (chat.id in typing) "typing…" else Talk.active(chat.seen, now)
@@ -304,14 +305,13 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, heads: List<Reader>,
             scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", message.text))) }
             Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() // not every phone says so by itself
         }),
-        onLongClick = if (!canReact) null else ({
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            choosing = true
-        }),
+        onLongClick = if (!canReact) null else ({ choosing = true }), // the phone answers with one short buzz by itself
         onClick = {
             when {
                 failed -> onAgain()
+                message.link.isNotEmpty() -> openLink(context, message.link)
                 message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else { timeShown = true; onPicture(it) } }
+                message.kind == Message.CALL -> timeShown = !timeShown
                 message.kind != Message.TEXT && message.kind != Message.UNSENT -> openInMessenger(context, chat)
                 else -> timeShown = !timeShown
             }
@@ -336,11 +336,13 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, heads: List<Reader>,
             ) {
                 val shape = remember(message.mine, line.first, line.last) { bubble(message.mine, line.first, line.last) }
                 if (message.quote.isNotEmpty()) Aside("↩ Note: ${message.quote}", Modifier.padding(horizontal = if (LocalBusy.current) 0.dp else 10.dp, vertical = 2.dp), Type.caption)
+                if (message.kind == Message.LINK || message.kind == Message.CALL) Shared(message, address.value, shape) else {
                 if (message.url.isNotEmpty()) Photo(message, address.value, shape)
                 if (message.text.isNotEmpty()) Words(message, shape)
                 else if (message.url.isEmpty()) Text(
                     message.kind, Modifier.clip(shape).background(if (LocalBusy.current) palette.bubble else palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, palette.secondary,
                 )
+                }
             }
             if (message.reactions.isNotEmpty()) ReactionPill(message.reactions, !reacted, Modifier.align(if (message.mine) Alignment.BottomStart else Alignment.BottomEnd).padding(horizontal = 6.dp)) { asking = true }
             ReactionBar(choosing, message.mine, message.reactions, { emoji ->
@@ -365,6 +367,34 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, heads: List<Reader>,
             }
         }
     }
+}
+
+/** Something from elsewhere, or a call: its picture, what it is, and where it leads. */
+@Composable
+private fun Shared(message: Message, address: String?, shape: Shape) {
+    val palette = LocalPalette.current
+    val call = message.kind == Message.CALL
+    val missed = call && message.text.startsWith("Missed")
+    val title = message.text.substringBefore('\n').ifEmpty { if (call) "Call" else "Shared something" }
+    val below = message.text.substringAfter('\n', "").ifEmpty { if (message.link.isEmpty()) "" else Uri.parse(message.link).host.orEmpty().removePrefix("www.") }
+    Column(Modifier.width(if (call) 200.dp else 256.dp).clip(shape).background(palette.bubble)) {
+        if (message.url.isNotEmpty() && !address.isNullOrEmpty()) {
+            val ratio = if (message.width > 0 && message.height > 0) (message.width / message.height.toFloat()).coerceIn(0.8f, 2f) else 1.7f
+            AsyncImage(rememberPicture(address), null, Modifier.fillMaxWidth().aspectRatio(ratio).background(palette.fill), contentScale = ContentScale.Crop)
+        }
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
+            if (call) Icon(Icons.Call, null, size = 19.dp, color = if (missed) palette.danger else palette.ink)
+            Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+                Text(title, style = Type.subheadStrong, color = if (missed) palette.danger else palette.ink, maxLines = 3)
+                if (below.isNotEmpty()) Text(below, style = Type.footnote, color = palette.secondary, maxLines = 2)
+            }
+            if (message.link.isNotEmpty()) Icon(Icons.Open, null, size = 17.dp, color = palette.control)
+        }
+    }
+}
+
+private fun openLink(context: Context, link: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }.onFailure { Toast.makeText(context, "Nothing on this phone opens that", Toast.LENGTH_SHORT).show() }
 }
 
 /** Small words below a message, without anything behind them. On a picture a soft light around them keeps them readable. */
@@ -452,8 +482,8 @@ private fun Words(message: Message, shape: Shape) {
     }
     BasicText(
         words,
-        Modifier.clip(shape).background(if (message.mine) LocalTint.current.from else palette.bubble).padding(horizontal = 14.dp, vertical = 9.dp),
-        style = Type.body.copy(color = if (message.mine) Color.White else palette.ink),
+        Modifier.clip(shape).background(if (message.mine) ownWords.first else palette.bubble).padding(horizontal = 14.dp, vertical = 9.dp),
+        style = Type.body.copy(color = if (message.mine) ownWords.second else palette.ink),
     )
 }
 

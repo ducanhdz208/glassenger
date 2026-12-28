@@ -1,5 +1,20 @@
 package io.github.ducanhdz208.orbit.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import io.github.ducanhdz208.orbit.ui.theme.ownWords
 import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -86,7 +101,7 @@ import kotlinx.coroutines.launch
 
 /** Everything about one chat: who is in it, how it looks, and what pictures were sent. */
 @Composable
-fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit) {
+fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -> Unit) {
     val context = LocalContext.current
     val app = context.orbit
     val palette = LocalPalette.current
@@ -95,7 +110,6 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit) {
     val usual = tintOf(chat.id)
     val key = remember(chat.id) { app.looks.key(app.accounts.seat.value.key, chat.id) }
     val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsState(ChatInfo())
-    val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
     var picture by remember { mutableStateOf<String?>(null) }
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) app.scope.launch { app.looks.usePhoto(key, uri) } }
 
@@ -109,7 +123,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit) {
             item("who") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
                     val now = rememberNow()
-                    LiveOrb(chat, 112.dp, now)
+                    LiveOrb(chat, LARGE_ORB, now, around = Modifier.heroPlace(large = true))
                     Text(chat.title, Modifier.padding(top = 12.dp).semantics { heading() }, Type.title, align = TextAlign.Center, maxLines = 2)
                     val below = when {
                         chat.group -> if (info.members.isEmpty()) "Group" else "${info.members.size} people"
@@ -128,6 +142,18 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit) {
                             scope.launch { app.messenger.mute(chat.id, !chat.muted)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
                         }
                         Deed(Icons.Pin, if (chat.pinned) "Unpin" else "Pin", chat.pinned) { scope.launch { app.messenger.pin(chat.id, !chat.pinned) } }
+                    }
+                }
+            }
+            if (!chat.group) item("nickname") {
+                Card(Modifier.padding(horizontal = 16.dp).padding(top = 22.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button) { onName(Member(chat.id, info.name, chat.title.takeIf { it != info.name && info.name.isNotEmpty() }.orEmpty(), chat.picture)) }
+                            .heightIn(min = 54.dp).padding(horizontal = 18.dp),
+                        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                    ) {
+                        Text("Nickname", Modifier.weight(1f))
+                        Text(if (info.name.isNotEmpty() && info.name != chat.title) chat.title else "Set", color = palette.control, maxLines = 1)
                     }
                 }
             }
@@ -168,7 +194,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit) {
             }
             if (chat.group && info.members.isNotEmpty()) {
                 item("members") { Head("People") }
-                items(info.members, { "member ${it.id}" }) { Person(it) }
+                items(info.members, { "member ${it.id}" }) { member -> Person(member) { onName(member) } }
             }
             if (info.photos.isNotEmpty()) {
                 item("photos") { Head("Photos") }
@@ -182,9 +208,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit) {
         }
         // What scrolls up fades away before it reaches the clock.
         Box(Modifier.fillMaxWidth().height(topRoom() + 40.dp).background(Brush.verticalGradient(0.55f to palette.ground, 1f to palette.ground.copy(alpha = 0f))))
-        LiquidButton(
-            onClose, plain, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 12.dp, top = 6.dp).semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp,
-        ) { Icon(Icons.Back, null) }
+        // The button back belongs to the page behind and stays where it is, see Root.
     }
     Viewer(picture) { picture = null }
 }
@@ -226,7 +250,7 @@ private fun Preview(look: ChatLook, on: Boolean, tap: () -> Unit) {
                 Column(Modifier.fillMaxSize().padding(10.dp), Arrangement.spacedBy(6.dp, Alignment.Bottom)) {
                     Box(Modifier.size(38.dp, 13.dp).clip(Capsule()).background(palette.bubble))
                     Box(Modifier.size(28.dp, 13.dp).clip(Capsule()).background(palette.bubble))
-                    Box(Modifier.align(Alignment.End).size(42.dp, 13.dp).clip(Capsule()).background(LocalTint.current.from))
+                    Box(Modifier.align(Alignment.End).size(42.dp, 13.dp).clip(Capsule()).background(ownWords.first))
                 }
             }
         }
@@ -235,9 +259,12 @@ private fun Preview(look: ChatLook, on: Boolean, tap: () -> Unit) {
 }
 
 @Composable
-private fun Person(member: Member) {
+private fun Person(member: Member, onName: () -> Unit) {
     val name = member.nick.ifEmpty { member.name }.ifEmpty { "Somebody" }
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Change the nickname", onClick = onName).heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 6.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
         Orb(remember(member) { Chat(member.id, name, member.picture) }, 44.dp)
         Column(Modifier.weight(1f)) {
             Text(if (member.me) "$name (you)" else name, maxLines = 1)
@@ -245,6 +272,7 @@ private fun Person(member: Member) {
                 Text(member.name, style = Type.footnote, color = LocalPalette.current.secondary, maxLines = 1)
             }
         }
+        Icon(Icons.Pen, null, size = 17.dp, color = LocalPalette.current.control)
     }
 }
 
@@ -257,5 +285,45 @@ private fun Thumb(chat: Chat, photo: Message, modifier: Modifier, onOpen: (Strin
             .clickable(role = Role.Image) { if (!shown.isNullOrEmpty()) onOpen(shown) else if (shown != null) address.again() },
     ) {
         if (!shown.isNullOrEmpty()) AsyncImage(rememberPicture(shown), "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+}
+
+/** Asks how somebody is to be called in this chat. */
+@Composable
+fun Naming(chat: Chat, member: Member?, onClose: () -> Unit) {
+    val app = LocalContext.current.orbit
+    val palette = LocalPalette.current
+    val card = rememberCanvasBackdrop { drawRect(palette.sheet) }
+    // Stays who it was while the sheet goes down.
+    val who = remember { mutableStateOf(member) }.apply { if (member != null) value = member }.value
+    SheetOver(member != null, onClose) {
+        if (who == null) return@SheetOver
+        val words = remember(who) { TextFieldState(who.nick) }
+        val focus = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        LaunchedEffect(member) { if (member != null) { delay(260); runCatching { focus.requestFocus() } } else keyboard?.hide() }
+        fun save(name: String) {
+            onClose()
+            if (name != who.nick) app.setNickname(chat.id, who.id, name)
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 18.dp, bottom = 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+            Orb(remember(who) { Chat(who.id, who.name.ifEmpty { who.nick }, who.picture) }, 72.dp)
+            Text(if (who.me) "Your nickname" else "Nickname for ${who.name.ifEmpty { "them" }}", style = Type.headline, align = TextAlign.Center)
+            Box(Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(palette.fill).padding(horizontal = 16.dp, vertical = 14.dp)) {
+                if (words.text.isEmpty()) Text(who.name.ifEmpty { "Nickname" }, color = palette.secondary, maxLines = 1)
+                BasicTextField(
+                    words, Modifier.fillMaxWidth().focusRequester(focus), inputTransformation = InputTransformation.maxLength(50), textStyle = Type.body.copy(color = palette.ink),
+                    cursorBrush = SolidColor(palette.control), lineLimits = TextFieldLineLimits.SingleLine, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                    onKeyboardAction = { save(words.text.toString().trim()) },
+                )
+            }
+            Text("Everybody in this chat sees it, in Messenger too.", style = Type.footnote, color = palette.secondary, align = TextAlign.Center)
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                if (who.nick.isNotEmpty()) Text(
+                    "Remove", Modifier.clip(RoundedRectangle(20.dp)).clickable(role = Role.Button) { save("") }.padding(horizontal = 16.dp, vertical = 13.dp), Type.subheadStrong, palette.danger,
+                ) else Box(Modifier)
+                LiquidButton({ save(words.text.toString().trim()) }, card, height = 48.dp, floats = false, lit = true) { Text("Save", style = Type.subheadStrong, color = palette.onAccent) }
+            }
+        }
     }
 }
