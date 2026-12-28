@@ -3,7 +3,6 @@ package io.github.ducanhdz208.orbit.login
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
@@ -11,15 +10,46 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import io.github.ducanhdz208.orbit.core.LoginPage
 import io.github.ducanhdz208.orbit.engine.Engine
 import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.parts.Icon
+import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.theme.GlowTheme
+import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+import io.github.ducanhdz208.orbit.ui.theme.Type
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -32,12 +62,12 @@ class LoginActivity : ComponentActivity() {
 
     private lateinit var page: WebView
     private var done = false
+    private var seen = ""
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val clear = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-        enableEdgeToEdge(clear, clear)
+        enableEdgeToEdge()
         page = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -48,19 +78,35 @@ class LoginActivity : ComponentActivity() {
             settings.useWideViewPort = false
             webViewClient = Guide()
         }
-        val frame = FrameLayout(this).apply { setBackgroundColor(Color.WHITE); addView(page) }
-        setContentView(frame)
-        ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
-            val room = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.displayCutout(),
-            )
-            view.setPadding(room.left, room.top, room.right, room.bottom)
-            WindowInsetsCompat.CONSUMED
+        setContent {
+            val settings by orbit.settings.state.collectAsStateWithLifecycle()
+            GlowTheme(settings.look) {
+                Column(Modifier.fillMaxSize().background(LocalPalette.current.ground).statusBarsPadding().imePadding().navigationBarsPadding()) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = ::finish).semantics { contentDescription = "Close" },
+                            Alignment.Center,
+                        ) { Icon(Icons.Cross, null, size = 18.dp) }
+                        Column(Modifier.padding(start = 4.dp)) {
+                            Text("Log in with Facebook", style = Type.headline)
+                            Text("This page is Facebook's own. It closes by itself.", style = Type.footnote, color = LocalPalette.current.secondary)
+                        }
+                    }
+                    AndroidView({ page }, Modifier.fillMaxWidth().weight(1f))
+                }
+            }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = if (page.canGoBack()) page.goBack() else finish()
         })
         CookieManager.getInstance().removeAllCookies { page.loadUrl(START) }
+        lifecycleScope.launch {
+            // Facebook changes its page without always telling the browser, so it is looked at from time to time as well.
+            while (isActive && !done) {
+                delay(700)
+                page.url?.let(::look)
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -83,12 +129,16 @@ class LoginActivity : ComponentActivity() {
         override fun onPageFinished(view: WebView, url: String) = look(url)
     }
 
-    /** The login is complete once Facebook shows its start page or the messages, and not a question in between. */
+    /** The login is complete once Facebook lets somebody in and does not ask anything any more. */
     private fun look(url: String) {
-        if (done || !ARRIVED.matches(url)) return
+        if (done) return
         val cookies = CookieManager.getInstance().getCookie("https://www.facebook.com").orEmpty().split(';')
             .mapNotNull { it.trim().split('=', limit = 2).takeIf { pair -> pair.size == 2 }?.let { (name, value) -> name to value } }.toMap()
-        if (NEEDED.any { cookies[it].isNullOrEmpty() }) return
+        val missing = NEEDED.filter { cookies[it].isNullOrEmpty() }
+        val where = "Login page: ${LoginPage.plain(url)}, missing ${missing.ifEmpty { "nothing" }}"
+        if (where != seen) orbit.note(where)
+        seen = where
+        if (missing.isNotEmpty() || !LoginPage.hasArrived(url)) return
         done = true
         page.stopLoading()
         orbit.accounts.login(
@@ -111,6 +161,5 @@ class LoginActivity : ComponentActivity() {
 
         private const val START = "https://www.facebook.com/messages/"
         private val NEEDED = listOf("c_user", "xs", "datr")
-        private val ARRIVED = Regex("""https://www\.facebook\.com/(messages/?.*)?(\?[^#]*)?(#.*)?""")
     }
 }

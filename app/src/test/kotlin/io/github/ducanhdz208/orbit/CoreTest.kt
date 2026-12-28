@@ -4,6 +4,7 @@ import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Field
 import io.github.ducanhdz208.orbit.core.Line
+import io.github.ducanhdz208.orbit.core.LoginPage
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.core.search
@@ -61,7 +62,7 @@ class TalkTest {
     private val minute = 60_000L
 
     private fun say(id: String, at: Long, mine: Boolean = false, sender: String = if (mine) "Me" else "Mai") =
-        Message(id, sender, mine, at, text = id)
+        Message(id, sender, sender, mine = mine, ts = at, text = id)
 
     private fun lines(vararg messages: Message) = Talk.lines(messages.toList(), ZoneOffset.UTC, today)
 
@@ -71,6 +72,7 @@ class TalkTest {
         assertEquals(listOf("Today", "a", "b", "c", "3 quiet hours", "d"), lines.map { if (it is Line.Said) it.message.id else (it as Line.Pause).label })
         val said = lines.filterIsInstance<Line.Said>()
         assertEquals(listOf(true, false, true, true), said.map { it.first })
+        assertEquals(listOf(false, true, true, true), said.map { it.last })
         assertTrue(said[1].gap < said[2].gap)
     }
 
@@ -164,5 +166,30 @@ class AccountBookTest {
         assertEquals(1, none.list.size)
         assertEquals("", none.current.me.id)
         assertEquals("", none.loggedIn("400", adding = false).current.key)
+    }
+}
+
+class LoginPageTest {
+    @Test
+    fun `the page closes wherever Facebook lets people in`() {
+        for (url in listOf(
+            "https://www.facebook.com/", "https://www.facebook.com/messages/", "https://www.facebook.com/messages/t/123", "https://www.facebook.com/messages/e2ee/t/123/",
+            "https://web.facebook.com/messages/?_rdc=1&_rdr", "https://m.facebook.com/", "https://www.facebook.com/?lsrc=lb|x#", "https://www.facebook.com/home.php",
+        )) assertTrue(url, LoginPage.hasArrived(url))
+    }
+
+    @Test
+    fun `it stays while Facebook asks something, and never trusts another site`() {
+        for (url in listOf(
+            "https://www.facebook.com/login.php?next=https%3A%2F%2Fwww.facebook.com%2Fmessages%2F", "https://www.facebook.com/login/device-based/regular/login/",
+            "https://www.facebook.com/checkpoint/123/", "https://www.facebook.com/two_step_verification/authentication/?x=1", "https://www.facebook.com/auth_platform/codesubmit/",
+            "https://facebook.com.example.com/messages/", "https://examplefacebook.com/", "http://www.facebook.com/messages/", "about:blank", "",
+        )) assertFalse(url, LoginPage.hasArrived(url))
+    }
+
+    @Test
+    fun `the log gets no numbers and nothing behind the question mark`() {
+        assertEquals("www.facebook.com/messages/t", LoginPage.plain("https://www.facebook.com/messages/t/1234?token=secret"))
+        assertEquals("www.facebook.com/checkpoint/#", LoginPage.plain("https://www.facebook.com/checkpoint/1501092823525282/?next=x"))
     }
 }

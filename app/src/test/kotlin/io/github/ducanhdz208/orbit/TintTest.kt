@@ -30,10 +30,10 @@ class TintTest {
     fun `words read on the ground of a chat`() {
         for (look in Look.entries) for (dark in listOf(true, false)) for (tint in Tint.entries) {
             val palette = plainPalette(look, dark).tinted(tint)
-            for (ground in listOf(palette.ground, palette.card)) {
+            for (ground in listOf(palette.ground, palette.card, palette.bubble)) {
                 check("$look $tint dark=$dark own words", tint.voice(dark), ground)
                 check("$look $tint dark=$dark their words", palette.ink, ground)
-                check("$look $tint dark=$dark small print", palette.secondary, ground)
+                if (ground != palette.bubble) check("$look $tint dark=$dark small print", palette.secondary, ground)
             }
         }
     }

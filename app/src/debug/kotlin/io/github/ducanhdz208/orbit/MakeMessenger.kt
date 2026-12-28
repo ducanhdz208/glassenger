@@ -1,6 +1,10 @@
 package io.github.ducanhdz208.orbit
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import io.github.ducanhdz208.orbit.core.Account
 import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Chat
@@ -24,15 +28,28 @@ import java.io.File
  */
 fun makeMessenger(context: Context, scope: CoroutineScope, account: String): Messenger =
     File(context.getExternalFilesDir(null), "real").let { real ->
-        if (!real.exists()) Pretend(account)
+        if (!real.exists()) Pretend(account, drawPage(context))
         // What the file holds is taken for the cookies of a login, for trying out how a wrong one is answered.
         else EngineMessenger(context, scope, account).also { messenger -> real.readText().trim().takeIf { it.isNotEmpty() }?.let(messenger::login) }
     }
 
 fun firstAccounts() = AccountBook(listOf(Account(), Account("-2")))
 
+/** A long picture with lines on it, as somebody would photograph a sheet of paper. */
+private fun drawPage(context: Context): String {
+    val file = File(context.cacheDir, "page.png")
+    if (!file.exists()) {
+        val page = Bitmap.createBitmap(540, 900, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(page).apply { drawColor(Color.WHITE) }
+        val ink = Paint().apply { color = Color.DKGRAY }
+        repeat(24) { canvas.drawRect(50f, 60f + it * 34, if (it % 5 == 4) 260f else 490f, 70f + it * 34, ink) }
+        file.outputStream().use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    return "file://${file.path}"
+}
+
 /** Invented people and messages. Nothing here is real, and nothing goes over the network. */
-private class Pretend(private val account: String) : Messenger {
+private class Pretend(private val account: String, private val page: String) : Messenger {
     private val now = System.currentTimeMillis()
     private val minute = 60_000L
 
@@ -65,7 +82,7 @@ private class Pretend(private val account: String) : Messenger {
         val who = chat.short
         var number = 0
         fun say(ago: Long, mine: Boolean, text: String, kind: String = Message.TEXT) =
-            Message("${chat.id}-${number++}", if (mine) "Me" else who, mine, chat.activity - ago * minute, kind, text)
+            Message("${chat.id}-${number++}", if (mine) "Me" else who, if (mine) "me" else chat.id, "", mine, chat.activity - ago * minute, kind, text)
         val long = (0 until 240).map { say(60L * 24 * 6 + (240 - it) * 7, it % 3 == 0, "An older line, number ${it + 1}, that is only here so that there is something to scroll through") }
         return long + listOf(
             say(1600, false, "did you finish the lab?"), say(1597, true, "almost"), say(1596, true, "question 4 makes no sense to me"),
@@ -76,10 +93,15 @@ private class Pretend(private val account: String) : Messenger {
     }
 
     private fun group(chat: Chat): List<Message> {
-        val lines = listOf("Linh" to "morning everybody", "Tuấn" to "too early", "Me" to "it is eleven", "Linh" to "exam room is B204", "Linh" to "bring your card", "Kiên" to "thanks!")
-        return lines.mapIndexed { index, (who, text) -> Message("${chat.id}-$index", who, who == "Me", chat.activity - (90 - index * 6) * minute, text = text) } +
-            Message("${chat.id}-i", "Linh", false, chat.activity - 50 * minute, Message.INFO, "Linh named the group ${chat.name}") +
-            Message("${chat.id}-l", "Kiên", false, chat.activity, text = chat.snippet)
+        val lines = listOf(
+            "Linh" to "morning everybody", "Tuấn" to "too early", "Tuấn" to "=)))", "Me" to "it is eleven", "Linh" to "exam room is B204", "Linh" to "bring your card",
+            "Kiên" to "thanks!", "Me" to "what is on it?", "Me" to "I only know that chapter three is hard and that we need the formulas from the last sheet",
+        )
+        return lines.mapIndexed { index, (who, text) -> Message("${chat.id}-$index", who, "$who!", "", who == "Me", chat.activity - (90 - index * 7) * minute, text = text) } +
+            Message("${chat.id}-i", "Linh", "Linh!", "", false, chat.activity - 88 * minute, Message.INFO, "Linh named the group ${chat.name}") +
+            Message("${chat.id}-p", "Tuấn", "Tuấn!", "", false, chat.activity - 8 * minute, Message.PHOTO, url = page, width = 540, height = 900) +
+            Message("${chat.id}-q", "Tuấn", "Tuấn!", "", false, chat.activity - 7 * minute, text = "question 3") +
+            Message("${chat.id}-l", "Kiên", "Kiên!", "", false, chat.activity, text = chat.snippet)
     }
 
     override fun messages(chat: String, limit: Int): Flow<List<Message>> = said.map { it[chat].orEmpty().takeLast(limit) }
@@ -89,7 +111,7 @@ private class Pretend(private val account: String) : Messenger {
     override fun reconnect() = Unit
 
     override suspend fun send(chat: String, text: String) {
-        val message = Message("new-${System.nanoTime()}", "Me", true, System.currentTimeMillis(), text = text.trim(), state = Message.SENDING)
+        val message = Message("new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis(), text = text.trim(), state = Message.SENDING)
         said.update { it + (chat to it[chat].orEmpty() + message) }
         chats.update { list -> list?.map { if (it.id == chat) it.copy(snippet = message.text, mine = true, activity = message.ts, unread = false) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
         delay(500)

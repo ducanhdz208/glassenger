@@ -86,6 +86,8 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_chats", "archive_to", "INTEGER NOT NULL DEFAULT 0"}, // how far back the locked history was read
 	{"orbit_chats", "archive_end", "INTEGER NOT NULL DEFAULT 0"},
 	{"orbit_members", "nick", "TEXT NOT NULL DEFAULT ''"},
+	{"orbit_messages", "width", "INTEGER NOT NULL DEFAULT 0"}, // of a picture, so that its room is known before it is loaded
+	{"orbit_messages", "height", "INTEGER NOT NULL DEFAULT 0"},
 	{"orbit_people", "asked", "INTEGER NOT NULL DEFAULT 0"}, // when Facebook was last asked for the picture
 }
 
@@ -126,6 +128,8 @@ type message struct {
 	URL    string
 	OTID   string
 	State  int
+	Width  int64
+	Height int64
 }
 
 // put stores a message. A message that was sent from here comes back from Facebook with an ID of
@@ -137,12 +141,12 @@ func put(tx *sql.Tx, self int64, m message) error {
 		}
 	}
 	_, err := tx.Exec(`
-		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (chat, id) DO UPDATE SET
 			ts = excluded.ts, kind = excluded.kind, text = excluded.text,
 			url = CASE WHEN excluded.url = '' THEN url ELSE excluded.url END,
-			state = excluded.state`,
-		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State)
+			state = excluded.state, width = excluded.width, height = excluded.height`,
+		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State, m.Width, m.Height)
 	if err != nil {
 		return err
 	}
@@ -245,12 +249,16 @@ type Chat struct {
 
 type Message struct {
 	ID     string `json:"id"`
-	Sender string `json:"sender"`
+	From   string `json:"from"`
+	Sender string `json:"sender"` // the name
+	Face   string `json:"face"`   // the picture
 	Mine   bool   `json:"mine"`
 	TS     int64  `json:"ts"`
 	Kind   string `json:"kind"`
 	Text   string `json:"text"`
 	URL    string `json:"url"`
+	Width  int64  `json:"width"`
+	Height int64  `json:"height"`
 	State  int    `json:"state"`
 }
 
@@ -322,8 +330,8 @@ func (s *archive) chats() ([]Chat, error) {
 func (s *archive) messages(chat int64, limit int) ([]Message, error) {
 	rows, err := s.db.Query(`
 		SELECT * FROM (
-			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.state,
-				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, '')
+			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state,
+				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
 			FROM orbit_messages m LEFT JOIN orbit_people p ON p.id = m.sender
 				LEFT JOIN orbit_members n ON n.chat = m.chat AND n.person = m.sender
 			WHERE m.chat = ? ORDER BY m.ts DESC, m.id DESC LIMIT ?
@@ -336,10 +344,11 @@ func (s *archive) messages(chat int64, limit int) ([]Message, error) {
 	for rows.Next() {
 		var m Message
 		var sender int64
-		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.State, &m.Sender); err != nil {
+		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Sender, &m.Face); err != nil {
 			return nil, err
 		}
 		m.Mine = sender == s.self
+		m.From = fmt.Sprint(sender)
 		list = append(list, m)
 	}
 	return list, rows.Err()
@@ -360,6 +369,26 @@ func (s *archive) withoutPicture(since int64, limit int) (ids []int64, err error
 		SELECT p.id FROM orbit_people p JOIN orbit_chats c ON c.id = p.id
 		WHERE p.picture = '' AND c.picture = '' AND p.asked < ? AND c.activity > 0 AND c.folder NOT IN `+hidden+`
 		ORDER BY c.activity DESC LIMIT ?`, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// facesMissing are the people who spoke in a chat and whose picture or name is not known.
+func (s *archive) facesMissing(chat, since int64, limit int) (ids []int64, err error) {
+	rows, err := s.db.Query(`
+		SELECT m.sender FROM orbit_messages m LEFT JOIN orbit_people p ON p.id = m.sender
+		WHERE m.chat = ?1 AND m.sender NOT IN (0, ?2) AND (p.id IS NULL OR p.picture = '' AND p.asked < ?3)
+		GROUP BY m.sender ORDER BY max(m.ts) DESC LIMIT ?4`, chat, s.self, since, limit)
 	if err != nil {
 		return nil, err
 	}

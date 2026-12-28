@@ -13,12 +13,14 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,11 +33,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -59,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -120,7 +125,7 @@ private val drafts = HashMap<String, TextFieldState>()
 
 private const val PAGE = 60
 
-/** One chat. No bubbles: their words stand on the left, one's own on the right and in the colour of the chat. */
+/** One chat: their words on the left beside their picture, one's own on the right in the colour of the chat. */
 @Composable
 fun Conversation(chat: Chat, onBack: () -> Unit) {
     val messenger = LocalContext.current.orbit.messenger
@@ -176,7 +181,7 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
             Ground()
             LazyColumn(
                 Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding(), list,
-                PaddingValues(start = 20.dp, end = 20.dp, top = topRoom() + 66.dp, bottom = with(density) { bottom.toDp() } + navigation + 22.dp),
+                PaddingValues(start = 10.dp, end = 12.dp, top = topRoom() + 66.dp, bottom = with(density) { bottom.toDp() } + navigation + 22.dp),
                 reverseLayout = true,
             ) {
                 items(shown, { it.key }, { it::class }) { line ->
@@ -193,7 +198,7 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
                 Past(if (beginning == Link.BEGINNING) "Nothing here yet" else beginning, looking)
             }
         }
-        TopEdge(page, below = 92, full = 0.66f, tint = 0.9f)
+        TopEdge(page, below = 88, full = 0.72f, tint = 0.97f)
         Header(chat, page, onBack)
         Composer(
             chat, page,
@@ -255,12 +260,21 @@ private fun Header(chat: Chat, page: com.kyant.backdrop.Backdrop, onBack: () -> 
     }
 }
 
+/** Rounder on the outside, tighter where the next bubble of the same person follows. */
+private fun bubble(mine: Boolean, first: Boolean, last: Boolean): Shape {
+    val above = if (first) 20.dp else 6.dp
+    val below = if (last) 20.dp else 6.dp
+    return if (mine) RoundedCornerShape(20.dp, above, below, 20.dp) else RoundedCornerShape(above, 20.dp, 20.dp, below)
+}
+
+private val FACE = 30.dp
+
 @Composable
 private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) -> Unit, onAgain: () -> Unit) {
     val message = line.message
     val palette = LocalPalette.current
     if (message.kind == Message.INFO) {
-        Text(message.text, Modifier.fillMaxWidth().padding(top = line.gap.dp), Type.footnote, palette.secondary, TextAlign.Center)
+        Text(message.text, Modifier.fillMaxWidth().padding(top = line.gap.dp).padding(horizontal = 24.dp), Type.footnote, palette.secondary, TextAlign.Center)
         return
     }
     val context = LocalContext.current
@@ -270,54 +284,84 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, onPicture: (String) 
     var timeShown by remember { mutableStateOf(false) }
     val failed = message.state == Message.FAILED
     val sending = message.state == Message.SENDING
-    Column(Modifier.fillMaxWidth().padding(top = line.gap.dp), horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start) {
-        if (chat.group && line.first && !message.mine) {
-            Text(message.sender.ifEmpty { "Somebody" }, Modifier.padding(bottom = 1.dp), Type.footnoteStrong, palette.secondary, maxLines = 1)
+    val touch = Modifier.combinedClickable(
+        null, null,
+        onLongClickLabel = "Copy",
+        onLongClick = if (message.text.isEmpty()) null else ({
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", message.text))) }
+        }),
+        onClick = {
+            when {
+                failed -> onAgain()
+                message.url.isNotEmpty() -> onPicture(message.url)
+                message.kind != Message.TEXT && message.kind != Message.UNSENT -> openInMessenger(context, chat)
+                else -> timeShown = !timeShown
+            }
+        },
+    )
+    Row(Modifier.fillMaxWidth().padding(top = line.gap.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
+        if (!message.mine) Box(Modifier.size(FACE)) {
+            // The picture stands beside the last thing somebody says in one go.
+            if (line.last) Orb(remember(message.from, message.sender, message.face, chat) { message.speaker(chat) }, FACE)
         }
         Column(
-            Modifier.widthIn(max = 330.dp).graphicsLayer { alpha = if (sending) 0.55f else 1f }.combinedClickable(
-                null, null,
-                onLongClickLabel = "Copy",
-                onLongClick = if (message.text.isEmpty()) null else ({
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", message.text))) }
-                }),
-                onClick = {
-                    when {
-                        failed -> onAgain()
-                        message.url.isNotEmpty() -> onPicture(message.url)
-                        message.kind != Message.TEXT && message.kind != Message.UNSENT -> openInMessenger(context, chat)
-                        else -> timeShown = !timeShown
-                    }
-                },
-            ),
-            Arrangement.spacedBy(6.dp), if (message.mine) Alignment.End else Alignment.Start,
+            Modifier.weight(1f).padding(start = if (message.mine) 56.dp else 0.dp, end = if (message.mine) 0.dp else 40.dp),
+            horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
         ) {
-            if (message.url.isNotEmpty()) AsyncImage(
-                rememberPicture(message.url), message.kind,
-                Modifier.widthIn(min = 120.dp, max = 260.dp).heightIn(min = 120.dp, max = 320.dp).clip(RoundedRectangle(22.dp)).background(palette.fill),
-                contentScale = ContentScale.Crop,
-            ) else if (message.kind != Message.TEXT) {
-                Text(message.kind, Modifier.clip(RoundedRectangle(14.dp)).background(palette.fill).padding(horizontal = 12.dp, vertical = 7.dp), Type.subhead, palette.secondary)
+            if (chat.group && line.first && !message.mine) {
+                Text(message.sender.ifEmpty { "Somebody" }, Modifier.padding(start = 12.dp, bottom = 3.dp), Type.caption, palette.secondary, maxLines = 1)
             }
-            if (message.text.isNotEmpty()) Words(message)
-        }
-        if (failed) {
-            Text("Not sent. Tap it to try again.", Modifier.padding(top = 2.dp), Type.footnoteStrong, palette.danger)
-        } else if (timeShown) {
-            Text(Talk.clock(message.ts, zone), Modifier.padding(top = 1.dp), Type.footnote, palette.secondary)
+            Column(
+                Modifier.graphicsLayer { alpha = if (sending) 0.55f else 1f }.then(touch),
+                Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start,
+            ) {
+                val shape = remember(message.mine, line.first, line.last) { bubble(message.mine, line.first, line.last) }
+                if (message.url.isNotEmpty()) Photo(message, shape)
+                if (message.text.isNotEmpty()) Words(message, shape)
+                else if (message.url.isEmpty()) Text(
+                    message.kind, Modifier.clip(shape).background(palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, palette.secondary,
+                )
+            }
+            if (failed) {
+                Text("Not sent. Tap it to try again.", Modifier.padding(top = 3.dp, end = 4.dp), Type.footnoteStrong, palette.danger)
+            } else if (timeShown) {
+                Text(Talk.clock(message.ts, zone), Modifier.padding(horizontal = 12.dp, vertical = 2.dp), Type.caption, palette.secondary)
+            }
         }
     }
 }
 
+/** Who said it, as a person of the chat list. Between two people it is the other one, picture and colour included. */
+private fun Message.speaker(chat: Chat): Chat = if (!chat.group) chat else Chat(from.ifEmpty { sender }, sender, face)
+
+/** A picture in its own shape. Its room is kept free while it loads, so that nothing jumps. */
 @Composable
-private fun Words(message: Message) {
+private fun Photo(message: Message, shape: Shape) {
+    val known = message.width > 0 && message.height > 0
+    // Very long or very wide ones are cut a little, or they would be lines.
+    val ratio = if (known) (message.width / message.height.toFloat()).coerceIn(0.5f, 2.4f) else 0.8f
+    val wide = if (ratio >= 1f) 250.dp else (320.dp * ratio).coerceIn(150.dp, 230.dp)
+    AsyncImage(
+        rememberPicture(message.url), message.kind,
+        Modifier.width(wide).aspectRatio(ratio).clip(shape).background(LocalPalette.current.fill).border(0.7.dp, LocalPalette.current.rule, shape),
+        contentScale = if (known) ContentScale.Crop else ContentScale.Fit,
+    )
+}
+
+@Composable
+private fun Words(message: Message, shape: Shape) {
     val palette = LocalPalette.current
-    val large = remember(message.text) { Talk.isEmojiOnly(message.text) }
-    val tint = LocalTint.current
-    val color = if (message.mine) tint.voice(palette.dark) else palette.ink
     val words = remember(message.text) { withLinks(message.text) }
-    BasicText(words, style = (if (large) Type.words.copy(fontSize = 46.sp, lineHeight = 54.sp) else Type.words).copy(color = color))
+    if (remember(message.text) { Talk.isEmojiOnly(message.text) }) {
+        BasicText(words, Modifier.padding(horizontal = 4.dp), style = Type.body.copy(fontSize = 42.sp, lineHeight = 50.sp, color = palette.ink))
+        return
+    }
+    BasicText(
+        words,
+        Modifier.clip(shape).background(if (message.mine) LocalTint.current.from else palette.bubble).padding(horizontal = 14.dp, vertical = 9.dp),
+        style = Type.body.copy(color = if (message.mine) Color.White else palette.ink),
+    )
 }
 
 private val underlined = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))

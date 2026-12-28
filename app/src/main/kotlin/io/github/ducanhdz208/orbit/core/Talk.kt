@@ -16,8 +16,8 @@ sealed interface Line {
     val key: String
     val gap: Int
 
-    /** Something that was said. [first] starts what one person says in one go, and shows who it is in a group. */
-    data class Said(val message: Message, val first: Boolean, override val gap: Int) : Line {
+    /** Something that was said. [first] and [last] are the ends of what one person says in one go. */
+    data class Said(val message: Message, val first: Boolean, val last: Boolean, override val gap: Int) : Line {
         override val key get() = message.id
     }
 
@@ -44,15 +44,17 @@ object Talk {
             } else if (silence >= HOUR) {
                 lines += Line.Pause(quiet(silence), room(silence), "quiet ${message.id}")
             }
-            val sameVoice = !paused && before != null && before.mine == message.mine && before.sender == message.sender &&
+            val sameVoice = !paused && before != null && before.mine == message.mine && before.from == message.from && before.sender == message.sender &&
                 before.kind != Message.INFO && message.kind != Message.INFO
             val gap = when {
-                paused -> 16
-                sameVoice && silence < 3 * MINUTE -> 4
-                sameVoice -> 10
-                else -> 18
+                paused -> 12
+                sameVoice && silence < 3 * MINUTE -> 2
+                sameVoice -> 6
+                else -> 12
             }
-            lines += Line.Said(message, !sameVoice, gap)
+            // Whoever spoke before has only finished when somebody else speaks, or after a pause.
+            if (sameVoice) lines[lines.lastIndex] = (lines.last() as Line.Said).copy(last = false)
+            lines += Line.Said(message, !sameVoice, true, gap)
             before = message
             day = at
         }

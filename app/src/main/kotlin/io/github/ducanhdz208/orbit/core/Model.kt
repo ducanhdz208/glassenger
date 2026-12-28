@@ -43,11 +43,16 @@ data class Chat(
 data class Message(
     val id: String,
     val sender: String = "",
+    /** The ID and the picture of who said it. */
+    val from: String = "",
+    val face: String = "",
     val mine: Boolean = false,
     val ts: Long = 0,
     val kind: String = TEXT,
     val text: String = "",
     val url: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
     val state: Int = SENT,
 ) {
     companion object {

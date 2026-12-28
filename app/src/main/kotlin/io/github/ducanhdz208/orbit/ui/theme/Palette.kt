@@ -42,6 +42,8 @@ class Palette(
 ) {
     /** The same colour where nothing may shine through: sheets, and what a glass thumb on a card sees. */
     val cardSolid: Color = card.copy(alpha = 1f)
+    /** What others say in a chat. */
+    val bubble: Color = if (dark) Color(0xFF29292C) else Color(0xFFEDEDF1)
     val sheet: Color = if (dark) cardSolid else ground
 
     /** What the ground looks like at the top of a page, on the whole. */

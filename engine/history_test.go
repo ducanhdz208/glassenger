@@ -230,3 +230,30 @@ func TestADatabaseOfTheFirstVersionIsKept(t *testing.T) {
 		_ = e.store.db.Close()
 	}
 }
+
+func TestAChatKnowsTheFacesInIt(t *testing.T) {
+	e := open(t)
+	e.take(people())
+	const stranger = 400
+	for i, who := range []int64{mai, tuan, stranger, me} {
+		_ = e.store.putMessage(message{Chat: 900, ID: fmt.Sprint(i), Sender: who, TS: int64(i + 1), Kind: kindText, Text: "a"}, table.ENCRYPTED_OVER_WA_GROUP)
+	}
+	ids, err := e.store.facesMissing(900, 1000, 9)
+	if err != nil || len(ids) != 2 || ids[0] != stranger || ids[1] != tuan {
+		t.Error("Mai has a picture and I need none:", ids, err)
+	}
+	if m := messages(t, e, 900); m[0].From != fmt.Sprint(mai) || m[0].Face != "https://pictures/mai" || m[2].From != fmt.Sprint(stranger) {
+		t.Errorf("%+v", m)
+	}
+}
+
+func TestAPictureKeepsItsShape(t *testing.T) {
+	e := open(t)
+	e.take(&table.LSTable{
+		LSInsertMessage:        []*table.LSInsertMessage{{ThreadKey: mai, MessageId: "mid.$p", SenderId: mai, TimestampMs: 5}},
+		LSInsertBlobAttachment: []*table.LSInsertBlobAttachment{{MessageId: "mid.$p", AttachmentType: table.AttachmentTypeImage, PreviewUrl: "https://p", PreviewWidth: 300, PreviewHeight: 800}},
+	})
+	if m := messages(t, e, mai); len(m) != 1 || m[0].Kind != kindPhoto || m[0].Width != 300 || m[0].Height != 800 {
+		t.Errorf("%+v", m)
+	}
+}

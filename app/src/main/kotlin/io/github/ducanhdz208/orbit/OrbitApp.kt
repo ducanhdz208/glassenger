@@ -3,6 +3,7 @@ package io.github.ducanhdz208.orbit
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.data.Accounts
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.time.LocalTime
 
 @Serializable
 data class Settings(
@@ -36,6 +38,21 @@ class OrbitApp : Application() {
     val messenger: Messenger get() = accounts.seat.value.messenger
     val updates by lazy { Updates(this, scope) }
     val settings by lazy { JsonStore(File(filesDir, "settings.json"), Settings.serializer(), Settings(), scope) }
+
+    private val notes = ArrayDeque<String>()
+
+    /** Remembers a technical line for the log that can be copied. Never put names, messages or whole addresses in it. */
+    fun note(line: String) = synchronized(notes) {
+        notes += "${LocalTime.now().withNano(0)} $line"
+        while (notes.size > 60) notes.removeFirst()
+    }
+
+    fun technicalLog(): String {
+        val app = "Orbit ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER}, Android ${Build.VERSION.RELEASE}, accounts: ${accounts.book.value.list.size}"
+        val link = messenger.link.value
+        val state = "${link.state} ${link.detail}, encrypted ${link.encrypted} ${link.trouble}, history ${link.history}"
+        return listOf(app, state, synchronized(notes) { notes.joinToString("\n") }, messenger.journal()).filter { it.isNotBlank() }.joinToString("\n")
+    }
 
     /** Whether somebody is looking at the app. */
     @Volatile

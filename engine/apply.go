@@ -197,8 +197,12 @@ func (a *applier) message(m *table.WrappedMessage) {
 		return
 	}
 	kind, text, url := describe(m)
-	a.err = put(a.tx, a.self, message{
+	stored := message{
 		Chat: chat, ID: m.MessageId, Sender: m.SenderId, TS: m.TimestampMs,
 		Kind: kind, Text: text, URL: url, OTID: m.OfflineThreadingId,
-	})
+	}
+	if url != "" {
+		stored.Width, stored.Height = m.BlobAttachments[0].PreviewWidth, m.BlobAttachments[0].PreviewHeight
+	}
+	a.err = put(a.tx, a.self, stored)
 }

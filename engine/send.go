@@ -163,6 +163,7 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 // Seen marks a chat as read, here and for the others in it.
 func (e *Engine) Seen(chat string) {
 	id := number(chat)
+	go e.guard("faces", func() { e.fetchFaces(id) })
 	kind, fbKey := e.store.chatType(id)
 	unread := make(map[waTypes.JID][]waTypes.MessageID)
 	var latest int64
@@ -230,6 +231,7 @@ func (e *Engine) tellSeen(chat, fbKey, latest int64, kind table.ThreadType, unre
 // Older asks for what came before the oldest stored message. It arrives like any other news.
 func (e *Engine) Older(chat string) error {
 	id := number(chat)
+	defer func() { go e.guard("faces", func() { e.fetchFaces(id) }) }()
 	kind, _ := e.store.chatType(id)
 	client, _ := e.clients()
 	if client == nil {

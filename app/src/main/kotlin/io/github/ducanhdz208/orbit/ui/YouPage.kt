@@ -124,7 +124,7 @@ fun YouPage() {
         Section("This account")
         Card {
             Action("Copy technical log") {
-                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Orbit log", app.messenger.journal().ifEmpty { "Nothing to report" }))) }
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Orbit log", app.technicalLog()))) }
             }
             Rule()
             if (!leaving) Action("Log out", color = palette.danger) { leaving = true } else {

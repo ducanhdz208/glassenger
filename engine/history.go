@@ -351,7 +351,7 @@ func (e *Engine) askFor(ctx context.Context, client *messagix.Client, people []i
 	tasks := make([]socket.Task, len(people))
 	for i, id := range people {
 		tasks[i] = &socket.GetContactsFullTask{ContactID: id}
-		_, _ = e.store.db.Exec(`UPDATE orbit_people SET asked = ? WHERE id = ?`, time.Now().UnixMilli(), id)
+		_, _ = e.store.db.Exec(`INSERT INTO orbit_people (id, asked) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET asked = ?2`, id, time.Now().UnixMilli())
 	}
 	news, err := client.ExecuteTasks(ctx, tasks...)
 	if err != nil {
@@ -360,6 +360,29 @@ func (e *Engine) askFor(ctx context.Context, client *messagix.Client, people []i
 	}
 	e.take(news)
 	return true
+}
+
+// fetchFaces asks for the people in one chat, who may be strangers to the chat list. It does so when the chat is looked at.
+func (e *Engine) fetchFaces(chat int64) {
+	client, _ := e.clients()
+	if client == nil {
+		return
+	}
+	ids, err := e.store.facesMissing(chat, time.Now().UnixMilli()-day, 20)
+	if err != nil || len(ids) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 60*time.Second)
+	defer cancel()
+	for len(ids) > 0 {
+		some := ids[:min(5, len(ids))]
+		ids = ids[len(some):]
+		if !e.askFor(ctx, client, some) {
+			return
+		}
+		e.listener.Changed("messages", strconv.FormatInt(chat, 10))
+		time.Sleep(400 * time.Millisecond)
+	}
 }
 
 // NoPicture tells that the address of a picture no longer works: they expire after some days. why is for the journal.

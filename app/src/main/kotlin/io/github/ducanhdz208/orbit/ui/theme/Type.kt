@@ -37,7 +37,6 @@ object Type {
     val title3 = display(20, 25, 600)
     val headline = text(17, 22, 600)
     val body = text(17, 22)
-    val words = text(19, 26, tracking = -0.014) // what is said in a chat, large because no bubble helps it
     val subhead = text(15, 20)
     val subheadStrong = text(15, 20, 600)
     val footnote = text(13, 18, tracking = -0.004)
