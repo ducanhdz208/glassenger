@@ -7,10 +7,6 @@ import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
-import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -56,24 +52,12 @@ import kotlin.math.roundToInt
 const val MOST_PICTURES = 10
 private const val LONGEST = 2048
 
-/** Opens the phone's own picker, which needs no permission: Orbit only ever sees what was chosen. */
+/** What was chosen and not sent yet. While the photos are open, they show it themselves. */
 @Composable
-fun PictureButton(chosen: SnapshotStateList<Uri>) {
-    val pick = rememberLauncherForActivityResult(PickMultipleVisualMedia(MOST_PICTURES)) { found ->
-        chosen += found.filterNot { it in chosen }.take(MOST_PICTURES - chosen.size)
-    }
-    Box(
-        Modifier.size(46.dp, 54.dp).clickable(null, null, role = Role.Button) { pick.launch(PickVisualMediaRequest(ImageOnly)) }.semantics { contentDescription = "Send pictures" },
-        Alignment.CenterEnd,
-    ) { Icon(Icons.Picture, null, size = 24.dp, color = LocalPalette.current.control) }
-}
-
-/** What was chosen and not sent yet. */
-@Composable
-fun ChosenPictures(chosen: SnapshotStateList<Uri>) {
+fun ChosenPictures(chosen: SnapshotStateList<Uri>, shown: Boolean) {
     // Stays while the row closes.
     val last = remember { mutableStateOf(emptyList<Uri>()) }.apply { if (chosen.isNotEmpty()) value = chosen.toList() }.value
-    AnimatedVisibility(chosen.isNotEmpty(), enter = expandVertically(spring(0.86f, 480f)) + fadeIn(), exit = shrinkVertically(spring(1f, 700f)) + fadeOut()) {
+    AnimatedVisibility(shown && chosen.isNotEmpty(), enter = expandVertically(spring(0.86f, 480f)) + fadeIn(), exit = shrinkVertically(spring(1f, 700f)) + fadeOut()) {
         LazyRow(Modifier.padding(top = 10.dp), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(if (chosen.isEmpty()) last else chosen, { it.toString() }) { one ->
                 Box(Modifier.animateItem().size(84.dp).clip(RoundedRectangle(18.dp)).background(LocalPalette.current.fill)) {

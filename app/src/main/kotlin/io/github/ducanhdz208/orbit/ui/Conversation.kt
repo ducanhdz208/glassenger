@@ -1,5 +1,9 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import io.github.ducanhdz208.orbit.call.CallButton
@@ -137,6 +141,9 @@ private val chosenPictures = HashMap<String, SnapshotStateList<Uri>>()
 
 private const val PAGE = 60
 
+/** How high the keyboard of this phone is, in pixels, once it was seen. */
+private var lastKeyboard = 0
+
 /** One chat: their words on the left beside their picture, one's own on the right in the colour of the chat. */
 @Composable
 fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
@@ -163,7 +170,43 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val look = lookOf(chat.id)
     val busy = look.scene != Scene.PLAIN
 
-    val navigation = with(density) { (WindowInsets.navigationBars.getBottom(this) - WindowInsets.ime.getBottom(this)).coerceAtLeast(0).toDp() }
+    val account = app.accounts.seat.value.key
+    val pictures = remember(chat.id) { chosenPictures.getOrPut("$account/${chat.id}") { mutableStateListOf() } }
+    val panel = remember(chat.id) { PhotoPanel(scope) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    val ime = WindowInsets.ime
+    val bars = WindowInsets.navigationBars
+    val status = WindowInsets.statusBars
+    // The keyboard and the photos share one place, and the higher one counts.
+    val lift = { maxOf(ime.getBottom(density), panel.lift) }
+    val navigation by remember(density) { derivedStateOf { with(density) { (bars.getBottom(this) - lift()).coerceAtLeast(0).toDp() } } }
+    var writing by remember { mutableStateOf(false) }
+    LaunchedEffect(panel) {
+        var highest = 0
+        snapshotFlow { ime.getBottom(density) }.collect { now ->
+            if (now == 0) highest = 0 else if (now > highest) { highest = now; if (!panel.open) lastKeyboard = now }
+            if (writing && panel.open && now >= panel.lift) panel.vanish()
+        }
+    }
+    LaunchedEffect(writing) {
+        if (!writing || !panel.open) return@LaunchedEffect
+        delay(700) // a keyboard with a cable never comes up
+        if (panel.open) panel.close()
+    }
+    val openPhotos = {
+        val now = ime.getBottom(density)
+        panel.base = with(density) { maxOf(lastKeyboard.toFloat(), 300.dp.toPx() + bars.getBottom(this)) }.coerceAtMost(panel.full * 0.6f)
+        writing = false
+        panel.show(now)
+        keyboard?.hide()
+        focus.clearFocus()
+    }
+    val send = { text: String ->
+        if (pictures.isEmpty()) scope.launch { messenger.send(chat.id, text) } else sendPictures(app, chat.id, pictures.toList(), text)
+        pictures.clear()
+        if (panel.open) panel.close()
+    }
 
     val latest = messages?.lastOrNull()
     LaunchedEffect(latest?.id, chat.unread) { if (latest != null || chat.unread) messenger.seen(chat.id) }
@@ -193,11 +236,11 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         }
     }
 
-    CompositionLocalProvider(LocalBusy provides busy) { Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalBusy provides busy) { Box(Modifier.fillMaxSize().onSizeChanged { panel.full = (it.height - status.getTop(density) - with(density) { 8.dp.toPx() }).coerceAtLeast(1f) }) {
         Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {
             ChatGround(look)
             LazyColumn(
-                Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding(), list,
+                Modifier.widthIn(max = 640.dp).fillMaxSize().above(lift), list,
                 PaddingValues(start = 10.dp, end = 12.dp, top = topRoom() + 66.dp, bottom = with(density) { bottom.toDp() } + navigation + 22.dp),
                 reverseLayout = true,
             ) {
@@ -214,12 +257,14 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             }
         }
         TopEdge(page, below = 88, full = 0.72f, tint = if (busy) 0.35f else 0.97f)
-        Header(chat, page, onBack, onInfo)
+        Header(chat, page, { if (panel.open) panel.close(); onBack() }, { if (panel.open) panel.close(); onInfo() })
         Composer(
-            chat, page, look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } },
-            Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).imePadding().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 8.dp)
+            chat, page, panel, pictures, openPhotos, { writing = it }, look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } },
+            Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).above { maxOf(lift(), bars.getBottom(density)) }.padding(horizontal = 12.dp).padding(bottom = 8.dp)
                 .onSizeChanged { bottom = it.height },
-        ) { text, pictures -> if (pictures.isEmpty()) scope.launch { messenger.send(chat.id, text) } else sendPictures(app, chat.id, pictures, text) }
+            { emoji -> scope.launch { messenger.send(chat.id, emoji) } }, send,
+        )
+        PhotoPanelView(panel, pictures, { picture = it.toString() }, { send("") }, Modifier.align(Alignment.BottomCenter))
     } }
     Viewer(picture) { picture = null }
 }
@@ -512,18 +557,20 @@ private fun withLinks(text: String): AnnotatedString {
 }
 
 @Composable
-private fun Composer(chat: Chat, page: com.kyant.backdrop.Backdrop, emoji: String, modifier: Modifier, onSend: (String, List<Uri>) -> Unit) {
+private fun Composer(
+    chat: Chat, page: com.kyant.backdrop.Backdrop, panel: PhotoPanel, pictures: SnapshotStateList<Uri>, onPhotos: () -> Unit, onWriting: (Boolean) -> Unit, emoji: String, modifier: Modifier,
+    onEmoji: (String) -> Unit, onSend: (String) -> Unit,
+) {
     val palette = LocalPalette.current
     val app = LocalContext.current.orbit
     val haptics = LocalHapticFeedback.current
     val account = LocalContext.current.orbit.accounts.seat.value.key
     val draft = remember(chat.id) { drafts.getOrPut("$account/${chat.id}") { TextFieldState() } }
-    val pictures = remember(chat.id) { chosenPictures.getOrPut("$account/${chat.id}") { mutableStateListOf() } }
     val ready by remember(draft, pictures) { derivedStateOf { draft.text.isNotBlank() || pictures.isNotEmpty() } }
-    GlassBar(page, modifier.fillMaxWidth().heightIn(min = 54.dp), { RoundedRectangle(27.dp) }) { Column(Modifier.weight(1f)) { ChosenPictures(pictures); Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.align(Alignment.Bottom)) { PictureButton(pictures) }
+    GlassBar(page, modifier.fillMaxWidth().heightIn(min = 54.dp), { RoundedRectangle(27.dp) }) { Column(Modifier.weight(1f)) { ChosenPictures(pictures, !panel.open); Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.align(Alignment.Bottom)) { PictureButton(panel, pictures, onPhotos) }
         BasicTextField(
-            draft, Modifier.weight(1f).padding(start = 12.dp, end = 8.dp).padding(vertical = 14.dp),
+            draft, Modifier.weight(1f).onFocusChanged { onWriting(it.isFocused) }.padding(start = 12.dp, end = 8.dp).padding(vertical = 14.dp),
             textStyle = Type.body.copy(color = palette.ink), cursorBrush = SolidColor(LocalTint.current.voice(palette.dark)),
             lineLimits = TextFieldLineLimits.MultiLine(1, 6),
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
@@ -536,7 +583,7 @@ private fun Composer(chat: Chat, page: com.kyant.backdrop.Backdrop, emoji: Strin
         )
         Box(Modifier.align(Alignment.Bottom).size(54.dp), Alignment.Center) {
             androidx.compose.animation.AnimatedVisibility(!ready, enter = fadeIn(spring(1f, 1400f)), exit = fadeOut(spring(1f, 1400f))) {
-                QuickEmoji(emoji, { onSend(it, emptyList()) }) { other -> app.looks.change(app.looks.key(account, chat.id)) { it.copy(emoji = other) } }
+                QuickEmoji(emoji, onEmoji) { other -> app.looks.change(app.looks.key(account, chat.id)) { it.copy(emoji = other) } }
             }
             androidx.compose.animation.AnimatedVisibility(
                 ready, enter = fadeIn(spring(1f, 1400f)) + scaleIn(spring(0.6f, 900f), 0.5f), exit = fadeOut(spring(1f, 1400f)) + scaleOut(spring(1f, 1400f), 0.5f),
@@ -545,9 +592,8 @@ private fun Composer(chat: Chat, page: com.kyant.backdrop.Backdrop, emoji: Strin
                     Modifier.size(42.dp).clip(CircleShape).background(palette.accentBrush)
                         .clickable(role = Role.Button) {
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            onSend(draft.text.toString(), pictures.toList())
+                            onSend(draft.text.toString())
                             draft.clearText()
-                            pictures.clear()
                         }
                         .semantics { contentDescription = "Send" },
                     Alignment.Center,

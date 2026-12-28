@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 0.12.0 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.0.0 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -41,11 +41,11 @@ somebody calls after six seconds, `realcall` Facebook's real call page.
 ## Release
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
-2. `scripts/release.sh 0.13.0 0.12.0 notes.md "Orbit 0.13.0: …"`
+2. `scripts/release.sh 1.1.0 1.0.0 notes.md "Orbit 1.1.0: …"`
 
 The key and its properties lie in `~/.android/` (`orbit-release.jks`, `orbit-release.properties`) and must never get into the
 repository. Without this key no installed Orbit can be updated, so keep a backup. The script also needs
-`~/.android/orbit-private-words`. `scripts/release.sh` was made from the script that published 0.12.0 and has not published anything itself yet.
+`~/.android/orbit-private-words`.
 
 ## What works
 
@@ -62,7 +62,7 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Notifications with a foreground service | connection stays up on the real phone |
 | Reactions, nicknames, read receipts, cards for links, posting and answering notes | demo |
 | Calls, voice and video, both ways, one person in an encrypted chat (0.11.0) | demo; Facebook's page opens, no real call was made yet |
-| Sending pictures, up to ten (0.12.0) | demo; no upload to Facebook was tried yet |
+| Sending pictures, up to ten (0.12.0), from a photo panel in the place of the keyboard that pulls up to the whole screen (`PhotoPanel.kt`, 1.0.0) | demo; no upload to Facebook was tried yet |
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 ## Not there yet
@@ -92,6 +92,7 @@ Copy technical log; lines with "Call:" are about calls).
 - `BackHandler`s of a page that is leaving, or lies below another, must be off.
 - Pages above a chat lie outside `SharedTransitionLayout`, or the flying orb is drawn over them.
 - `combinedClickable` already vibrates on a long press.
+- The photo panel needs READ_MEDIA_IMAGES. Without it, or with only some photos allowed, the phone's own picker is there as well.
 
 ## Rules
 
