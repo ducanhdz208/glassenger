@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui.parts
 
+import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,7 +42,7 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 /** A person, or a group: a ball in the colour of the chat, or the picture. A group has a ring around it. */
 @Composable
 fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = false) {
-    val tint = remember(chat.id) { Tint.of(chat.id) }
+    val tint = tintOf(chat.id)
     val palette = LocalPalette.current
     val messenger = LocalContext.current.orbit.messenger
     val pictures = remember(chat.picture, chat.spare) { listOf(chat.picture, chat.spare).filter { it.isNotEmpty() }.distinct() }

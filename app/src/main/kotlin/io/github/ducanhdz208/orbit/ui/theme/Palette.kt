@@ -39,6 +39,7 @@ class Palette(
     val danger: Color,
     val glass: Color,
     val glow: List<Color>, // the lights behind a page: top left, top right, bottom
+    val mono: Boolean = false, // without the colours of the chats
 ) {
     /** The same colour where nothing may shine through: sheets, and what a glass thumb on a card sees. */
     val cardSolid: Color = card.copy(alpha = 1f)
@@ -65,13 +66,13 @@ fun GlowTheme(look: Look, dark: Boolean = isSystemInDarkTheme(), content: @Compo
  * A plain ground with the accent of a look. The pictures of people bring all the colour that a page of chats can bear.
  */
 fun plainPalette(look: Look, dark: Boolean): Palette {
-    val base = paletteOf(Look.LAMP, dark)
+    val base = paletteOf(Look.MONO, dark)
     val accent = paletteOf(look, dark)
     return Palette(
         dark, ground = if (dark) Color.Black else Color.White, card = if (dark) base.card else Color(0xFFF2F2F7),
         ink = base.ink, secondary = base.secondary, faint = base.faint, rule = base.rule, fill = base.fill, pressed = base.pressed, track = base.track,
         accent = accent.accent, onAccent = accent.onAccent, control = accent.control, mark = accent.mark,
-        danger = base.danger, glass = base.glass, glow = emptyList(),
+        danger = base.danger, glass = base.glass, glow = emptyList(), mono = look == Look.MONO,
     )
 }
 

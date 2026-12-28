@@ -1,5 +1,10 @@
 package io.github.ducanhdz208.orbit.ui.parts
 
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +69,8 @@ fun Text(
 @Composable
 fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(RoundedRectangle(26.dp)).background(LocalPalette.current.card),
+        // What comes and goes on a card moves the card with it.
+        modifier.fillMaxWidth().clip(RoundedRectangle(26.dp)).background(LocalPalette.current.card).animateContentSize(spring(0.9f, 520f)),
         content = content,
     )
 }
@@ -114,12 +120,13 @@ fun AccentPicker(chosen: Look, names: (Look) -> String, onChoose: (Look) -> Unit
     Row(modifier.fillMaxWidth().selectableGroup().padding(horizontal = 10.dp, vertical = 12.dp)) {
         for (look in Look.entries) {
             val colors = paletteOf(look, around.dark).mark
+            val ring by animateColorAsState(if (look == chosen) around.ink else Color.Transparent, tween(220), label = "ring")
             Column(
                 Modifier.weight(1f).clip(RoundedRectangle(16.dp)).selectable(look == chosen, role = Role.RadioButton) { onChoose(look) }.padding(vertical = 6.dp),
                 Arrangement.spacedBy(7.dp), Alignment.CenterHorizontally,
             ) {
                 Box(
-                    Modifier.size(46.dp).border(2.dp, if (look == chosen) around.ink else Color.Transparent, CircleShape).padding(5.dp)
+                    Modifier.size(46.dp).border(2.dp, ring, CircleShape).padding(5.dp)
                         .clip(CircleShape).background(if (colors.size == 1) SolidColor(colors[0]) else Brush.linearGradient(colors)),
                 )
                 Text(names(look), style = if (look == chosen) Type.footnoteStrong else Type.footnote, color = if (look == chosen) around.ink else around.secondary, maxLines = 1)

@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -91,6 +92,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit) {
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     val look = lookOf(chat.id)
+    val usual = tintOf(chat.id)
     val key = remember(chat.id) { app.looks.key(app.accounts.seat.value.key, chat.id) }
     val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsState(ChatInfo())
     val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
@@ -134,7 +136,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit) {
                 Card(Modifier.padding(horizontal = 16.dp)) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 10.dp, vertical = 10.dp)) {
                         for (tint in Tint.entries) {
-                            val on = tint == (look.tint ?: Tint.of(chat.id))
+                            val on = tint == (look.tint ?: usual)
                             Box(
                                 Modifier.size(48.dp).selectable(on, role = Role.RadioButton) { app.looks.change(key) { it.copy(tint = tint) } }
                                     .semantics { contentDescription = tint.name.lowercase() }.padding(4.dp)
@@ -184,7 +186,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit) {
             onClose, plain, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 12.dp, top = 6.dp).semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp,
         ) { Icon(Icons.Back, null) }
     }
-    picture?.let { Viewer(it) { picture = null } }
+    Viewer(picture) { picture = null }
 }
 
 @Composable

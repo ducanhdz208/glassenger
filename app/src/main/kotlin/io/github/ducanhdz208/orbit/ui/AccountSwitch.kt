@@ -1,5 +1,9 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.ui.graphics.TransformOrigin
+import io.github.ducanhdz208.orbit.ui.parts.Pop
+import io.github.ducanhdz208.orbit.ui.parts.LocalRepaint
+import io.github.ducanhdz208.orbit.ui.parts.Corner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,15 +62,13 @@ fun AccountButton(modifier: Modifier = Modifier) {
             Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { open = true }.semantics { contentDescription = "Accounts" },
             Alignment.Center,
         ) { Orb(book.current.me.asChat(), 38.dp) }
-        if (open) {
-            val palette = LocalPalette.current
-            val drop = with(LocalDensity.current) { 44.dp.roundToPx() }
-            Popup(Alignment.TopEnd, IntOffset(0, drop), { open = false }, PopupProperties(focusable = true)) {
+        val palette = LocalPalette.current
+        val place = with(LocalDensity.current) { remember { Corner(right = true, below = true, gap = -(6.dp.roundToPx())) } }
+        Pop(open, { open = false }, place, TransformOrigin(0.92f, 0f)) {
                 Column(
-                    Modifier.padding(12.dp).shadow(18.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp))
+                    Modifier.shadow(18.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp))
                         .background(if (palette.dark) palette.pressed else palette.ground).width(270.dp).padding(vertical = 6.dp),
                 ) { AccountRows { open = false } }
-            }
         }
     }
 }
@@ -77,11 +79,12 @@ fun AccountRows(onChosen: () -> Unit = {}) {
     val context = LocalContext.current
     val accounts = context.orbit.accounts
     val palette = LocalPalette.current
+    val repaint = LocalRepaint.current
     val book by accounts.book.collectAsStateWithLifecycle()
     for (account in book.list) {
         val here = account.key == book.current.key
         Row(
-            Modifier.fillMaxWidth().selectable(here, role = Role.RadioButton) { onChosen(); accounts.show(account.key) }.heightIn(min = 60.dp)
+            Modifier.fillMaxWidth().selectable(here, role = Role.RadioButton) { onChosen(); if (!here) repaint { accounts.show(account.key) } }.heightIn(min = 60.dp)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {

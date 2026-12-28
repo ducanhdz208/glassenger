@@ -1,5 +1,14 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -33,7 +42,15 @@ private const val CLOSEST = 6f
 
 /** One picture on the whole screen. Two fingers or a double tap bring it closer, a tap closes it. */
 @Composable
-fun Viewer(address: String, onClose: () -> Unit) {
+fun Viewer(picture: String?, onClose: () -> Unit) {
+    val state = remember { MutableTransitionState(false) }
+    state.targetState = picture != null
+    val last = remember { mutableStateOf(picture) }.apply { if (picture != null) value = picture }.value
+    if (last != null && (state.currentState || state.targetState)) Whole(last, state, onClose)
+}
+
+@Composable
+private fun Whole(address: String, state: MutableTransitionState<Boolean>, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val zoom = remember { Animatable(1f) }
@@ -45,6 +62,8 @@ fun Viewer(address: String, onClose: () -> Unit) {
         return Offset(at.x.coerceIn(-x, x), at.y.coerceIn(-y, y))
     }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        (LocalView.current.parent as? DialogWindowProvider)?.window?.apply { setDimAmount(0f); setWindowAnimations(0) }
+        AnimatedVisibility(state, enter = fadeIn(tween(200)) + scaleIn(spring(0.84f, 420f), 0.86f), exit = fadeOut(tween(180)) + scaleOut(tween(200), 0.9f)) {
         Box(
             Modifier.fillMaxSize().background(Color.Black)
                 .pointerInput(Unit) {
@@ -81,6 +100,7 @@ fun Viewer(address: String, onClose: () -> Unit) {
                 },
                 contentScale = ContentScale.Fit,
             )
+        }
         }
     }
 }

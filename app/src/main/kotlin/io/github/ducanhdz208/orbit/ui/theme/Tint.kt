@@ -22,7 +22,8 @@ enum class Tint(val from: Color, val to: Color, val pale: Color) {
     LEAF(Color(0xFF166534), Color(0xFF0F766E), Color(0xFF9BEFC4)),
     TEAL(Color(0xFF0F766E), Color(0xFF0369A1), Color(0xFF8DECEA)),
     SKY(Color(0xFF0369A1), Color(0xFF2563EB), Color(0xFFA9DCFF)),
-    INDIGO(Color(0xFF4338CA), Color(0xFF7C3AED), Color(0xFFC3CDFF));
+    INDIGO(Color(0xFF4338CA), Color(0xFF7C3AED), Color(0xFFC3CDFF)),
+    GRAPHITE(Color(0xFF4B4B52), Color(0xFF66666E), Color(0xFFE4E4E7));
 
     private val deep = lerp(from, Color.Black, 0.22f)
 
@@ -31,16 +32,22 @@ enum class Tint(val from: Color, val to: Color, val pale: Color) {
 
     companion object {
         /** Always the same for the same chat. */
-        fun of(id: String): Tint = entries[(Field.direction(id) * entries.size).toInt().coerceIn(entries.indices)]
+        fun of(id: String): Tint = coloured[(Field.direction(id) * coloured.size).toInt().coerceIn(coloured.indices)]
+
+        private val coloured = entries - GRAPHITE
     }
 }
+
+/** The colour of a chat for which nobody has chosen one. */
+@Composable
+fun tintOf(id: String): Tint = if (LocalPalette.current.mono) Tint.GRAPHITE else remember(id) { Tint.of(id) }
 
 /** The colours of the app with the accent of one chat. */
 fun Palette.tinted(tint: Tint): Palette = Palette(
     dark, ground, card, ink, secondary, faint, rule, fill, pressed, track,
     accent = listOf(tint.from, tint.to), onAccent = Color.White, control = tint.from, mark = listOf(tint.from, tint.to),
     danger = danger, glass = glass,
-    glow = emptyList(),
+    glow = emptyList(), mono = mono,
 )
 
 val LocalTint = staticCompositionLocalOf { Tint.VIOLET }

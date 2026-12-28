@@ -1,5 +1,15 @@
 package io.github.ducanhdz208.orbit.ui
 
+import kotlin.math.sin
+import kotlin.math.cos
+import kotlin.math.PI
+import kotlinx.coroutines.delay
+import io.github.ducanhdz208.orbit.ui.theme.Tint
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.FloatState
+import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -78,17 +88,11 @@ fun OrbitPage(chats: List<Chat>?, onYou: () -> Unit, onOpen: (Chat) -> Unit) {
                 chats.orEmpty().sortedByDescending { it.unread }.take(Field.room(width, height))
             }
             val spots = remember(shown.map { it.id }, width, height) { Field.place(shown.map { it.id }, width, height) }
-            val paths = remember(shown.size, width, height) { Field.paths(shown.size, width, height) }
-            Box(
-                Modifier.fillMaxSize().drawBehind {
-                    for (path in paths) drawOval(
-                        palette.rule, Offset(center.x - path.x.dp.toPx(), center.y - path.y.dp.toPx()), Size(path.x.dp.toPx() * 2, path.y.dp.toPx() * 2), style = Stroke(1.dp.toPx()),
-                    )
-                },
-            )
+            val time = rememberDrift()
+            Paths(time)
             val now = rememberNow()
             You(link, onYou)
-            shown.forEachIndexed { index, chat -> key(chat.id) { Floating(chat, spots[index], now, onOpen) } }
+            shown.forEachIndexed { index, chat -> key(chat.id) { Floating(chat, spots[index], now, time, onOpen) } }
             if (chats?.isEmpty() == true && link.state in listOf(Link.CONNECTING, Link.ONLINE)) {
                 Text(
                     if (link.state == Link.CONNECTING) "Fetching your chats…" else "No chats yet. They appear here as soon as somebody writes.",
@@ -110,7 +114,7 @@ private fun headline(chats: List<Chat>?, link: Link): String {
 }
 
 @Composable
-private fun Floating(chat: Chat, spot: Spot, now: Long, onOpen: (Chat) -> Unit) {
+private fun Floating(chat: Chat, spot: Spot, now: Long, time: FloatState, onOpen: (Chat) -> Unit) {
     val palette = LocalPalette.current
     val density = LocalDensity.current.density
     val glide = spring<Float>(0.78f, 260f)
@@ -121,6 +125,7 @@ private fun Floating(chat: Chat, spot: Spot, now: Long, onOpen: (Chat) -> Unit) 
     LaunchedEffect(Unit) { arrival.animateTo(1f, spring(0.8f, 380f)) }
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
+    val own = remember(chat.id) { Tint.of(chat.id).ordinal + chat.id.hashCode() % 7 * 0.9f }
     val press = animateFloatAsState(if (pressed) 0.93f else 1f, spring(0.6f, 900f), label = "press")
     Column(
         Modifier
@@ -130,6 +135,9 @@ private fun Floating(chat: Chat, spot: Spot, now: Long, onOpen: (Chat) -> Unit) 
                 scaleX = scale
                 scaleY = scale
                 alpha = arrival.value.coerceIn(0f, 1f)
+                // Everybody floats a little, at their own pace.
+                translationX = sin(time.floatValue + own) * 4.dp.toPx()
+                translationY = cos(time.floatValue * 2 + own * 1.7f) * 3.5.dp.toPx()
                 clip = false
             }
             .clickable(touch, null, role = Role.Button) { onOpen(chat) }
@@ -150,6 +158,38 @@ private fun Floating(chat: Chat, spot: Spot, now: Long, onOpen: (Chat) -> Unit) 
             palette.ink, TextAlign.Center, maxLines = 1,
         )
     }
+}
+
+/** Goes round once in twenty seconds. Thirty steps a second are enough for something this slow, and spare the battery. */
+@Composable
+private fun rememberDrift(): FloatState {
+    val time = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        if (!ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect // somebody wants everything to stand still
+        while (true) {
+            withFrameMillis { time.floatValue = (it % 20_000) / 20_000f * 2 * PI.toFloat() }
+            delay(26)
+        }
+    }
+    return time
+}
+
+/** Three paths around the person, not quite in one plane, with something small under way on each. */
+@Composable
+private fun Paths(time: FloatState) {
+    val palette = LocalPalette.current
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            val reach = size.minDimension / 2
+            for ((index, share) in listOf(0.46f, 0.86f, 1.3f).withIndex()) rotate(-24f + index * 17f) {
+                val wide = reach * share
+                val high = wide * (0.8f + index * 0.12f)
+                drawOval(palette.rule, Offset(center.x - wide, center.y - high), Size(wide * 2, high * 2), style = Stroke(1.dp.toPx()))
+                val at = time.floatValue * (if (index == 1) -1 else 1) * (3 - index) + index * 2f
+                drawCircle(palette.mark[index % palette.mark.size], (3.4f - index * 0.5f).dp.toPx(), Offset(center.x + cos(at) * wide, center.y + sin(at) * high))
+            }
+        },
+    )
 }
 
 /** The middle of it all. Its ring tells how the connection stands. */

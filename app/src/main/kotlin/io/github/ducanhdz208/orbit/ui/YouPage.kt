@@ -1,5 +1,7 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.Segments
+import io.github.ducanhdz208.orbit.ui.parts.LocalRepaint
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ClipData
@@ -75,6 +77,7 @@ fun YouPage() {
     val unlock = LocalUnlock.current
     val clipboard = LocalClipboard.current
     val haptics = LocalHapticFeedback.current
+    val repaint = LocalRepaint.current
     val settings by app.settings.state.collectAsStateWithLifecycle()
     val link by app.messenger.link.collectAsStateWithLifecycle()
     val update by app.updates.state.collectAsStateWithLifecycle()
@@ -93,21 +96,6 @@ fun YouPage() {
         Section("Accounts")
         Card(Modifier) { AccountRows() }
 
-        Section("Connection")
-        Card {
-            Fact("Messenger", connection(link))
-            Rule()
-            Fact("Encrypted chats", if (link.encrypted) "Connected" else if (link.trouble.isNotEmpty()) "Not connected" else "Waiting")
-            if (link.history.isNotEmpty()) {
-                Rule()
-                when (link.history) {
-                    Link.LOCKED -> Action("Old encrypted messages", "Unlock", unlock)
-                    "open" -> Fact("Old encrypted messages", "Unlocked")
-                    else -> Fact("Old encrypted messages", "None saved")
-                }
-            }
-            if (link.trouble.isNotEmpty()) Text(link.trouble, Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp), Type.footnote, palette.secondary)
-        }
         Trouble()
 
         Section("Notifications")
@@ -149,9 +137,11 @@ fun YouPage() {
 
         Section("Appearance")
         Card {
-            LightPicker(settings.light, app::setLight)
+            Segments(
+                Light.entries, settings.light, { when (it) { Light.PHONE -> "Auto"; Light.LIGHT -> "Light"; Light.DARK -> "Dark" } }, Modifier.padding(12.dp),
+            ) { light -> if (light != settings.light) repaint { app.setLight(light) } }
             Rule()
-            AccentPicker(settings.look, ::nameOf, { look -> app.settings.update { it.copy(look = look) } })
+            AccentPicker(settings.look, ::nameOf, { look -> if (look != settings.look) repaint { app.settings.update { it.copy(look = look) } } })
         }
 
         Section("Updates")
@@ -176,6 +166,22 @@ fun YouPage() {
                 is UpdateState.Failed -> Action("That didn't work. Try again", tap = app.updates::look)
                 UpdateState.Idle -> Action("Version ${BuildConfig.VERSION_NAME}", "Check now", app.updates::look)
             }
+        }
+
+        Section("Connection")
+        Card {
+            Fact("Messenger", connection(link))
+            Rule()
+            Fact("Encrypted chats", if (link.encrypted) "Connected" else if (link.trouble.isNotEmpty()) "Not connected" else "Waiting")
+            if (link.history.isNotEmpty()) {
+                Rule()
+                when (link.history) {
+                    Link.LOCKED -> Action("Old encrypted messages", "Unlock", unlock)
+                    "open" -> Fact("Old encrypted messages", "Unlocked")
+                    else -> Fact("Old encrypted messages", "None saved")
+                }
+            }
+            if (link.trouble.isNotEmpty()) Text(link.trouble, Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp), Type.footnote, palette.secondary)
         }
 
         Section("This account")
@@ -207,28 +213,8 @@ fun YouPage() {
     }
 }
 
-@Composable
-private fun LightPicker(chosen: Light, onChoose: (Light) -> Unit) {
-    val palette = LocalPalette.current
-    Row(Modifier.fillMaxWidth().selectableGroup().padding(8.dp), Arrangement.spacedBy(4.dp)) {
-        for (light in Light.entries) {
-            val on = light == chosen
-            Box(
-                Modifier.weight(1f).height(44.dp).clip(RoundedRectangle(16.dp)).background(if (on) palette.ink else Color.Transparent)
-                    .selectable(on, role = Role.RadioButton) { onChoose(light) },
-                Alignment.Center,
-            ) {
-                Text(
-                    when (light) { Light.PHONE -> "Automatic"; Light.LIGHT -> "Light"; Light.DARK -> "Dark" },
-                    style = if (on) Type.subheadStrong else Type.subhead, color = if (on) palette.ground else palette.ink, maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
 private fun nameOf(look: Look) = when (look) {
-    Look.LAMP -> "Lamp"
+    Look.MONO -> "Mono"
     Look.DUSK -> "Dusk"
     Look.SEA -> "Sea"
     Look.AURORA -> "Aurora"

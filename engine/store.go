@@ -79,6 +79,9 @@ func openStore(dir string) (*archive, error) {
 	if err == nil {
 		_, err = db.Exec(askAgain)
 	}
+	if err == nil {
+		_, err = db.Exec(moved)
+	}
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("could not prepare the database: %w", err)
@@ -104,7 +107,8 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_people", "seen", "INTEGER NOT NULL DEFAULT 0"}, // when somebody was certainly there the last time
 	{"orbit_people", "detour", "TEXT NOT NULL DEFAULT ''"}, // a path that leads to the picture, see detour.go
 	{"orbit_chats", "detour", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_people", "asked", "INTEGER NOT NULL DEFAULT 0"}, // when Facebook was last asked for the picture
+	{"orbit_people", "searched", "INTEGER NOT NULL DEFAULT 0"}, // when the backup was last looked through for a chat with them
+	{"orbit_people", "asked", "INTEGER NOT NULL DEFAULT 0"},    // when Facebook was last asked for the picture
 }
 
 // askAgain forgets once whom 0.2.0 and 0.2.1 had asked for a picture: they noted it even when no answer came.
@@ -228,6 +232,10 @@ func ensureChat(tx *sql.Tx, id int64, kind table.ThreadType) error {
 	_, err := tx.Exec(`
 		INSERT INTO orbit_chats (id, type, folder) VALUES (?, ?, 'inbox')
 		ON CONFLICT (id) DO UPDATE SET type = CASE WHEN type = 0 THEN excluded.type ELSE type END`, id, int64(kind))
+	if err == nil && kind.IsWhatsApp() { // it was a normal chat so far, and is encrypted from now on
+		_, err = tx.Exec(`UPDATE orbit_chats SET type = ?, open_id = id, fb_key = 0, folder = CASE WHEN folder LIKE 'e2ee_cutover%' THEN 'inbox' ELSE folder END
+			WHERE id = ? AND type NOT IN (15, 16)`, int64(kind), id)
+	}
 	return err
 }
 
@@ -324,6 +332,14 @@ type Message struct {
 	Reactions []Reaction `json:"reactions,omitempty"`
 }
 
+// A chat between two people that was moved to encryption keeps its number. Facebook does not always send the encrypted one, neither
+// to its own web page nor to Orbit, so the old one becomes it. moved does that.
+const moved = `UPDATE orbit_chats SET type = 15, open_id = id, fb_key = 0, folder = 'inbox' WHERE type = 1 AND folder = 'e2ee_cutover'`
+
+// A group gets another number. The old one is shown as long as the new one is not there.
+const lonely = `(c.folder = 'e2ee_cutover' AND c.type = 2 AND NOT EXISTS (
+	SELECT 1 FROM orbit_keys k JOIN orbit_chats o ON o.id = k.chat WHERE k.fb_key = c.id AND o.id <> c.id AND o.activity > 0))`
+
 // hidden folders hold message requests, spam, archived chats and old chats that were replaced by an encrypted one.
 const hidden = `('other', 'spam', 'pending', 'montage', 'hidden', 'legacy', 'disabled', 'blocked', 'community', 'restricted', 'archived', 'e2ee_cutover', 'e2ee_cutover_archived', 'e2ee_cutover_pending', 'e2ee_cutover_other', 'salsa_restricted', 'messenger_marketing_message')`
 
@@ -347,7 +363,7 @@ func (s *archive) chats() ([]Chat, error) {
 				SELECT id FROM orbit_messages WHERE chat = c.id ORDER BY ts DESC, id DESC LIMIT 1)
 			LEFT JOIN orbit_people lp ON lp.id = l.sender
 			LEFT JOIN orbit_members ln ON ln.chat = c.id AND ln.person = l.sender
-		WHERE c.folder NOT IN `+hidden+` AND c.activity > 0
+		WHERE (c.folder NOT IN `+hidden+` OR `+lonely+`) AND c.activity > 0
 		ORDER BY c.pinned = 0, c.activity DESC`, s.self)
 	if err != nil {
 		return nil, err
@@ -498,7 +514,8 @@ func (s *archive) chatType(id int64) (kind table.ThreadType, fbKey int64) {
 func isChat(kind table.ThreadType) bool {
 	switch kind {
 	case table.ONE_TO_ONE, table.GROUP_THREAD, table.MARKETPLACE, table.ENCRYPTED_OVER_WA_ONE_TO_ONE,
-		table.ENCRYPTED_OVER_WA_GROUP, table.AI_BOT, table.TINCAN_ONE_TO_ONE, table.UNKNOWN_THREAD_TYPE:
+		table.ENCRYPTED_OVER_WA_GROUP, table.AI_BOT, table.TINCAN_ONE_TO_ONE, table.UNKNOWN_THREAD_TYPE, table.ROOM, table.TINCAN_GROUP_DISAPPEARING,
+		table.TINCAN_ONE_TO_ONE_DISAPPEARING, table.LWG, table.DISCOVERABLE_PUBLIC_CHAT, table.DISCOVERABLE_PUBLIC_BROADCAST_CHAT, table.DISCOVERABLE_PUBLIC_CHAT_V2:
 		return true
 	}
 	return false

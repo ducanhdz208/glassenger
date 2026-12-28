@@ -2,6 +2,15 @@
 
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.Repainting
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.Crossfade
+import android.app.Activity
+import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -71,20 +80,28 @@ fun Modifier.flies(chat: String): Modifier {
 fun Root() {
     val app = LocalContext.current.orbit
     val settings by app.settings.state.collectAsStateWithLifecycle()
-    GlowTheme(settings.look) {
+    Repainting { GlowTheme(settings.look) {
+        // The clock and the battery have to be read on the ground of this theme, whatever the phone's own is.
+        val dark = LocalPalette.current.dark
+        val view = LocalView.current
+        SideEffect {
+            (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
+        }
         val seat by app.accounts.seat.collectAsStateWithLifecycle()
         val wanted by app.wanted.collectAsStateWithLifecycle()
         LaunchedEffect(wanted) { wanted?.let { if (it.account != seat.key) app.accounts.show(it.account) } }
         // Another account is another app: nothing of the first may be left on the screen.
         key(seat.key) {
             val loggedIn by seat.messenger.loggedIn.collectAsStateWithLifecycle()
-            when (loggedIn) {
-                null -> Box(Modifier.fillMaxSize().ground(LocalPalette.current)) // a few milliseconds
-                false -> Welcome()
-                true -> Pages(seat.key)
+            Crossfade(loggedIn, Modifier.fillMaxSize().ground(LocalPalette.current), tween(260), "login") { known ->
+                when (known) {
+                    null -> Unit // a few milliseconds
+                    false -> Welcome()
+                    true -> Pages(seat.key)
+                }
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -148,7 +165,7 @@ private fun Pages(account: String) {
                             open = chat.id
                         }
                     } else {
-                        TintedTheme(lookOf(id).tint ?: remember(id) { Tint.of(id) }) {
+                        TintedTheme(lookOf(id).tint ?: tintOf(id)) {
                             Conversation(chatOf(id), { info = true }) { open = null }
                         }
                     }
@@ -162,7 +179,7 @@ private fun Pages(account: String) {
         info && open != null, enter = slideInHorizontally(spring(0.9f, 380f)) { it } + fadeIn(spring(1f, 700f)),
         exit = slideOutHorizontally(spring(1f, 520f)) { it } + fadeOut(spring(1f, 520f)),
     ) {
-        if (about != null) TintedTheme(lookOf(about).tint ?: remember(about) { Tint.of(about) }) {
+        if (about != null) TintedTheme(lookOf(about).tint ?: tintOf(about)) {
             // A second tap on the same spot means the button of the chat below.
             InfoPage(chatOf(about), info) { if (info) info = false else open = null }
         }
@@ -179,7 +196,7 @@ private fun Pages(account: String) {
         flying = id
         open = id
     }
-    AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)), exit = fadeOut(tween(TRAVEL))) { PinPage(unlocking) { unlocking = false } }
+    AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)) + slideInVertically(spring(0.9f, 420f)) { it / 6 }, exit = fadeOut(tween(200)) + slideOutVertically(spring(1f, 600f)) { it / 6 }) { PinPage(unlocking) { unlocking = false } }
     }
 }
 

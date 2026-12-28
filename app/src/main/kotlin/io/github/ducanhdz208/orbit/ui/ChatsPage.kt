@@ -1,5 +1,9 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -111,17 +115,17 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
                     Link.OFFLINE -> "Offline"
                     else -> ""
                 }
-                Text(state, Modifier.weight(1f).padding(top = 9.dp), Type.subhead, palette.secondary, maxLines = 1)
+                Crossfade(state, Modifier.weight(1f).padding(top = 9.dp), tween(220), "state") { Text(it, Modifier.fillMaxWidth(), Type.subhead, palette.secondary, maxLines = 1) }
                 AccountButton()
             }
         }
-        item("trouble") { Trouble(Modifier.padding(horizontal = 16.dp).padding(top = 14.dp)) }
+        item("trouble") { Trouble(Modifier.animateItem().padding(horizontal = 16.dp).padding(top = 14.dp)) }
         if (!chats.isNullOrEmpty()) item("people") { PeopleRow(chats, now, onOpen) }
         if (link.history == Link.LOCKED && account !in settings.pinLater) item("locked") {
-            LockedCard(Modifier.padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 4.dp)) { app.settings.update { it.copy(pinLater = it.pinLater + account) } }
+            LockedCard(Modifier.animateItem().padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 4.dp)) { app.settings.update { it.copy(pinLater = it.pinLater + account) } }
         }
         if (!chats.isNullOrEmpty()) item("filters") {
-            Row(Modifier.selectableGroup().padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.animateItem().selectableGroup().padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
                 for (one in Filter.entries) Chip(if (one == Filter.UNREAD && unread > 0) "Unread $unread" else one.label, one == filter) { filter = one }
             }
         }
@@ -133,7 +137,7 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
                     filter == Filter.GROUPS -> "No groups yet"
                     else -> "No chats yet. They appear here as soon as somebody writes."
                 },
-                Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp), Type.subhead, palette.secondary, TextAlign.Center,
+                Modifier.animateItem().fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp), Type.subhead, palette.secondary, TextAlign.Center,
             )
         }
         rows(shown, onOpen)
@@ -154,17 +158,19 @@ fun SearchPage(found: List<Chat>, modifier: Modifier = Modifier, onOpen: (Chat) 
 private fun androidx.compose.foundation.lazy.LazyListScope.rows(chats: List<Chat>, onOpen: (Chat) -> Unit) =
     items(chats, { it.id }, { "chat" }) { chat ->
         val zone = remember { ZoneId.systemDefault() }
-        ChatRow(chat, Talk.shortTime(chat.activity, zone, LocalDate.now(zone)), onOpen)
+        Box(Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 420f), fadeOutSpec = tween(120))) { ChatRow(chat, Talk.shortTime(chat.activity, zone, LocalDate.now(zone)), onOpen) }
     }
 
 @Composable
 private fun Chip(label: String, on: Boolean, tap: () -> Unit) {
     val palette = LocalPalette.current
+    val ground by animateColorAsState(if (on) palette.ink else palette.fill, tween(200), label = "chip")
+    val words by animateColorAsState(if (on) palette.ground else palette.ink, tween(200), label = "chip words")
     // Looks 36 high and can be hit on 48.
     Box(Modifier.height(48.dp).selectable(on, null, null, role = Role.Tab, onClick = tap), Alignment.Center) {
         Text(
-            label, Modifier.clip(Capsule()).background(if (on) palette.ink else palette.fill).padding(horizontal = 16.dp, vertical = 8.dp),
-            Type.subheadStrong, if (on) palette.ground else palette.ink, maxLines = 1,
+            label, Modifier.clip(Capsule()).background(ground).padding(horizontal = 16.dp, vertical = 8.dp),
+            Type.subheadStrong, words, maxLines = 1,
         )
     }
 }

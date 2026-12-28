@@ -128,11 +128,25 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override val friends = MutableStateFlow<List<Friend>>(emptyList())
 
     private fun readFriends() {
-        scope.launch(Dispatchers.IO) { runCatching { friends.value = json.decodeFromString(engine.await().people()) } }
+        scope.launch(Dispatchers.IO) { runCatching { friends.value = withNote(json.decodeFromString(engine.await().people())) } }
+    }
+
+    /** A note on its way. It is shown as if it were up already, and gone again if Facebook refuses. */
+    @Volatile
+    private var ahead: Friend? = null
+
+    private fun withNote(list: List<Friend>): List<Friend> {
+        val note = ahead ?: return list
+        return list.map { if (it.me) it.copy(note = note.note, noteAt = note.noteAt, audience = note.audience.ifEmpty { it.usual }) else it }
     }
 
     override suspend fun setNote(text: String, audience: String): String? = withContext(Dispatchers.IO) {
-        runCatching { engine.await().setNote(text, audience) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+        ahead = Friend("", note = text.trim(), noteAt = System.currentTimeMillis(), audience = audience)
+        friends.update(::withNote)
+        val problem = runCatching { engine.await().setNote(text, audience) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+        ahead = null
+        readFriends()
+        problem
     }
 
     override suspend fun answerNote(person: String, text: String, reaction: Boolean): String? = withContext(Dispatchers.IO) {

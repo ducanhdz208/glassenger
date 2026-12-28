@@ -1,5 +1,15 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -94,19 +104,29 @@ fun Home(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {
             Ground()
-            if (found != null) {
-                SearchPage(found, Modifier.imePadding()) { stopSearching(); onOpen(it) }
-            } else {
-                Crossfade(tab, Modifier.widthIn(max = 640.dp), tween(140), "tabs") { shown ->
+            // -1 is the search. A page comes from the side on which its tab lies.
+            val last = remember { mutableStateOf(emptyList<Chat>()) }.apply { if (found != null) value = found }.value
+            AnimatedContent(
+                if (searching) -1 else tab, Modifier.widthIn(max = 640.dp),
+                transitionSpec = {
+                    if (targetState < 0 || initialState < 0) (fadeIn(tween(200)) + scaleIn(tween(240), 0.97f)) togetherWith fadeOut(tween(120))
+                    else {
+                        val side = if (targetState > initialState) 1 else -1
+                        (fadeIn(tween(200)) + slideInHorizontally(spring(0.9f, 480f)) { side * it / 10 }) togetherWith (fadeOut(tween(120)) + slideOutHorizontally(spring(0.9f, 480f)) { -side * it / 10 })
+                    }
+                },
+                label = "tabs",
+            ) { shown ->
                     when (shown) {
+                        -1 -> SearchPage(last, Modifier.imePadding()) { stopSearching(); onOpen(it) }
                         0 -> ChatsPage(chats, onOpen)
                         1 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
                         else -> YouPage()
                     }
-                }
             }
         }
-        if (found != null || tab != 1) TopEdge(page)
+        val edge by animateFloatAsState(if (searching || tab != 1) 1f else 0f, tween(220), label = "edge")
+        if (edge > 0f) TopEdge(page, Modifier.graphicsLayer { alpha = edge })
         Row(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 10.dp)
                 .widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 20.dp),

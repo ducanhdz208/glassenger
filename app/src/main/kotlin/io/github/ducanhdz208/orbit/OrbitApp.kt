@@ -1,5 +1,9 @@
 package io.github.ducanhdz208.orbit
 
+import java.time.ZoneId
+import java.time.Instant
+import android.widget.Toast
+import android.app.ActivityManager
 import android.app.Activity
 import android.app.Application
 import android.app.UiModeManager
@@ -68,6 +72,32 @@ class OrbitApp : Application() {
         )
     }
 
+    /** What could not be shared, so that nobody has to write it again. */
+    val unshared = HashMap<String, String>()
+
+    /** Works on while the person goes on, and tells how it went. */
+    fun shareNote(text: String, audience: String) {
+        val key = accounts.seat.value.key
+        scope.launch(Dispatchers.Main) {
+            val problem = messenger.setNote(text, audience)
+            if (problem == null) unshared.remove(key) else if (text.isNotEmpty()) unshared[key] = text
+            Toast.makeText(this@OrbitApp, problem ?: if (text.isEmpty()) "Note deleted" else "Note shared", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun answerNote(person: String, text: String, reaction: Boolean) {
+        scope.launch(Dispatchers.Main) {
+            val problem = messenger.answerNote(person, text, reaction)
+            Toast.makeText(this@OrbitApp, problem ?: if (reaction) "Sent $text" else "Reply sent", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Why Android ended Orbit the last times. */
+    private fun endings(): String = getSystemService(ActivityManager::class.java)?.getHistoricalProcessExitReasons(null, 0, 5).orEmpty().joinToString("; ") {
+        val at = Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault())
+        "${at.toLocalDate().dayOfMonth}. ${at.toLocalTime().withNano(0)} reason ${it.reason}.${it.status} importance ${it.importance}"
+    }
+
     fun setActive(on: Boolean) {
         settings.update { it.copy(active = on) }
         accounts.visible = on
@@ -92,7 +122,7 @@ class OrbitApp : Application() {
         val app = "Orbit ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER}, Android ${Build.VERSION.RELEASE}, accounts: ${accounts.book.value.list.size}"
         val link = messenger.link.value
         val state = "${link.state} ${link.detail}, notifications ${settings.value.notify} ${Bell.allowed(this)} ${Stay.mayStay(this)} (${Stay.report()}), active ${settings.value.active}, encrypted ${link.encrypted} ${link.trouble}, history ${link.history}"
-        return listOf(app, state, synchronized(notes) { notes.joinToString("\n") }, messenger.journal()).filter { it.isNotBlank() }.joinToString("\n")
+        return listOf(app, state, "ended: ${endings()}", synchronized(notes) { notes.joinToString("\n") }, messenger.journal()).filter { it.isNotBlank() }.joinToString("\n")
     }
 
     /** Whether somebody is looking at the app. */

@@ -1,18 +1,17 @@
-// Written by scripts/tokens.py from tokens.json. Change the looks there.
 package io.github.ducanhdz208.orbit.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-enum class Look { LAMP, DUSK, SEA, AURORA }
+enum class Look { MONO, DUSK, SEA, AURORA }
 
 fun paletteOf(look: Look, dark: Boolean): Palette = when (look) {
-    Look.LAMP -> if (dark) LampDark else LampLight
+    Look.MONO -> if (dark) MonoDark else MonoLight
     Look.DUSK -> if (dark) DuskDark else DuskLight
     Look.SEA -> if (dark) SeaDark else SeaLight
     Look.AURORA -> if (dark) AuroraDark else AuroraLight
 }
 
-private val LampLight = Palette(
+private val MonoLight = Palette(
     dark = false,
     ground = Color(0xFFF2F2F7),
     card = Color(0xFFFFFFFF),
@@ -23,16 +22,16 @@ private val LampLight = Palette(
     fill = Color(0x14787880),
     pressed = Color(0xFFE5E5EA),
     track = Color(0xFFE1E1E6),
-    accent = listOf(Color(0xFFFFB524)),
-    onAccent = Color(0xFF241500),
-    control = Color(0xFFF5A100),
-    mark = listOf(Color(0xFFF5A100)),
+    accent = listOf(Color(0xFF18181B)),
+    onAccent = Color(0xFFFFFFFF),
+    control = Color(0xFF3F3F46),
+    mark = listOf(Color(0xFF3F3F46), Color(0xFF71717A)),
     danger = Color(0xFFD70015),
     glass = Color(0x8CFAFAFA),
     glow = emptyList(),
 )
 
-private val LampDark = Palette(
+private val MonoDark = Palette(
     dark = true,
     ground = Color(0xFF000000),
     card = Color(0xFF1C1C1E),
@@ -43,10 +42,10 @@ private val LampDark = Palette(
     fill = Color(0x3D787880),
     pressed = Color(0xFF3A3A3C),
     track = Color(0xFF323235),
-    accent = listOf(Color(0xFFFFB938)),
-    onAccent = Color(0xFF241500),
-    control = Color(0xFFFFB938),
-    mark = listOf(Color(0xFFFFB938)),
+    accent = listOf(Color(0xFFF4F4F5)),
+    onAccent = Color(0xFF0B0B0C),
+    control = Color(0xFF8E8E93),
+    mark = listOf(Color(0xFFE4E4E7), Color(0xFFA1A1AA)),
     danger = Color(0xFFFF6961),
     glass = Color(0x8C1A1A1C),
     glow = emptyList(),

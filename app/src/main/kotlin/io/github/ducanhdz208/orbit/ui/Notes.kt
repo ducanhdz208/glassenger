@@ -1,5 +1,10 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalDensity
+import io.github.ducanhdz208.orbit.ui.parts.Segments
+import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -137,7 +142,8 @@ fun PeopleRow(chats: List<Chat>, now: Long, onOpen: (Chat) -> Unit) {
     }
 }
 
-private val ROOM = 40.dp // above an orb, for its note
+/** Above an orb, for its note. Large words need more of it. */
+private val ROOM: Dp @Composable get() = 40.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.7f)
 
 @Composable
 private fun Place(chat: Chat, name: String, note: String, empty: Boolean, now: Long, lit: Boolean, onTap: () -> Unit) {
@@ -244,7 +250,7 @@ private fun Top(chat: Chat, at: Long, now: Long, onName: (() -> Unit)?, actions:
 @Composable
 private fun Thinking(chat: Chat, modifier: Modifier = Modifier, bubble: @Composable () -> Unit) {
     val palette = LocalPalette.current
-    val tint = remember(chat.id) { Tint.of(chat.id) }
+    val tint = tintOf(chat.id)
     Column(
         modifier.fillMaxWidth().drawBehind {
             val middle = Offset(size.width / 2, size.height - 46.dp.toPx())
@@ -313,7 +319,7 @@ private fun MyNote(me: Friend, now: Long, onClose: () -> Unit, onNew: () -> Unit
         deed(Icons.Cross, if (sure) "Tap to delete" else "Delete", if (sure) palette.danger else palette.ink) {
             if (!sure) sure = true else {
                 onClose()
-                app.scope.launch(Dispatchers.Main) { app.messenger.setNote("", "")?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+                app.shareNote("", "")
             }
         }
         deed(Icons.Plus, "New note", palette.ink, onNew)
@@ -331,17 +337,11 @@ private fun NoteOf(chat: Chat, friend: Friend, now: Long, shown: Boolean, onNew:
     val haptics = LocalHapticFeedback.current
     val words = remember(chat.id) { TextFieldState() }
     val focus = remember { FocusRequester() }
-    var busy by remember { mutableStateOf(false) }
     fun answer(text: String, reaction: Boolean) {
-        if (busy || text.isBlank()) return
-        busy = true
+        if (text.isBlank()) return
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        app.scope.launch(Dispatchers.Main) {
-            val problem = app.messenger.answerNote(chat.id, text, reaction)
-            busy = false
-            Toast.makeText(context, problem ?: if (reaction) "Sent $text" else "Sent", Toast.LENGTH_SHORT).show()
-            if (problem == null) onClose()
-        }
+        app.answerNote(chat.id, text, reaction)
+        onClose()
     }
     Top(chat, friend.noteAt, now, onChat) { Round(Icons.Plus, "New note", tap = onNew) }
     Thinking(chat, Modifier.padding(top = 22.dp)) { Speech { Text(friend.note, style = Type.body, align = TextAlign.Center) } }
@@ -349,9 +349,10 @@ private fun NoteOf(chat: Chat, friend: Friend, now: Long, shown: Boolean, onNew:
         Text("This note can't be answered", Modifier.padding(top = 40.dp, bottom = 26.dp), Type.subhead, palette.secondary)
         return
     }
-    LaunchedEffect(shown) { if (shown) { delay(320); runCatching { focus.requestFocus() } } }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(shown) { if (shown) { delay(320); runCatching { focus.requestFocus() } } else keyboard?.hide() }
     Row(
-        Modifier.fillMaxWidth().padding(top = 44.dp, bottom = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).graphicsLayer { alpha = if (busy) 0.5f else 1f },
+        Modifier.fillMaxWidth().padding(top = 44.dp, bottom = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
     ) {
         Row(Modifier.width(236.dp).heightIn(min = 48.dp).clip(RoundedRectangle(24.dp)).background(palette.fill), verticalAlignment = Alignment.CenterVertically) {
@@ -377,19 +378,16 @@ private val vibes = listOf("😴", "📚", "🎧", "🔥", "🥲", "☕", "🎉"
 private fun NewNote(me: Friend, shown: Boolean, onClose: () -> Unit) {
     val palette = LocalPalette.current
     val app = LocalContext.current.orbit
-    val scope = rememberCoroutineScope()
     val book by app.accounts.book.collectAsStateWithLifecycle()
     val self = remember(book.current.me) { book.current.me.asChat() }
     val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
-    val words = remember { TextFieldState() }
+    val words = remember { TextFieldState(app.unshared[app.accounts.seat.value.key].orEmpty()) }
     val focus = remember { FocusRequester() }
-    var busy by remember { mutableStateOf(false) }
-    var trouble by remember { mutableStateOf("") }
     val usual = me.usual.ifEmpty { "FRIENDS" }
     var chosen by rememberSaveable { mutableStateOf("") }
-    var choosing by remember { mutableStateOf(false) }
-    val ready = words.text.isNotBlank() && !busy
-    LaunchedEffect(shown) { if (shown) { delay(180); runCatching { focus.requestFocus() } } }
+    val ready = words.text.isNotBlank()
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(shown) { if (shown) { delay(180); runCatching { focus.requestFocus() } } else keyboard?.hide() }
     Column(
         Modifier.fillMaxSize().background(palette.ground).then(if (shown) Modifier.pointerInput(Unit) { detectTapGestures {} } else Modifier).statusBarsPadding().navigationBarsPadding().imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -401,25 +399,15 @@ private fun NewNote(me: Friend, shown: Boolean, onClose: () -> Unit) {
                 Text(remember { LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)) }, style = Type.footnote, color = palette.secondary)
             }
             LiquidButton(
-                {
-                    if (ready) {
-                        busy = true
-                        trouble = ""
-                        scope.launch {
-                            val problem = app.messenger.setNote(words.text.toString(), chosen)
-                            busy = false
-                            if (problem == null) onClose() else trouble = problem
-                        }
-                    }
-                },
+                { if (ready) { app.shareNote(words.text.toString(), chosen); onClose() } },
                 plain, Modifier.align(Alignment.CenterEnd), ready, height = 46.dp, padding = 17.dp, floats = false, lit = ready, surfaceColor = palette.fill,
-            ) { Text(if (busy) "Sharing…" else "Share", style = Type.subheadStrong, color = if (ready) palette.onAccent else palette.secondary) }
+            ) { Text("Share", style = Type.subheadStrong, color = if (ready) palette.onAccent else palette.secondary) }
         }
         Box(Modifier.weight(1f), Alignment.Center) {
             Thinking(self) {
                 Speech(Modifier.graphicsLayer { rotationZ = if (words.text.isEmpty()) 2.5f else 0f }) {
                     BasicTextField(
-                        words, Modifier.widthIn(min = 90.dp, max = 230.dp).width(IntrinsicSize.Max).focusRequester(focus), enabled = !busy, inputTransformation = InputTransformation.maxLength(Crowd.NOTE),
+                        words, Modifier.widthIn(min = 90.dp, max = 230.dp).width(IntrinsicSize.Max).focusRequester(focus), inputTransformation = InputTransformation.maxLength(Crowd.NOTE),
                         textStyle = Type.body.copy(color = palette.ink, textAlign = TextAlign.Center), cursorBrush = SolidColor(palette.control), lineLimits = TextFieldLineLimits.MultiLine(1, 4),
                         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
                         decorator = { field ->
@@ -433,31 +421,16 @@ private fun NewNote(me: Friend, shown: Boolean, onClose: () -> Unit) {
                 }
             }
         }
-        if (trouble.isNotEmpty()) Text(trouble, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), Type.subhead, palette.danger, TextAlign.Center)
         Row(Modifier.shadow(10.dp, Capsule()).clip(Capsule()).background(if (palette.dark) palette.bubble else Color.White).padding(horizontal = 6.dp, vertical = 3.dp)) {
             for (vibe in vibes) Box(Modifier.size(40.dp, 46.dp).clickable(null, null, role = Role.Button) { words.edit { if (length + vibe.length <= Crowd.NOTE) replace(selection.min, selection.max, vibe) } }, Alignment.Center) {
                 Text(vibe, style = Type.body.copy(fontSize = 24.sp, lineHeight = 30.sp))
             }
         }
-        Box(Modifier.padding(vertical = 8.dp)) {
-            Row(
-                Modifier.clip(Capsule()).clickable(role = Role.Button, onClickLabel = "Who sees it") { choosing = true }.heightIn(min = 44.dp).padding(horizontal = 16.dp),
-                Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
-            ) {
-                Icon(Icons.You, null, size = 16.dp, color = palette.secondary)
-                Text(audience(chosen.ifEmpty { usual }), style = Type.subhead, color = palette.secondary)
-                Text(if (words.text.length > 40) "· ${Crowd.NOTE - words.text.length} left" else "›", style = Type.subhead, color = palette.secondary)
-            }
-            if (choosing) Popup(Alignment.BottomCenter, IntOffset(0, 0), { choosing = false }, PopupProperties(focusable = false)) {
-                Column(Modifier.padding(16.dp).shadow(16.dp, RoundedRectangle(20.dp)).clip(RoundedRectangle(20.dp)).background(if (palette.dark) palette.pressed else palette.ground).width(230.dp)) {
-                    for (code in listOf("PUBLIC", "FRIENDS", "CONTACTS") + listOf("CUSTOM").filter { it == usual }) Row(
-                        Modifier.fillMaxWidth().clickable(role = Role.Button) { chosen = code; choosing = false }.padding(horizontal = 18.dp, vertical = 13.dp), Arrangement.SpaceBetween, Alignment.CenterVertically,
-                    ) {
-                        Text(audience(code))
-                        if (code == chosen.ifEmpty { usual }) Icon(Icons.Check, null, size = 18.dp, color = palette.control)
-                    }
-                }
-            }
-        }
+        Text(
+            if (words.text.length > 40) "${Crowd.NOTE - words.text.length} characters left" else "Who sees it", Modifier.padding(top = 18.dp, bottom = 8.dp), Type.footnote, palette.secondary,
+        )
+        Segments(
+            listOf("PUBLIC", "FRIENDS", "CONTACTS") + listOf("CUSTOM").filter { it == usual }, chosen.ifEmpty { usual }, ::audience, Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).padding(bottom = 14.dp),
+        ) { chosen = it }
     }
 }

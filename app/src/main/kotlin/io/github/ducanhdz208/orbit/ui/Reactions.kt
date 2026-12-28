@@ -1,5 +1,12 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.Pop
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -55,29 +62,17 @@ private val usual = listOf("❤️", "😆", "😮", "😢", "😠", "👍")
 /** Messenger writes some emoji with and some without the sign that asks for colour. */
 fun sameEmoji(a: String, b: String): Boolean = a.replace("\uFE0F", "") == b.replace("\uFE0F", "")
 
-/** What stands beside a message: it grows out of it. */
+/** What stands beside a message: it grows out of it and goes back. */
 @Composable
-private fun Beside(mine: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
+private fun Beside(shown: Boolean, mine: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    val rise = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { rise.animateTo(1f, spring(0.72f, 700f)) }
     val place = remember(mine, density) { with(density) { Above(mine, 6.dp.roundToPx(), 8.dp.roundToPx(), 100.dp.roundToPx()) } }
-    Popup(place, onClose, PopupProperties(focusable = true)) {
-        Box(
-            Modifier.padding(10.dp).graphicsLayer {
-                scaleX = 0.7f + 0.3f * rise.value
-                scaleY = scaleX
-                alpha = (rise.value * 1.6f).coerceIn(0f, 1f)
-                transformOrigin = TransformOrigin(if (mine) 1f else 0f, 1f)
-                clip = false
-            },
-        ) { content() }
-    }
+    Pop(shown, onClose, place, TransformOrigin(if (mine) 0.9f else 0.1f, 1f), 10.dp, content)
 }
 
 /** The emoji for a message. [onReact] gets an empty text when the reaction is taken back. */
 @Composable
-fun ReactionBar(mine: Boolean, reactions: List<Reaction>, onReact: (String) -> Unit, onClose: () -> Unit) = Beside(mine, onClose) {
+fun ReactionBar(shown: Boolean, mine: Boolean, reactions: List<Reaction>, onReact: (String) -> Unit, onClose: () -> Unit) = Beside(shown, mine, onClose) {
     val palette = LocalPalette.current
     val chosen = reactions.firstOrNull { it.mine }?.emoji.orEmpty()
     var all by remember { mutableStateOf(false) }
@@ -86,7 +81,8 @@ fun ReactionBar(mine: Boolean, reactions: List<Reaction>, onReact: (String) -> U
         onClose()
         onReact(if (sameEmoji(emoji, chosen)) "" else emoji)
     }
-    if (all) {
+    AnimatedContent(all, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(100)) using SizeTransform(false) { _, _ -> spring(0.8f, 500f) } }, contentAlignment = if (mine) Alignment.BottomEnd else Alignment.BottomStart, label = "emoji") { every ->
+    if (every) {
         Column(Modifier.shadow(16.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp)).background(ground).width(312.dp).padding(8.dp)) { EmojiGrid(chosen.ifEmpty { usual[0] }, onChoose = react) }
     } else {
         Row(Modifier.shadow(16.dp, Capsule()).clip(Capsule()).background(ground).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -106,11 +102,12 @@ fun ReactionBar(mine: Boolean, reactions: List<Reaction>, onReact: (String) -> U
             }
         }
     }
+    }
 }
 
 /** Whose reactions they are. */
 @Composable
-fun WhoReacted(mine: Boolean, reactions: List<Reaction>, onClose: () -> Unit) = Beside(mine, onClose) {
+fun WhoReacted(shown: Boolean, mine: Boolean, reactions: List<Reaction>, onClose: () -> Unit) = Beside(shown, mine, onClose) {
     val palette = LocalPalette.current
     Column(Modifier.shadow(16.dp, RoundedRectangle(20.dp)).clip(RoundedRectangle(20.dp)).background(if (palette.dark) palette.pressed else palette.ground).widthIn(min = 120.dp, max = 280.dp).padding(vertical = 5.dp)) {
         for (one in reactions) {
@@ -135,11 +132,13 @@ private class Above(val mine: Boolean, val gap: Int, val edge: Int, val top: Int
 
 /** The reactions, on the lower edge of what they are about. */
 @Composable
-fun ReactionPill(reactions: List<Reaction>, modifier: Modifier, tap: () -> Unit) {
+fun ReactionPill(reactions: List<Reaction>, fresh: Boolean, modifier: Modifier, tap: () -> Unit) {
     val palette = LocalPalette.current
     val count = reactions.sumOf { it.count }
+    val size = remember { Animatable(if (fresh) 0.3f else 1f) }
+    LaunchedEffect(Unit) { size.animateTo(1f, spring(0.55f, 600f)) }
     Row(
-        modifier.clip(Capsule()).background(palette.bubble).border(1.5.dp, palette.ground, Capsule()).clickable(role = Role.Button, onClick = tap)
+        modifier.graphicsLayer { scaleX = size.value; scaleY = size.value }.clip(Capsule()).background(palette.bubble).border(1.5.dp, palette.ground, Capsule()).clickable(role = Role.Button, onClick = tap)
             .semantics(mergeDescendants = true) {}.padding(horizontal = 7.dp, vertical = 3.dp),
         Arrangement.spacedBy(2.dp), Alignment.CenterVertically,
     ) {

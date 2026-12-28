@@ -20,6 +20,7 @@ import java.io.IOException
 private val json = Json {
     ignoreUnknownKeys = true // a file from a newer version still opens
     encodeDefaults = true
+    coerceInputValues = true // a choice that is gone, such as an old theme, must not cost all the others
 }
 
 /**

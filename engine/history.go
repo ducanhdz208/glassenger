@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -300,8 +301,8 @@ func openArchived(entry *waArmadilloBackupMessage.BackupMessage) *events.FBMessa
 func (e *Engine) fillChats(ctx context.Context, client *messagix.Client) {
 	rows, err := e.store.db.Query(`
 		SELECT id, type FROM orbit_chats
-		WHERE type IN (15, 16) AND archive_to = 0 AND archive_end = 0 AND activity > 0 AND folder NOT IN ` + hidden + `
-		ORDER BY activity DESC LIMIT 30`)
+		WHERE type IN (15, 16) AND archive_to = 0 AND archive_end = 0 AND folder NOT IN ` + hidden + `
+		ORDER BY activity DESC LIMIT 40`)
 	if err != nil {
 		return
 	}
@@ -325,6 +326,45 @@ func (e *Engine) fillChats(ctx context.Context, client *messagix.Client) {
 			return
 		}
 		time.Sleep(350 * time.Millisecond)
+	}
+	e.searchChats(ctx, client)
+}
+
+// searchChats looks into the backup for chats with people of whom there is none in the list. Facebook does not name every
+// encrypted chat to a new device, but the backup has them. A few people each time, slowly, and nobody twice in a month.
+func (e *Engine) searchChats(ctx context.Context, client *messagix.Client) {
+	rows, err := e.store.db.Query(`
+		SELECT p.id FROM orbit_tray t JOIN orbit_people p ON p.id = t.person LEFT JOIN orbit_chats c ON c.id = p.id
+		WHERE p.id <> ? AND p.searched < ? AND (c.id IS NULL OR c.activity = 0) ORDER BY t.rank LIMIT 40`, e.store.self, time.Now().UnixMilli()-30*day)
+	if err != nil {
+		return
+	}
+	var people []int64
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			people = append(people, id)
+		}
+	}
+	_ = rows.Close()
+	looked, found := 0, 0
+	for _, id := range people {
+		if now, _ := e.clients(); now != client || ctx.Err() != nil {
+			break
+		}
+		if _, err = e.olderSecret(ctx, client, id, table.ENCRYPTED_OVER_WA_ONE_TO_ONE, 20); err != nil {
+			break // it is written down there already
+		}
+		looked++
+		_, _ = e.store.db.Exec(`UPDATE orbit_people SET searched = ? WHERE id = ?`, time.Now().UnixMilli(), id)
+		var there int
+		if _ = e.store.db.QueryRow(`SELECT count(*) FROM orbit_chats WHERE id = ? AND activity > 0`, id).Scan(&there); there > 0 {
+			found++
+		}
+		time.Sleep(600 * time.Millisecond)
+	}
+	if looked > 0 {
+		e.result("search for chats", fmt.Sprintf("%d people looked up in the backup, %d chats found", looked, found))
 	}
 }
 

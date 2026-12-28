@@ -256,6 +256,7 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 		e.lock.Unlock()
 		e.showUp()
 		go e.guard("pictures", func() { e.fetchPictures(ctx, client) })
+		go e.guard("more chats", func() { e.moreAtOnce(ctx) })
 	case *messagix.ReconnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
 		e.showUp()
@@ -340,11 +341,11 @@ func (e *Engine) Log() string {
 			lines = append(lines, "last "+name+": "+text)
 		}
 	}
-	return strings.Join(append(lines, e.lines.String()), "\n")
+	return strings.Join(append(lines, e.census(), e.lines.String()), "\n")
 }
 
 // results are kept over a restart, because each is only asked for now and then.
-var results = []string{"row of people", "active status"}
+var results = []string{"row of people", "active status", "search for chats"}
 
 func (e *Engine) result(name, text string) {
 	e.log.Info().Msg(name + ": " + text)

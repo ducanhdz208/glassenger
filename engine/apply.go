@@ -166,6 +166,7 @@ func (a *applier) chats(news *table.LSTable) {
 	for _, t := range news.LSMoveThreadToE2EECutoverFolder {
 		a.run(`UPDATE orbit_chats SET folder = 'e2ee_cutover' WHERE id = ? AND type NOT IN (15, 16)`, a.chat(t.ThreadKey))
 	}
+	a.run(moved)
 	for _, t := range news.LSMarkThreadRead {
 		a.run(`UPDATE orbit_chats SET read_to = max(read_to, ?) WHERE id = ?`, t.LastReadWatermarkTimestampMs, a.chat(t.ThreadKey))
 	}

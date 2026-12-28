@@ -1,5 +1,8 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.ui.graphics.TransformOrigin
+import io.github.ducanhdz208.orbit.ui.parts.Pop
+import io.github.ducanhdz208.orbit.ui.parts.Corner
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -71,15 +74,12 @@ fun QuickEmoji(emoji: String, onSend: (String) -> Unit, onChange: (String) -> Un
         Alignment.Center,
     ) {
         Text(emoji, Modifier.graphicsLayer { scaleX = size.value; scaleY = size.value; clip = false }, Type.body.copy(fontSize = 23.sp, lineHeight = 30.sp))
-        if (choosing) {
-            val palette = LocalPalette.current
-            val rise = with(LocalDensity.current) { (-58).dp.roundToPx() }
-            Popup(Alignment.BottomEnd, IntOffset(0, rise), { choosing = false }, PopupProperties(focusable = true)) {
-                Column(
-                    Modifier.padding(12.dp).shadow(18.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp))
-                        .background(if (palette.dark) palette.pressed else palette.ground).width(300.dp).padding(8.dp),
-                ) { EmojiGrid(emoji) { choosing = false; onChange(it) } }
-            }
+        val palette = LocalPalette.current
+        val place = with(LocalDensity.current) { remember { Corner(right = true, below = false, gap = -(4.dp.roundToPx())) } }
+        Pop(choosing, { choosing = false }, place, TransformOrigin(0.92f, 1f)) {
+            Column(
+                Modifier.shadow(18.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp)).background(if (palette.dark) palette.pressed else palette.ground).width(300.dp).padding(8.dp),
+            ) { EmojiGrid(emoji) { choosing = false; onChange(it) } }
         }
     }
 }

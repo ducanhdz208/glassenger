@@ -3,17 +3,14 @@ package io.github.ducanhdz208.orbit.core
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
 /** Where an orb floats: the middle of it and its name, seen from the middle of the field, and its size. All in dp. */
 data class Spot(val x: Float, val y: Float, val size: Float)
 
-/** Half the width and half the height of a line on which orbs stand. */
-data class Path(val x: Float, val y: Float)
-
 /**
- * Seats around the person: four large ones close by for who wrote last, up to six smaller ones further out. The seats never
- * move, and within a ring people keep their order, so that the eye finds everybody where they were.
+ * Seats around the person: four large ones close by for who wrote last, up to six smaller ones further out. Everybody has
+ * strayed from their seat a little, each in their own way and always in the same one, so that it looks like a sky and not
+ * like a table, and the eye still finds everybody where they were.
  */
 object Field {
 
@@ -23,6 +20,7 @@ object Field {
     const val CENTRE = 74f
     private const val GAP = 6f
     private const val NEAR = 4
+    private const val STRAY = 58f
 
     private class Plan(val width: Float, val height: Float) {
         // Larger screens get larger orbs, within reason.
@@ -71,17 +69,28 @@ object Field {
         for (ring in listOf(0 until min(NEAR, spots.size), NEAR until spots.size)) {
             ring.sortedBy { direction(ids[it]) }.forEachIndexed { seat, index -> spots[index] = seats[ring.first + seat] }
         }
-        return spots.requireNoNulls().toList()
+        return strayed(spots.requireNoNulls().toList(), ids, Plan(width, height))
     }
 
-    /** The lines behind the orbs, so that one sees who belongs to which ring. Only those on which somebody stands. */
-    fun paths(count: Int, width: Float, height: Float): List<Path> {
-        val plan = Plan(width, height)
-        if (plan.plan.size < NEAR || plan.plan[0].size == plan.small) return emptyList()
-        val near = Path(plan.nearX, plan.nearY)
-        // The outer line goes through the corners and the two ends.
-        val far = Path(plan.farX / sqrt(1 - (plan.cornerY / plan.farY).let { it * it }.coerceAtMost(0.8f)), plan.farY)
-        return if (count > NEAR) listOf(near, far) else if (count > 0) listOf(near) else emptyList()
+    private fun strayed(seats: List<Spot>, ids: List<String>, plan: Plan): List<Spot> {
+        val spots = seats.toMutableList()
+        // Twice around: in the second round there is room where others have left.
+        repeat(2) {
+            for ((index, seat) in seats.withIndex()) {
+                val id = ids[index]
+                val aside = direction("$id x") * 2 - 1
+                val along = direction("$id y") * 2 - 1
+                val grown = 0.9f + 0.2f * direction("$id size")
+                for (share in listOf(1f, 0.7f, 0.45f, 0.2f)) {
+                    val next = Spot(seat.x + aside * STRAY * share, seat.y + along * STRAY * share, seat.size * (1 + (grown - 1) * share))
+                    val before = spots[index]
+                    spots[index] = next
+                    if (plan.fits(spots)) break
+                    spots[index] = before
+                }
+            }
+        }
+        return spots
     }
 
     /** A number from 0 to 1 that is always the same for the same person. */

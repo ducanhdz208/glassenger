@@ -1,5 +1,7 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateContentSize
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -195,8 +197,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             ) {
                 items(shown, { it.key }, { it::class }) { line ->
                     when (line) {
-                        is Line.Pause -> Box(Modifier.fillMaxWidth().padding(top = line.gap.dp), Alignment.Center) { Aside(line.label) }
-                        is Line.Said -> Said(chat, line, zone, heads[line.message.id].orEmpty(), readers, { picture = it }) { scope.launch { messenger.again(chat.id, line.message.id) } }
+                        is Line.Pause -> Box(Modifier.animateItem().fillMaxWidth().padding(top = line.gap.dp), Alignment.Center) { Aside(line.label) }
+                        is Line.Said -> Box(Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 480f), fadeOutSpec = tween(120))) { Said(chat, line, zone, heads[line.message.id].orEmpty(), readers, { picture = it }) { scope.launch { messenger.again(chat.id, line.message.id) } } }
                     }
                 }
                 if (shown.isNotEmpty()) item("beginning") { Past(beginning, looking) }
@@ -213,7 +215,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                 .onSizeChanged { bottom = it.height },
         ) { text -> scope.launch { messenger.send(chat.id, text) } }
     } }
-    picture?.let { Viewer(it) { picture = null } }
+    Viewer(picture) { picture = null }
 }
 
 /** What stands before the oldest line: a look further back, the lock, or the beginning. */
@@ -292,6 +294,7 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, heads: List<Reader>,
     val canReact = message.state == Message.SENT && message.kind != Message.UNSENT
     var choosing by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
+    val reacted = remember { message.reactions.isNotEmpty() } // was there when the line came into view
     val address = rememberAddress(chat, message)
     val touch = Modifier.combinedClickable(
         null, null,
@@ -328,7 +331,7 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, heads: List<Reader>,
             }
             Box {
             Column(
-                Modifier.padding(bottom = if (message.reactions.isEmpty()) 0.dp else 15.dp).graphicsLayer { alpha = if (sending) 0.55f else 1f }.then(touch),
+                Modifier.padding(bottom = if (message.reactions.isEmpty()) 0.dp else 15.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)).graphicsLayer { alpha = if (sending) 0.55f else 1f }.then(touch),
                 Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start,
             ) {
                 val shape = remember(message.mine, line.first, line.last) { bubble(message.mine, line.first, line.last) }
@@ -339,12 +342,13 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, heads: List<Reader>,
                     message.kind, Modifier.clip(shape).background(if (LocalBusy.current) palette.bubble else palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, palette.secondary,
                 )
             }
-            if (message.reactions.isNotEmpty()) ReactionPill(message.reactions, Modifier.align(if (message.mine) Alignment.BottomStart else Alignment.BottomEnd).padding(horizontal = 6.dp)) { asking = true }
-            if (choosing) ReactionBar(message.mine, message.reactions, { emoji ->
+            if (message.reactions.isNotEmpty()) ReactionPill(message.reactions, !reacted, Modifier.align(if (message.mine) Alignment.BottomStart else Alignment.BottomEnd).padding(horizontal = 6.dp)) { asking = true }
+            ReactionBar(choosing, message.mine, message.reactions, { emoji ->
                 scope.launch { context.orbit.messenger.react(chat.id, message.id, emoji)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             }) { choosing = false }
-            if (asking) WhoReacted(message.mine, message.reactions) { asking = false }
+            WhoReacted(asking, message.mine, message.reactions) { asking = false }
             }
+            Column(Modifier.fillMaxWidth().animateContentSize(spring(0.9f, 600f)), horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start) {
             if (failed) {
                 Text("Not sent. Tap it to try again.", Modifier.padding(top = 3.dp, end = 4.dp), Type.footnoteStrong, palette.danger)
             } else if (timeShown) {
@@ -358,6 +362,7 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, heads: List<Reader>,
                 }
             }
             if (heads.isNotEmpty()) Heads(chat, heads, Modifier.align(Alignment.End).offset(x = if (message.mine) 0.dp else 40.dp)) // always at the edge
+            }
         }
     }
 }
