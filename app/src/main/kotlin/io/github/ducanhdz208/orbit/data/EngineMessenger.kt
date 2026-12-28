@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.util.Log
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.ChatInfo
+import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Message
@@ -54,6 +55,9 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     /** The chat list, or one chat, is no longer what was read last. */
     private val news = MutableSharedFlow<String>(extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Whether somebody looks at the app. One after the other, or the engine might hear the earlier word last. */
+    private val looked = MutableStateFlow(true)
+
     private var goodNight: Job? = null
     private val starting = Mutex()
 
@@ -75,6 +79,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                 }
             loggedIn.value = login.exists()
             if (engine.isCompleted) learnMe()
+            if (loggedIn.value == true) readFriends()
             if (awake) connect()
         }
         scope.launch(Dispatchers.IO) {
@@ -88,6 +93,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                 delay(80)
             }
         }
+        scope.launch(Dispatchers.IO) { looked.collect { engine.await().look(it) } }
         // Coming back from a tunnel should not take a tap.
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
@@ -107,10 +113,21 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                 if (link.value.state == Link.ONLINE) keepLogin(now)
             }
             "chats" -> news.tryEmit(CHATS)
+            "people" -> readFriends()
             "typing" -> typing(chat, true)
             "quiet" -> typing(chat, false)
             else -> news.tryEmit(chat)
         }
+    }
+
+    override val friends = MutableStateFlow<List<Friend>>(emptyList())
+
+    private fun readFriends() {
+        scope.launch(Dispatchers.IO) { runCatching { friends.value = json.decodeFromString(engine.await().people()) } }
+    }
+
+    override suspend fun setNote(text: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().setNote(text) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
     private suspend fun learnMe() {
@@ -151,7 +168,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     private fun connected(looking: Boolean) {
         awake = true
         goodNight?.cancel()
-        scope.launch(Dispatchers.IO) { engine.await().look(looking) }
+        looked.value = looking
         if (link.value.state in listOf(Link.OFF, Link.OFFLINE)) scope.launch(Dispatchers.IO) { connect() }
     }
 
@@ -180,6 +197,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             if (cookies == startedWith && now - startedAt < 3_000) return
             startedWith = cookies
             startedAt = now
+            engine.await().look(looked.value)
             runCatching { engine.await().start(cookies) }.onFailure { link.value = Link(Link.LOGIN, it.message.orEmpty()) }
         }
     }
@@ -238,6 +256,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             login.forget()
             link.value = Link()
             me.value = Me()
+            friends.value = emptyList()
         }
     }
 

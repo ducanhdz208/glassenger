@@ -9,6 +9,7 @@ import io.github.ducanhdz208.orbit.core.Account
 import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.ChatInfo
+import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Member
@@ -112,6 +113,23 @@ private class Pretend(private val account: String, private val page: String, pri
             Message("${chat.id}-p", "Tuấn", "Tuấn!", "", false, chat.activity - 8 * minute, Message.PHOTO, url = page, width = 540, height = 900) +
             Message("${chat.id}-q", "Tuấn", "Tuấn!", "", false, chat.activity - 7 * minute, text = "question 3", reactions = listOf(Reaction("😆", 2, who = "Linh, Kiên"), Reaction("❤️", who = "Mai"))) +
             Message("${chat.id}-l", "Kiên", "Kiên!", "", false, chat.activity, text = chat.snippet)
+    }
+
+    override val friends = MutableStateFlow(
+        listOf(Friend("11", "Main Account", page, me = true)) + listOf(
+            Triple(0, "exam week 😭", 40), Triple(4, "who wants to play badminton tonight?", 200), Triple(6, "🎵 Rainy day", 3),
+        ).map { (index, note, minutes) -> Friend("${100200300L + index * 7717L}", note = note, noteAt = now - minutes * minute) } +
+            listOf("Long", "Thảo Vân", "Quân", "Hải Yến", "Bách", "Diệp").mapIndexed { index, name ->
+                Friend("${900 + index}", name, seen = if (index < 3) now - (index * 9 + 4) * minute else 0, note = if (index == 1) "coffee?" else "", noteAt = now - 9 * minute)
+            },
+    )
+
+    /** "fail" shows what happens when Facebook refuses. */
+    override suspend fun setNote(text: String): String? {
+        delay(700)
+        if (text == "fail") return "The note could not be shared"
+        friends.update { list -> list.map { if (it.me) it.copy(note = text, noteAt = System.currentTimeMillis()) else it } }
+        return null
     }
 
     override fun messages(chat: String, limit: Int): Flow<List<Message>> = said.map { it[chat].orEmpty().takeLast(limit) }

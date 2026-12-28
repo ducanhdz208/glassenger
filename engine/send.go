@@ -31,6 +31,10 @@ func (e *Engine) Send(chat, text string) error {
 	}
 	id := number(chat)
 	kind, _ := e.store.chatType(id)
+	if kind == table.UNKNOWN_THREAD_TYPE {
+		e.meet(id)
+		kind, _ = e.store.chatType(id)
+	}
 	otid := methods.GenerateEpochID()
 	m := message{Chat: id, Sender: e.store.self, TS: time.Now().UnixMilli(), Kind: kindText, Text: text, State: stateSending}
 	if kind.IsWhatsApp() {
@@ -65,6 +69,22 @@ func (e *Engine) Again(chat, id string) error {
 	kind, _ := e.store.chatType(m.Chat)
 	go e.guard("sending", func() { e.deliver(m, kind) })
 	return nil
+}
+
+// meet asks what kind of chat there is with somebody who was not in the list, because an encrypted one must not get open messages.
+func (e *Engine) meet(id int64) {
+	client, _ := e.clients()
+	if client == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 15*time.Second)
+	defer cancel()
+	news, err := client.ExecuteTasks(ctx, &socket.CreateThreadTask{ThreadFBID: id, SyncGroup: 1})
+	if err != nil {
+		e.log.Err(err).Msg("Could not ask about a chat")
+		return
+	}
+	e.take(news)
 }
 
 func (e *Engine) deliver(m message, kind table.ThreadType) {

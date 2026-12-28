@@ -67,10 +67,23 @@ func (e *Engine) showUp() {
 		watching, stop := context.WithCancel(ctx)
 		e.unwatch = stop
 		go e.guard("presence", func() { e.watch(watching, client) })
+		go e.guard("people", func() { e.follow(watching, client) })
 	}
 	go e.guard("presence", func() { e.sayPresent(ctx, client) })
 	if secret != nil {
 		go e.guard("presence", func() { e.greet(ctx, secret) })
+	}
+}
+
+// follow keeps the people above the chats up to date while somebody looks.
+func (e *Engine) follow(ctx context.Context, client *messagix.Client) {
+	for wait := 2 * time.Second; ; wait = trayEvery + time.Second { // the chats come first
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+			e.fetchPeople(ctx, client)
+		}
 	}
 }
 
@@ -84,6 +97,7 @@ func (e *Engine) watch(ctx context.Context, client *messagix.Client) {
 			case <-time.After(2 * time.Minute):
 				if e.countHere() > 0 {
 					e.listener.Changed("chats", "")
+					e.listener.Changed("people", "")
 				}
 			}
 		}
@@ -260,6 +274,7 @@ func (e *Engine) takePresence(data []byte) (people, active int, err error) {
 	e.lock.Unlock()
 	e.lastSeen(left)
 	e.listener.Changed("chats", "")
+	e.listener.Changed("people", "")
 	return
 }
 

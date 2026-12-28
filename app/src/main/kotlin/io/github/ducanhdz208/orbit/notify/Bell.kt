@@ -33,6 +33,7 @@ import io.github.ducanhdz208.orbit.core.News
 import io.github.ducanhdz208.orbit.core.Told
 import io.github.ducanhdz208.orbit.data.JsonStore
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -66,6 +67,7 @@ class Bell(private val app: OrbitApp) {
     /** Runs as long as notifications are switched on, for every account. */
     suspend fun run() {
         if (memory.value.since == 0L) begin()
+        delay(2_000) // somebody may just be opening the app
         app.accounts.book.map { book -> book.list.filter { it.me.id.isNotEmpty() }.map { it.key } }.distinctUntilChanged().collectLatest { accounts ->
             coroutineScope {
                 for (account in accounts) launch {

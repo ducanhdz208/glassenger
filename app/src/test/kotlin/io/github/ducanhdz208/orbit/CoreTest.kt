@@ -4,7 +4,9 @@ import io.github.ducanhdz208.orbit.core.News
 import io.github.ducanhdz208.orbit.core.Told
 import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.core.Crowd
 import io.github.ducanhdz208.orbit.core.Field
+import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Line
 import io.github.ducanhdz208.orbit.core.LoginPage
 import io.github.ducanhdz208.orbit.core.Message
@@ -242,4 +244,23 @@ class NewsTest {
         for (quiet in listOf(chat.copy(muted = true), chat.copy(unread = false), chat.copy(activity = 200))) assertEquals(false, News.mayRing(quiet, told, "/1"))
         assertEquals("Photo", News.words(say(1, kind = Message.PHOTO)))
     }
+}
+
+class CrowdTest {
+    private val now = 100 * 60 * 60_000L
+
+    @Test
+    fun `who is there or has a note comes first and nobody comes twice`() {
+        val friends = listOf(
+            Friend("me", "Me", me = true, note = "mine"), Friend("a", "Anna", seen = now, note = "hi", noteAt = now), Friend("x", "Xaver"), Friend("y", "Yen", seen = now + 1000), Friend("z", ""),
+        )
+        val chats = listOf(Chat("b", "Bob"), Chat("g", "Group", group = true, seen = now), Chat("c", "Cid", seen = now - 20 * 60_000), Chat("a", "Annie"), Chat("me", "Me"))
+        val crowd = Crowd.of(friends, chats, now)
+        assertEquals(listOf("a", "y", "c", "b", "x"), crowd.map { it.chat.id })
+        assertEquals("the name from the chat, the note from the friend", "Annie" to "hi", crowd[0].chat.name to crowd[0].note)
+        assertEquals(now, crowd[0].chat.seen)
+    }
+
+    @Test
+    fun `the age of a note`() = assertEquals(listOf("now", "5m", "3h"), listOf(0L, 5L, 185L).map { Crowd.age(now - it * 60_000, now) })
 }

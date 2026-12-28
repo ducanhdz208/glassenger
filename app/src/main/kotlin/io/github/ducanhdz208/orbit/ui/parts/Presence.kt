@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import io.github.ducanhdz208.orbit.ui.theme.Type
 import androidx.compose.ui.unit.dp
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Talk
@@ -36,9 +37,21 @@ fun rememberNow(): Long {
 
 /** An orb with a green dot while the person is there. */
 @Composable
-fun LiveOrb(chat: Chat, size: Dp, now: Long, modifier: Modifier = Modifier, lit: Boolean = false) = Box {
+fun LiveOrb(chat: Chat, size: Dp, now: Long, modifier: Modifier = Modifier, lit: Boolean = false, ago: Boolean = false) = Box {
     Orb(chat, size, modifier, lit)
     if (Talk.isHere(chat.seen, now)) HereDot(size)
+    else if (ago && chat.seen > 0 && now - chat.seen < 60 * 60_000L) Ago(((now - chat.seen) / 60_000).toInt())
+}
+
+/** "13m" in the place of the dot, for somebody who has just left. */
+@Composable
+private fun BoxScope.Ago(minutes: Int) {
+    val palette = LocalPalette.current
+    Text(
+        "${minutes}m", Modifier.align(Alignment.BottomEnd).clip(CircleShape).background(palette.ground).padding(2.dp).clip(CircleShape)
+            .background(if (palette.dark) Color(0xFF14361D) else Color(0xFFDFF5E4)).padding(horizontal = 5.dp),
+        Type.tab, if (palette.dark) Color(0xFF7BE08F) else Color(0xFF1B6B30), maxLines = 1,
+    )
 }
 
 @Composable

@@ -40,6 +40,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.core.Crowd
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.theme.GlowTheme
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
@@ -90,6 +91,7 @@ fun Root() {
 private fun Pages(account: String) {
     val app = LocalContext.current.orbit
     val scope = rememberCoroutineScope()
+    val friends by app.messenger.friends.collectAsStateWithLifecycle()
     val chats by app.messenger.chats.collectAsStateWithLifecycle()
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     // Stays set on the way back, so that the orb knows where to land.
@@ -110,6 +112,8 @@ private fun Pages(account: String) {
             app.wanted.value = null
         }
     }
+    // There may be no chat yet with somebody from the row of people.
+    fun chatOf(id: String) = chats?.firstOrNull { it.id == id } ?: friends.firstOrNull { it.id == id }?.let(Crowd::asChat) ?: Chat(id)
     LaunchedEffect(open) { if (motion.currentState != open || motion.targetState != open) motion.animateTo(open) }
     PredictiveBackHandler(open != null) { progress ->
         try {
@@ -141,7 +145,7 @@ private fun Pages(account: String) {
                         }
                     } else {
                         TintedTheme(lookOf(id).tint ?: remember(id) { Tint.of(id) }) {
-                            Conversation(chats?.firstOrNull { it.id == id } ?: Chat(id), { info = true }) { open = null }
+                            Conversation(chatOf(id), { info = true }) { open = null }
                         }
                     }
                 }
@@ -156,7 +160,7 @@ private fun Pages(account: String) {
     ) {
         if (about != null) TintedTheme(lookOf(about).tint ?: remember(about) { Tint.of(about) }) {
             // A second tap on the same spot means the button of the chat below.
-            InfoPage(chats?.firstOrNull { it.id == about } ?: Chat(about), info) { if (info) info = false else open = null }
+            InfoPage(chatOf(about), info) { if (info) info = false else open = null }
         }
     }
     AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)), exit = fadeOut(tween(TRAVEL))) { PinPage(unlocking) { unlocking = false } }

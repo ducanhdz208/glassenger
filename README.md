@@ -16,7 +16,7 @@ Orbit is not made by Meta, and Meta does not support apps like it: an account ma
 - There is no server of Orbit's own.
 
 It reads, sends and receives text in normal and encrypted chats with reactions, and shows photos, stickers and
-who is active. Other kinds of messages appear by name. Calls open the official Messenger app. Muting and the emoji of a chat are shared with Messenger; colors, backgrounds
+who is active, and the notes of friends and your own. Other kinds of messages appear by name. Calls open the official Messenger app. Muting and the emoji of a chat are shared with Messenger; colors, backgrounds
 and pins are kept on the phone.
 
 Notifications are off until you switch them on. There is no server that could wake the phone, so Orbit then stays connected in
@@ -42,5 +42,7 @@ Installed apps look at the latest GitHub release and install its APK by themselv
 3. Make a release with the tag `v<version>` and the APK.
 
 ## License
+
+How notes are asked for was learned from [Pigeon](https://github.com/DavidScann/pigeon) (AGPL).
 
 GNU AGPL, version 3 or later, as mautrix-meta requires. Inter is under the SIL Open Font License, Backdrop under Apache 2.0.

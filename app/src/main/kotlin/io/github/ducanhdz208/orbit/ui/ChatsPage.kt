@@ -86,8 +86,6 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
     val list = rememberLazyListState()
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     val now = rememberNow()
-    // Who is there comes first, as in Messenger.
-    val people = remember(chats, now) { chats.orEmpty().filter { !it.group }.sortedByDescending { Talk.isHere(it.seen, now) }.take(12) }
     val unread = remember(chats) { chats.orEmpty().count { it.unread } }
     val shown = remember(chats, filter) {
         chats.orEmpty().filter { filter == Filter.ALL || filter == Filter.UNREAD && it.unread || filter == Filter.GROUPS && it.group }
@@ -111,11 +109,7 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
             }
         }
         item("trouble") { Trouble(Modifier.padding(horizontal = 16.dp).padding(top = 14.dp)) }
-        if (people.isNotEmpty()) item("people") {
-            LazyRow(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 6.dp)) {
-                items(people, { it.id }) { Person(it, onOpen) }
-            }
-        }
+        if (!chats.isNullOrEmpty()) item("people") { PeopleRow(chats, now, onOpen) }
         if (link.history == Link.LOCKED && account !in settings.pinLater) item("locked") {
             LockedCard(Modifier.padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 4.dp)) { app.settings.update { it.copy(pinLater = it.pinLater + account) } }
         }
@@ -154,21 +148,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.rows(chats: List<Chat
         val zone = remember { ZoneId.systemDefault() }
         ChatRow(chat, Talk.shortTime(chat.activity, zone, LocalDate.now(zone)), onOpen)
     }
-
-@Composable
-private fun Person(chat: Chat, onOpen: (Chat) -> Unit) {
-    val palette = LocalPalette.current
-    Column(
-        Modifier.width(82.dp).clip(RoundedRectangle(20.dp)).clickable(null, null, role = Role.Button) { onOpen(chat) }.padding(vertical = 8.dp),
-        Arrangement.spacedBy(7.dp), Alignment.CenterHorizontally,
-    ) {
-        LiveOrb(chat, 62.dp, rememberNow())
-        Text(
-            chat.short, Modifier.padding(horizontal = 4.dp), if (chat.unread) Type.footnoteStrong else Type.footnote,
-            if (chat.unread) palette.ink else palette.secondary, TextAlign.Center, maxLines = 1,
-        )
-    }
-}
 
 @Composable
 private fun Chip(label: String, on: Boolean, tap: () -> Unit) {
@@ -221,7 +200,7 @@ private fun ChatRow(chat: Chat, time: String, onOpen: (Chat) -> Unit) {
                 .heightIn(min = 78.dp).padding(horizontal = 12.dp, vertical = 9.dp),
             Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
         ) {
-            LiveOrb(chat, 58.dp, rememberNow(), Modifier.flies(chat.id))
+            LiveOrb(chat, 58.dp, rememberNow(), Modifier.flies(chat.id), ago = true)
             Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(chat.title, Modifier.weight(1f, fill = false), if (chat.unread) Type.headline else Type.body, maxLines = 1)

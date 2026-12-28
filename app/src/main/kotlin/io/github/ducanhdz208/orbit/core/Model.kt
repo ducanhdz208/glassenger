@@ -130,6 +130,12 @@ interface Messenger {
     /** Null until the first look into the database. */
     val chats: StateFlow<List<Chat>?>
 
+    /** The people above the chats, oneself among them. */
+    val friends: StateFlow<List<Friend>>
+
+    /** Null when it went well, otherwise what to tell the person. An empty note takes it down. */
+    suspend fun setNote(text: String): String?
+
     fun messages(chat: String, limit: Int): Flow<List<Message>>
 
     /** The chats in which somebody is typing. */
