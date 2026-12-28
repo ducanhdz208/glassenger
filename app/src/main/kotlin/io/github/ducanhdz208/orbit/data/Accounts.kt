@@ -1,0 +1,73 @@
+package io.github.ducanhdz208.orbit.data
+
+import android.content.Context
+import io.github.ducanhdz208.orbit.core.AccountBook
+import io.github.ducanhdz208.orbit.core.Messenger
+import io.github.ducanhdz208.orbit.firstAccounts
+import io.github.ducanhdz208.orbit.makeMessenger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+import java.io.File
+
+/** The account that is shown, with its connection. */
+class Seat(val key: String, val messenger: Messenger)
+
+/** Several accounts side by side, each with its own chats, keys and login. Only the one that is shown is connected. */
+class Accounts(private val context: Context, private val scope: CoroutineScope) {
+
+    private val store = JsonStore(File(context.filesDir, "accounts.json"), AccountBook.serializer(), firstAccounts(), scope)
+    val book: StateFlow<AccountBook> = store.state
+
+    private val open = HashMap<String, Messenger>()
+    private val current = MutableStateFlow(seat(store.value.current.key))
+    val seat: StateFlow<Seat> = current.asStateFlow()
+
+    /** Whether somebody is looking at the app. */
+    var inView = false
+        set(value) {
+            field = value
+            current.value.messenger.run { if (value) wake() else rest() }
+        }
+
+    fun show(key: String) = move(key, hangUp = true)
+
+    /** Takes the cookies of a login to the account of [id], which may be a new one. */
+    fun login(id: String, cookies: String, adding: Boolean) {
+        store.update { it.loggedIn(id, adding) }
+        val key = store.value.active
+        seat(key).messenger.login(cookies)
+        move(key, hangUp = true)
+    }
+
+    /** Logs out of the account that is shown and goes on with another one, if there is one. */
+    suspend fun logout() {
+        val gone = current.value
+        store.update { it.without(gone.key) }
+        // It is still connected, so that it can sign off at Facebook, and hangs up by itself after that.
+        move(store.value.active, hangUp = false)
+        gone.messenger.logout()
+    }
+
+    private fun move(key: String, hangUp: Boolean) {
+        val before = current.value
+        if (before.key == key) return
+        store.update { it.copy(active = key) }
+        current.value = seat(key)
+        if (hangUp) before.messenger.rest(atOnce = true)
+        if (inView) current.value.messenger.wake()
+    }
+
+    private fun seat(key: String): Seat = synchronized(open) {
+        Seat(key, open.getOrPut(key) {
+            makeMessenger(context, scope, key).also { messenger ->
+                scope.launch {
+                    messenger.me.filter { it.id.isNotEmpty() }.collect { me -> store.update { it.named(key, me) } }
+                }
+            }
+        })
+    }
+}

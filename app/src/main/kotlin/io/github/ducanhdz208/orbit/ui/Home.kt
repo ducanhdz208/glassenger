@@ -95,18 +95,18 @@ fun Home(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
         Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {
             Ground()
             if (found != null) {
-                ChatList("Search", found, Modifier.imePadding(), empty = "Nobody by that name") { stopSearching(); onOpen(it) }
+                SearchPage(found, Modifier.imePadding()) { stopSearching(); onOpen(it) }
             } else {
                 Crossfade(tab, Modifier.widthIn(max = 640.dp), tween(140), "tabs") { shown ->
                     when (shown) {
-                        0 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
-                        1 -> ChatList("Chats", chats, onOpen = onOpen)
+                        0 -> ChatsPage(chats, onOpen)
+                        1 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
                         else -> YouPage()
                     }
                 }
             }
         }
-        if (found != null || tab != 0) TopEdge(page)
+        if (found != null || tab != 1) TopEdge(page)
         Row(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 10.dp)
                 .widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 20.dp),
@@ -119,7 +119,7 @@ fun Home(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
                 }
             } else {
                 LiquidBottomTabs(selected, { tab = it }, page, 3, Modifier.weight(1f)) {
-                    listOf(Icons.Orbit to "Orbit", Icons.Chats to "Chats", Icons.You to "You").forEachIndexed { index, (icon, name) ->
+                    listOf(Icons.Chats to "Chats", Icons.Orbit to "Orbit", Icons.You to "You").forEachIndexed { index, (icon, name) ->
                         LiquidBottomTab(index == tab, { tab = index }) {
                             Icon(icon, null)
                             Text(name, style = Type.tab, maxLines = 1)
@@ -193,7 +193,7 @@ fun Trouble(modifier: Modifier = Modifier) {
                 LiquidButton(
                     {
                         when (link.state) {
-                            Link.LOGIN -> context.startActivity(Intent(context, LoginActivity::class.java))
+                            Link.LOGIN -> LoginActivity.open(context)
                             Link.CHECK -> runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url.ifEmpty { "https://www.facebook.com/" })))
                             }

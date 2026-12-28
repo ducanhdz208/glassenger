@@ -48,7 +48,7 @@ func (a *applier) chat(key int64) int64 {
 
 func (a *applier) person(id int64, name, first, picture string) {
 	a.run(`
-		INSERT INTO orbit_people VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
+		INSERT INTO orbit_people (id, name, first, picture) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
 			name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END,
 			first = CASE WHEN excluded.first = '' THEN first ELSE excluded.first END,
 			picture = CASE WHEN excluded.picture = '' THEN picture ELSE excluded.picture END`, id, name, first, picture)
@@ -82,35 +82,70 @@ func (a *applier) keys(news *table.LSTable) {
 	}
 }
 
-func (a *applier) thread(key int64, kind table.ThreadType, name, picture, snippet, folder string, activity, readTo int64) {
-	id := a.chat(key)
+type thread struct {
+	key, activity, readTo, muted   int64
+	kind                           table.ThreadType
+	name, picture, snippet, folder string
+}
+
+func (a *applier) thread(t thread) {
+	id := a.chat(t.key)
+	if a.err != nil {
+		return
+	}
+	var known table.ThreadType
+	if err := a.tx.QueryRow(`SELECT type FROM orbit_chats WHERE id = ?`, id).Scan(&known); err != nil && err != sql.ErrNoRows {
+		a.err = err
+		return
+	}
+	if known.IsWhatsApp() && !t.kind.IsWhatsApp() {
+		// The same people had this chat before it was encrypted. It lends its picture and its past, and nothing else.
+		a.run(`UPDATE orbit_chats SET open_id = ?, picture = CASE WHEN picture = '' THEN ? ELSE picture END WHERE id = ?`, t.key, t.picture, id)
+		return
+	}
 	a.run(`
-		INSERT INTO orbit_chats (id, fb_key, type, name, picture, snippet, activity, read_to, folder) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_chats (id, fb_key, type, name, picture, snippet, activity, read_to, folder, muted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
+			open_id = CASE WHEN excluded.type IN (15, 16) AND type NOT IN (0, 15, 16) THEN id ELSE open_id END,
 			fb_key = excluded.fb_key,
 			type = CASE WHEN excluded.type = 0 THEN type ELSE excluded.type END,
-			name = excluded.name, picture = excluded.picture, folder = excluded.folder,
+			name = excluded.name, folder = excluded.folder, muted = excluded.muted,
+			picture = CASE WHEN excluded.picture = '' THEN picture ELSE excluded.picture END,
 			snippet = CASE WHEN excluded.snippet <> '' AND excluded.activity >= activity THEN excluded.snippet ELSE snippet END,
 			activity = max(activity, excluded.activity),
 			read_to = max(read_to, excluded.read_to)`,
-		id, key, int64(kind), name, picture, snippet, activity, readTo, folder)
+		id, t.key, int64(t.kind), t.name, t.picture, t.snippet, t.activity, t.readTo, t.folder, t.muted)
 }
 
 func (a *applier) chats(news *table.LSTable) {
 	for _, t := range news.LSDeleteThenInsertThread {
-		a.thread(t.ThreadKey, t.ThreadType, t.ThreadName, firstOf(t.ThreadPictureUrl, t.ThreadPictureUrlFallback), t.Snippet, t.FolderName,
-			t.LastActivityTimestampMs, t.LastReadWatermarkTimestampMs)
+		a.thread(thread{
+			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: firstOf(t.ThreadPictureUrl, t.ThreadPictureUrlFallback),
+			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs,
+		})
 	}
 	for _, t := range news.LSUpdateOrInsertThread {
-		a.thread(t.ThreadKey, t.ThreadType, t.ThreadName, firstOf(t.ThreadPictureUrl, t.ThreadPictureUrlFallback), t.Snippet, t.FolderName,
-			t.LastActivityTimestampMs, t.LastReadWatermarkTimestampMs)
+		a.thread(thread{
+			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: firstOf(t.ThreadPictureUrl, t.ThreadPictureUrlFallback),
+			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs,
+		})
+	}
+	for _, l := range news.LSCreateOpenToE2EEThreadLink {
+		if l.OpenThreadID == 0 || l.ArmadilloThreadID == 0 || !l.ShowOpenMessageHistory {
+			continue
+		}
+		if l.OpenThreadID != l.ArmadilloThreadID {
+			a.run(`INSERT INTO orbit_keys VALUES (?, ?) ON CONFLICT (fb_key) DO UPDATE SET chat = excluded.chat`, l.OpenThreadID, l.ArmadilloThreadID)
+		}
+		a.run(`UPDATE orbit_chats SET open_id = ? WHERE id = ?`, l.OpenThreadID, l.ArmadilloThreadID)
 	}
 	for _, t := range news.LSVerifyThreadExists {
 		a.run(`INSERT INTO orbit_chats (id, fb_key, type, folder) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
 			a.chat(t.ThreadKey), t.ThreadKey, int64(t.ThreadType), t.FolderName)
 	}
 	for _, m := range news.LSAddParticipantIdToGroupThread {
-		a.run(`INSERT INTO orbit_members VALUES (?, ?) ON CONFLICT DO NOTHING`, a.chat(m.ThreadKey), m.ContactId)
+		a.run(`INSERT INTO orbit_members (chat, person, nick) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET nick = excluded.nick`,
+			a.chat(m.ThreadKey), m.ContactId, m.Nickname)
 	}
 	for _, m := range news.LSRemoveParticipantFromThread {
 		a.run(`DELETE FROM orbit_members WHERE chat = ? AND person = ?`, a.chat(m.ThreadKey), m.ParticipantId)
@@ -126,6 +161,9 @@ func (a *applier) chats(news *table.LSTable) {
 	}
 	for _, t := range news.LSMarkThreadReadV2 {
 		a.run(`UPDATE orbit_chats SET read_to = max(read_to, ?) WHERE id = ?`, t.LastReadWatermarkTimestampMs, a.chat(t.ThreadKey))
+	}
+	for _, t := range news.LSUpdateThreadMuteSetting {
+		a.run(`UPDATE orbit_chats SET muted = ? WHERE id = ?`, t.MuteExpireTimeMS, a.chat(t.ThreadKey))
 	}
 	for _, t := range news.LSDeleteThread {
 		a.run(`DELETE FROM orbit_chats WHERE id = ?`, a.chat(t.ThreadKey))

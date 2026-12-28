@@ -231,29 +231,47 @@ func (e *Engine) tellSeen(chat, fbKey, latest int64, kind table.ThreadType, unre
 func (e *Engine) Older(chat string) error {
 	id := number(chat)
 	kind, _ := e.store.chatType(id)
-	if kind.IsWhatsApp() {
-		return errors.New("Older encrypted messages can't be loaded yet")
-	}
 	client, _ := e.clients()
 	if client == nil {
 		return errors.New("Not connected")
 	}
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
 	defer cancel()
+	thread := id
+	if kind.IsWhatsApp() {
+		more, err := e.olderSecret(ctx, client, id, kind, 40)
+		if err != nil || more {
+			return err
+		}
+		// Before the chat was encrypted, the same people had a normal one.
+		if _ = e.store.db.QueryRow(`SELECT open_id FROM orbit_chats WHERE id = ?`, id).Scan(&thread); thread == 0 {
+			return errors.New(Beginning)
+		}
+	}
 	var oldest string
 	var ts int64
 	_ = e.store.db.QueryRow(`SELECT id, ts FROM orbit_messages WHERE chat = ? AND id LIKE 'mid.%' ORDER BY ts, id LIMIT 1`, id).Scan(&oldest, &ts)
 	var task socket.Task = &socket.FetchMessagesTask{
-		ThreadKey: id, ReferenceTimestampMs: ts, ReferenceMessageId: oldest, SyncGroup: 1, Cursor: client.GetCursor(1),
+		ThreadKey: thread, ReferenceTimestampMs: ts, ReferenceMessageId: oldest, SyncGroup: 1, Cursor: client.GetCursor(1),
 	}
 	if oldest == "" {
-		task = &socket.CreateThreadTask{ThreadFBID: id, SyncGroup: 1}
+		task = &socket.CreateThreadTask{ThreadFBID: thread, SyncGroup: 1}
 	}
 	news, err := client.ExecuteTasks(ctx, task)
 	if err != nil {
 		return errors.New(plain(err))
 	}
+	var before, after int
+	count := `SELECT count(*) FROM orbit_messages WHERE chat = ?`
+	_ = e.store.db.QueryRow(count, id).Scan(&before)
 	e.take(news)
+	for _, page := range news.LSInsertNewMessageRange {
+		if page.ThreadKey == thread && !page.HasMoreBefore {
+			if _ = e.store.db.QueryRow(count, id).Scan(&after); after == before {
+				return errors.New(Beginning)
+			}
+		}
+	}
 	return nil
 }
 

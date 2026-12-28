@@ -33,6 +33,8 @@ object Icons {
     private fun circle(x: Float, y: Float, r: Float) =
         "M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0z"
 
+    val Plus = icon("plus") { line("M12 5V19M5 12H19", 2.4f) }
+    val Check = icon("check") { line("M5 12.8L10 17.6L19.2 7", 2.6f) }
     val Cross = icon("cross") { line("M6 6L18 18M18 6L6 18", 2.4f) }
     val Back = icon("back") { line("M15.5 4L7.5 12L15.5 20", 2.4f) }
     val ArrowUp = icon("send") { line("M12 19.5V5M5.8 11.2L12 5L18.2 11.2", 2.6f) }
@@ -46,6 +48,14 @@ object Icons {
     val Lock = icon("lock") {
         line("M8 11V8.2a4 4 0 0 1 8 0V11", 2.2f)
         solid("M7.2 10.4h9.6a2.4 2.4 0 0 1 2.4 2.4v5.4a2.4 2.4 0 0 1 -2.4 2.4h-9.6a2.4 2.4 0 0 1 -2.4 -2.4v-5.4a2.4 2.4 0 0 1 2.4 -2.4z")
+    }
+    val Pin = icon("pin") {
+        solid("M8.2 3.2h7.6a1 1 0 0 1 0.6 1.8l-1.3 1v4.4l2.7 2.3a1.1 1.1 0 0 1 -0.7 1.9H6.9a1.1 1.1 0 0 1 -0.7 -1.9l2.7 -2.3V6l-1.3 -1a1 1 0 0 1 0.6 -1.8z")
+        line("M12 14.6V20.6", 2f)
+    }
+    val Muted = icon("muted") {
+        solid("M12 3.2a5.8 5.8 0 0 0 -5.8 5.8v3.6l-1.5 2.9a1 1 0 0 0 0.9 1.5h12.8a1 1 0 0 0 0.9 -1.5l-1.5 -2.9V9A5.8 5.8 0 0 0 12 3.2z")
+        line("M4 3.6L20.4 20.6", 2.2f)
     }
     val Call = icon("call") {
         solid("M7.3 3.6L9.7 7.9a1.6 1.6 0 0 1 -0.35 1.95L8 11a11.6 11.6 0 0 0 5 5l1.15 -1.35a1.6 1.6 0 0 1 1.95 -0.35l4.3 2.4a1.5 1.5 0 0 1 0.7 1.75A3.9 3.9 0 0 1 17.3 21.2C9.6 20.9 3.1 14.4 2.8 6.7A3.9 3.9 0 0 1 5.55 2.9a1.5 1.5 0 0 1 1.75 0.7z")

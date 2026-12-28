@@ -26,9 +26,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.network.HttpException
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Tint
 import io.github.ducanhdz208.orbit.ui.theme.Type
@@ -38,6 +41,9 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = false) {
     val tint = remember(chat.id) { Tint.of(chat.id) }
     val palette = LocalPalette.current
+    val messenger = LocalContext.current.orbit.messenger
+    val lost: (AsyncImagePainter.State.Error) -> Unit = { error -> messenger.noPicture(chat.id, reason(error.result.throwable)) }
+    if (chat.group && chat.picture.isEmpty() && chat.faces.size > 1) return Faces(chat.faces, size, modifier, lit)
     Box(
         modifier.size(size).drawBehind {
             if (!lit) return@drawBehind
@@ -65,11 +71,37 @@ fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = fals
         Box(Modifier.padding(inset).fillMaxSize().clip(CircleShape).ball(tint), Alignment.Center) {
             BasicInitials(chat.title, size)
             if (chat.picture.isNotEmpty()) AsyncImage(
-                rememberPicture(chat.picture), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                rememberPicture(chat.picture), null, Modifier.fillMaxSize(), onError = lost, contentScale = ContentScale.Crop,
             )
         }
     }
 }
+
+/** A group without a picture: two of the people in it. */
+@Composable
+private fun Faces(faces: List<String>, size: Dp, modifier: Modifier, lit: Boolean) {
+    val palette = LocalPalette.current
+    Box(
+        modifier.size(size).drawBehind {
+            if (!lit) return@drawBehind
+            val reach = this.size.minDimension * 0.82f
+            val light = palette.mark[palette.mark.size / 2]
+            drawCircle(Brush.radialGradient(0.4f to light.copy(alpha = 0.5f), 1f to light.copy(alpha = 0f), radius = reach), reach)
+        },
+    ) {
+        AsyncImage(
+            rememberPicture(faces[1]), null, Modifier.align(Alignment.TopEnd).size(size * 0.66f).clip(CircleShape).background(palette.fill), contentScale = ContentScale.Crop,
+        )
+        AsyncImage(
+            rememberPicture(faces[0]), null,
+            Modifier.align(Alignment.BottomStart).size(size * 0.7f).clip(CircleShape).background(palette.ground).padding(2.dp).clip(CircleShape).background(palette.fill),
+            contentScale = ContentScale.Crop,
+        )
+    }
+}
+
+private fun reason(problem: Throwable): String =
+    if (problem is HttpException) "HTTP ${problem.response.code}" else problem.javaClass.simpleName
 
 /** A ball under a soft light from the upper left. */
 fun Modifier.ball(tint: Tint): Modifier = ball(listOf(tint.from, tint.to))

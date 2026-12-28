@@ -1,6 +1,7 @@
 # Orbit
 
-A native Android app for your Facebook Messenger chats. Your people float around you, and whoever wrote last comes closest.
+A native Android app for your Facebook Messenger chats. The chat list is laid out as you know it, and a second
+page lets your people float around you, whoever wrote last the closest.
 Android 13 or newer, 64-bit ARM.
 
 Orbit is not made by Meta, and Meta does not support apps like it: an account may be locked until its owner passes a check.
@@ -16,6 +17,9 @@ Orbit is not made by Meta, and Meta does not support apps like it: an account ma
 
 It can read, send and receive text in normal and encrypted chats and shows photos of normal chats. Other kinds of messages
 appear by name. Calls open the official Messenger app.
+
+Old encrypted messages come from Messenger's own backup. It is locked with the PIN of six digits that you chose in Messenger;
+Orbit uses the PIN once and does not store it. Several accounts can be used side by side, each with its own chats, keys and login.
 
 ## Build
 

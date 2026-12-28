@@ -42,7 +42,7 @@ import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidToggle
 import io.github.ducanhdz208.orbit.ui.parts.Card
-import io.github.ducanhdz208.orbit.ui.parts.LookPicker
+import io.github.ducanhdz208.orbit.ui.parts.AccentPicker
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
@@ -57,6 +57,7 @@ fun YouPage() {
     val app = context.orbit
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
+    val unlock = LocalUnlock.current
     val clipboard = LocalClipboard.current
     val settings by app.settings.state.collectAsStateWithLifecycle()
     val link by app.messenger.link.collectAsStateWithLifecycle()
@@ -64,6 +65,7 @@ fun YouPage() {
     var resumed by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed++ }
     val mayInstall = remember(resumed) { app.updates.mayInstall() }
+    val me by app.messenger.me.collectAsStateWithLifecycle()
     var leaving by remember { mutableStateOf(false) }
 
     Column(
@@ -72,17 +74,28 @@ fun YouPage() {
     ) {
         PageTitle("You", Modifier.padding(start = 4.dp))
 
+        Section("Accounts")
+        Card(Modifier) { AccountRows() }
+
         Section("Connection")
         Card {
             Fact("Messenger", connection(link))
             Rule()
             Fact("Encrypted chats", if (link.encrypted) "Connected" else if (link.trouble.isNotEmpty()) "Not connected" else "Waiting")
+            if (link.history.isNotEmpty()) {
+                Rule()
+                when (link.history) {
+                    Link.LOCKED -> Action("Old encrypted messages", "Unlock", unlock)
+                    "open" -> Fact("Old encrypted messages", "Unlocked")
+                    else -> Fact("Old encrypted messages", "None saved")
+                }
+            }
             if (link.trouble.isNotEmpty()) Text(link.trouble, Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp), Type.footnote, palette.secondary)
         }
         Trouble()
 
-        Section("Colours")
-        LookPicker(settings.look, ::nameOf, { look -> app.settings.update { it.copy(look = look) } })
+        Section("Accent")
+        Card { AccentPicker(settings.look, ::nameOf, { look -> app.settings.update { it.copy(look = look) } }) }
 
         Section("Updates")
         Card {
@@ -108,7 +121,7 @@ fun YouPage() {
             }
         }
 
-        Section("Account")
+        Section("This account")
         Card {
             Action("Copy technical log") {
                 scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Orbit log", app.messenger.journal().ifEmpty { "Nothing to report" }))) }
@@ -116,10 +129,10 @@ fun YouPage() {
             Rule()
             if (!leaving) Action("Log out", color = palette.danger) { leaving = true } else {
                 Text(
-                    "This deletes all chats from this phone. Encrypted messages that only Orbit has received can't be brought back here.",
+                    "This deletes the chats of ${me.asChat().title} from this phone. Encrypted messages that aren't in your Messenger backup can't be brought back here.",
                     Modifier.padding(horizontal = 18.dp).padding(top = 14.dp), Type.subhead, palette.secondary,
                 )
-                Action("Log out and delete", color = palette.danger) { scope.launch { app.messenger.logout() } }
+                Action("Log out and delete", color = palette.danger) { app.scope.launch { app.accounts.logout() } }
                 Rule()
                 Action("Stay") { leaving = false }
             }
@@ -134,7 +147,7 @@ fun YouPage() {
 private fun nameOf(look: Look) = when (look) {
     Look.LAMP -> "Lamp"
     Look.DUSK -> "Dusk"
-    Look.SEA -> "Night sea"
+    Look.SEA -> "Sea"
     Look.AURORA -> "Aurora"
 }
 

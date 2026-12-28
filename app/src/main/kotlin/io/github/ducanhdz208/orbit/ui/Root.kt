@@ -4,6 +4,7 @@ package io.github.ducanhdz208.orbit.ui
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +48,9 @@ class Flight(val stage: SharedTransitionScope, val scene: AnimatedVisibilityScop
 
 val LocalFlight = staticCompositionLocalOf<Flight?> { null }
 
+/** Opens the page that asks for the PIN. */
+val LocalUnlock = staticCompositionLocalOf<() -> Unit> { {} }
+
 @Composable
 fun Modifier.flies(chat: String): Modifier {
     val flight = LocalFlight.current
@@ -58,11 +63,15 @@ fun Root() {
     val app = LocalContext.current.orbit
     val settings by app.settings.state.collectAsStateWithLifecycle()
     GlowTheme(settings.look) {
-        val loggedIn by app.messenger.loggedIn.collectAsStateWithLifecycle()
-        when (loggedIn) {
-            null -> Box(Modifier.fillMaxSize().ground(LocalPalette.current)) // a few milliseconds
-            false -> Welcome()
-            true -> Pages()
+        val seat by app.accounts.seat.collectAsStateWithLifecycle()
+        // Another account is another app: nothing of the first may be left on the screen.
+        key(seat.key) {
+            val loggedIn by seat.messenger.loggedIn.collectAsStateWithLifecycle()
+            when (loggedIn) {
+                null -> Box(Modifier.fillMaxSize().ground(LocalPalette.current)) // a few milliseconds
+                false -> Welcome()
+                true -> Pages()
+            }
         }
     }
 }
@@ -77,6 +86,8 @@ private fun Pages() {
     var flying by remember { mutableStateOf(open) }
     val motion = remember { SeekableTransitionState(open) }
     val saved = rememberSaveableStateHolder()
+    var unlocking by rememberSaveable { mutableStateOf(false) }
+    val unlock = remember { { unlocking = true } }
 
     LaunchedEffect(open) { if (motion.currentState != open || motion.targetState != open) motion.animateTo(open, tween(TRAVEL)) }
     PredictiveBackHandler(open != null) { progress ->
@@ -96,7 +107,9 @@ private fun Pages() {
                 else fadeIn(tween(TRAVEL)) togetherWith fadeOut(tween(TRAVEL / 2))
             },
         ) { id ->
-            CompositionLocalProvider(LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying)) {
+            CompositionLocalProvider(
+                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying), LocalUnlock provides unlock,
+            ) {
                 saved.SaveableStateProvider(id ?: "home") {
                     if (id == null) {
                         Home(chats) { chat ->
@@ -111,6 +124,7 @@ private fun Pages() {
                 }
             }
         }
+        AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)), exit = fadeOut(tween(TRAVEL))) { PinPage { unlocking = false } }
     }
 }
 

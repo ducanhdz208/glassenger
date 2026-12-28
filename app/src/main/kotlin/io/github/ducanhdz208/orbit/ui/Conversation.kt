@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -84,12 +85,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Line
+import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.orbit
@@ -105,8 +109,8 @@ import io.github.ducanhdz208.orbit.ui.theme.Ground
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.LocalTint
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
@@ -145,12 +149,26 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
         // Follows new words, unless somebody is reading further up.
         if (latest != null && (latest.mine || list.firstVisibleItemIndex <= 3)) list.animateScrollToItem(0)
     }
-    LaunchedEffect(chat.id) {
-        snapshotFlow { list.layoutInfo.let { it.totalItemsCount == 0 || (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 } }
-            .distinctUntilChanged().filter { it }.collect {
-                val stored = messages?.size ?: return@collect
-                if (stored >= limit) limit += PAGE else if (beginning == null) beginning = messenger.older(chat.id)
+    val link by messenger.link.collectAsStateWithLifecycle()
+    val stored by rememberUpdatedState(messages?.size)
+    var pages by remember { mutableIntStateOf(0) }
+    var looking by remember { mutableStateOf(false) }
+    LaunchedEffect(chat.id, link.history, link.state) {
+        beginning = null
+        // Goes on until the screen is full, and again whenever somebody scrolls close to the oldest line.
+        snapshotFlow {
+            val near = list.layoutInfo.let { it.totalItemsCount == 0 || (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 }
+            Triple(near, stored, pages)
+        }.distinctUntilChanged().collect { (near, count) ->
+            if (!near || count == null || beginning != null) return@collect
+            if (count >= limit) limit += PAGE else {
+                looking = true
+                beginning = messenger.older(chat.id)
+                looking = false
+                delay(200)
+                pages++
             }
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -169,14 +187,11 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
                         is Line.Said -> Said(chat, line, zone, { picture = it }) { scope.launch { messenger.again(chat.id, line.message.id) } }
                     }
                 }
-                beginning?.let { words ->
-                    item("beginning") { Text(words, Modifier.fillMaxWidth().padding(vertical = 18.dp), Type.footnote, palette.secondary, TextAlign.Center) }
-                }
+                if (shown.isNotEmpty()) item("beginning") { Past(beginning, looking) }
             }
-            if (messages?.isEmpty() == true) Text(
-                if (chat.encrypted) "Encrypted. What was said before you logged in here stays in Messenger; everything new appears here." else "Nothing here yet",
-                Modifier.align(Alignment.Center).widthIn(max = 280.dp), Type.subhead, palette.secondary, TextAlign.Center,
-            )
+            if (messages?.isEmpty() == true) Box(Modifier.align(Alignment.Center).widthIn(max = 300.dp)) {
+                Past(if (beginning == Link.BEGINNING) "Nothing here yet" else beginning, looking)
+            }
         }
         TopEdge(page, below = 92, full = 0.66f, tint = 0.9f)
         Header(chat, page, onBack)
@@ -191,6 +206,24 @@ fun Conversation(chat: Chat, onBack: () -> Unit) {
             Box(Modifier.fillMaxSize().background(Color.Black).clickable(null, null, onClickLabel = "Close") { picture = null }, Alignment.Center) {
                 AsyncImage(rememberPicture(url), "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             }
+        }
+    }
+}
+
+/** What stands before the oldest line: a look further back, the lock, or the beginning. */
+@Composable
+private fun Past(state: String?, looking: Boolean) {
+    val palette = LocalPalette.current
+    val unlock = LocalUnlock.current
+    val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+        if (state == Link.LOCKED) {
+            Icon(Icons.Lock, null, size = 24.dp, color = palette.secondary)
+            Text("Older messages are locked with your Messenger PIN", Modifier.widthIn(max = 260.dp), Type.subhead, palette.secondary, TextAlign.Center)
+            LiquidButton(unlock, plain, height = 46.dp, floats = false, lit = true) { Text("Enter PIN", style = Type.subheadStrong, color = palette.onAccent) }
+        } else {
+            val words = if (looking) "Looking further back…" else if (state == Link.BEGINNING) "This is where it began" else state.orEmpty()
+            Text(words, style = Type.footnote, color = palette.secondary, align = TextAlign.Center)
         }
     }
 }
@@ -308,7 +341,8 @@ private fun withLinks(text: String): AnnotatedString {
 private fun Composer(chat: Chat, page: com.kyant.backdrop.Backdrop, modifier: Modifier, onSend: (String) -> Unit) {
     val palette = LocalPalette.current
     val haptics = LocalHapticFeedback.current
-    val draft = remember(chat.id) { drafts.getOrPut(chat.id) { TextFieldState() } }
+    val account = LocalContext.current.orbit.accounts.seat.value.key
+    val draft = remember(chat.id) { drafts.getOrPut("$account/${chat.id}") { TextFieldState() } }
     val ready by remember(draft) { derivedStateOf { draft.text.isNotBlank() } }
     GlassBar(page, modifier.fillMaxWidth().heightIn(min = 54.dp), { RoundedRectangle(27.dp) }) {
         BasicTextField(

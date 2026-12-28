@@ -3,11 +3,14 @@ package io.github.ducanhdz208.orbit.data
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.SystemClock
 import android.util.Log
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Link
+import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Messenger
+import io.github.ducanhdz208.orbit.core.Unlocked
 import io.github.ducanhdz208.orbit.engine.Engine
 import io.github.ducanhdz208.orbit.engine.Engine_
 import io.github.ducanhdz208.orbit.engine.Listener
@@ -28,31 +31,39 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 
 /** Talks to Messenger through the Go engine. Everything that waits happens off the main thread. */
-class EngineMessenger(private val context: Context, private val scope: CoroutineScope) : Messenger, Listener {
+class EngineMessenger(private val context: Context, private val scope: CoroutineScope, account: String) : Messenger, Listener {
 
     override val loggedIn = MutableStateFlow<Boolean?>(null)
     override val link = MutableStateFlow(Link())
+    override val me = MutableStateFlow(Me())
     override val chats = MutableStateFlow<List<Chat>?>(null)
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val login = Secret(context, "login")
+    private val login = Secret(context, "login$account")
     private val engine = CompletableDeferred<Engine_>()
 
     /** The chat list, or one chat, is no longer what was read last. */
     private val news = MutableSharedFlow<String>(extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private var goodNight: Job? = null
+    private val starting = Mutex()
+
+    @Volatile
+    private var startedAt = 0L
+    private var startedWith = ""
 
     @Volatile
     private var awake = false
 
     init {
         scope.launch(Dispatchers.IO) {
-            val folder = File(context.noBackupFilesDir, "engine").apply { mkdirs() }
+            val folder = File(context.noBackupFilesDir, "engine$account").apply { mkdirs() }
             runCatching { Engine.open(folder.path, this@EngineMessenger) }
                 .onSuccess { engine.complete(it) }
                 .onFailure {
@@ -60,13 +71,17 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                     link.value = Link(Link.ERROR, "Orbit could not open its storage.")
                 }
             loggedIn.value = login.exists()
+            if (engine.isCompleted) learnMe()
             if (awake) connect()
         }
         scope.launch(Dispatchers.IO) {
             // News come in bursts; the list is read once per burst.
             news.filter { it == CHATS }.onStart { emit(CHATS) }.conflate().collect {
                 val text = runCatching { engine.await().chats() }.getOrNull()
-                if (text != null) chats.value = json.decodeFromString<List<Chat>>(text)
+                if (text != null) {
+                    chats.value = json.decodeFromString<List<Chat>>(text)
+                    learnMe()
+                }
                 delay(80)
             }
         }
@@ -93,12 +108,17 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         }
     }
 
+    private suspend fun learnMe() {
+        if (loggedIn.value == true) me.value = json.decodeFromString(engine.await().me())
+    }
+
     override fun messages(chat: String, limit: Int): Flow<List<Message>> =
         news.filter { it == chat }.onStart { emit(chat) }.conflate()
             .map { json.decodeFromString<List<Message>>(engine.await().messages(chat, limit.toLong())) }
             .distinctUntilChanged().flowOn(Dispatchers.IO)
 
     override fun login(cookies: String) {
+        link.value = Link(Link.CONNECTING) // so that wake() leaves the connecting to this
         scope.launch(Dispatchers.IO) {
             login.write(cookies)
             loggedIn.value = true
@@ -113,13 +133,14 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     }
 
     /** Hangs up a while after the app was left: a connection that nobody looks at only drains the battery. */
-    override fun rest() {
+    override fun rest(atOnce: Boolean) {
         awake = false
         goodNight?.cancel()
         goodNight = scope.launch(Dispatchers.IO) {
             val now = engine.await()
             keepLogin(now)
-            delay(60_000)
+            if (!atOnce) delay(60_000)
+            startedAt = 0
             now.stop()
         }
     }
@@ -128,9 +149,16 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         scope.launch(Dispatchers.IO) { connect() }
     }
 
+    /** Several things may ask for a connection at the same moment, and Facebook should see one. */
     private suspend fun connect() {
-        val cookies = login.read() ?: return
-        runCatching { engine.await().start(cookies) }.onFailure { link.value = Link(Link.LOGIN, it.message.orEmpty()) }
+        starting.withLock {
+            val cookies = login.read() ?: return
+            val now = SystemClock.elapsedRealtime()
+            if (cookies == startedWith && now - startedAt < 3_000) return
+            startedWith = cookies
+            startedAt = now
+            runCatching { engine.await().start(cookies) }.onFailure { link.value = Link(Link.LOGIN, it.message.orEmpty()) }
+        }
     }
 
     /** Facebook renews parts of the login while it is used. */
@@ -151,6 +179,16 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override suspend fun seen(chat: String) = quietly { engine.await().seen(chat) }
 
+    override suspend fun unlock(pin: String): Unlocked = withContext(Dispatchers.IO) {
+        runCatching { json.decodeFromString<Unlocked>(engine.await().unlock(pin)) }.getOrDefault(Unlocked("retry"))
+    }
+
+    override suspend fun pin(chat: String, on: Boolean) = quietly { engine.await().pin(chat, on) }
+
+    override fun noPicture(chat: String, why: String) {
+        scope.launch(Dispatchers.IO) { runCatching { engine.await().noPicture(chat, why) } }
+    }
+
     override suspend fun logout() = quietly {
         loggedIn.value = false
         val now = engine.await()
@@ -159,6 +197,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         } finally {
             login.forget()
             link.value = Link()
+            me.value = Me()
         }
     }
 

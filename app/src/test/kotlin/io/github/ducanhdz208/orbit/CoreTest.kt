@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit
 
+import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Field
 import io.github.ducanhdz208.orbit.core.Line
@@ -110,5 +111,58 @@ class SearchTest {
         assertEquals(listOf("Lớp CS 101"), search(chats, "lop 10").map { it.id })
         assertEquals(emptyList<String>(), search(chats, "ai").map { it.id })
         assertEquals(3, search(chats, "  ").size)
+    }
+}
+
+class ChatLineTest {
+    @Test
+    fun `the list says who said it`() {
+        val chat = Chat("1", "Mai Phạm", snippet = "ok", encrypted = true)
+        assertEquals("ok", chat.line)
+        assertEquals("You: ok", chat.copy(mine = true).line)
+        assertEquals("Linh: ok", chat.copy(sender = "Linh", group = true).line)
+        assertEquals("Encrypted chat", chat.copy(snippet = "", mine = true).line)
+    }
+}
+
+class AccountBookTest {
+    private val one = AccountBook().loggedIn("100", adding = false)
+    private val two = one.loggedIn("200", adding = true)
+
+    @Test
+    fun `the first login takes the empty place, whose files 0_1_0 has already made`() {
+        assertEquals(1, one.list.size)
+        assertEquals("", one.current.key)
+        assertEquals("100", one.current.me.id)
+    }
+
+    @Test
+    fun `a second account gets files of its own and is shown`() {
+        assertEquals(listOf("", "-2"), two.list.map { it.key })
+        assertEquals("200", two.current.me.id)
+    }
+
+    @Test
+    fun `the same account is never there twice`() {
+        val again = two.loggedIn("100", adding = true)
+        assertEquals(2, again.list.size)
+        assertEquals("100", again.current.me.id)
+    }
+
+    @Test
+    fun `logging in again as somebody else does not touch the chats of the first`() {
+        val other = one.loggedIn("300", adding = false)
+        assertEquals(listOf("100", "300"), other.list.map { it.me.id })
+        assertEquals("300", other.current.me.id)
+    }
+
+    @Test
+    fun `after a logout the other account is shown, and after the last one a place is left`() {
+        val left = two.without("-2")
+        assertEquals("100", left.current.me.id)
+        val none = left.without("")
+        assertEquals(1, none.list.size)
+        assertEquals("", none.current.me.id)
+        assertEquals("", none.loggedIn("400", adding = false).current.key)
     }
 }

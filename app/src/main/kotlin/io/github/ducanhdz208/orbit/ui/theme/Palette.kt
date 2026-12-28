@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -56,7 +57,21 @@ val LocalPalette = staticCompositionLocalOf { paletteOf(Look.entries.first(), da
 
 @Composable
 fun GlowTheme(look: Look, dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) =
-    CompositionLocalProvider(LocalPalette provides paletteOf(look, dark), content = content)
+    CompositionLocalProvider(LocalPalette provides remember(look, dark) { plainPalette(look, dark) }, content = content)
+
+/**
+ * A plain ground with the accent of a look. The pictures of people bring all the colour that a page of chats can bear.
+ */
+fun plainPalette(look: Look, dark: Boolean): Palette {
+    val base = paletteOf(Look.LAMP, dark)
+    val accent = paletteOf(look, dark)
+    return Palette(
+        dark, ground = if (dark) Color.Black else Color.White, card = if (dark) base.card else Color(0xFFF2F2F7),
+        ink = base.ink, secondary = base.secondary, faint = base.faint, rule = base.rule, fill = base.fill, pressed = base.pressed, track = base.track,
+        accent = accent.accent, onAccent = accent.onAccent, control = accent.control, mark = accent.mark,
+        danger = base.danger, glass = base.glass, glow = emptyList(),
+    )
+}
 
 /** The ground as a picture that the graphics chip keeps: every glass above it looks at it anew in each frame. */
 @Composable

@@ -10,7 +10,7 @@ import androidx.compose.ui.graphics.lerp
 import io.github.ducanhdz208.orbit.core.Field
 
 /**
- * The colour of one chat: its orb, the light behind it and one's own words. White reads well on [from] and [to];
+ * The colour of one chat: its orb, the send button and one's own words. White reads well on [from] and [to];
  * [pale] is for words on a dark ground. TintTest works out the contrasts.
  */
 @Immutable
@@ -35,15 +35,12 @@ enum class Tint(val from: Color, val to: Color, val pale: Color) {
     }
 }
 
-/** The colours of the app with the light and the accent of one chat. */
+/** The colours of the app with the accent of one chat. */
 fun Palette.tinted(tint: Tint): Palette = Palette(
     dark, ground, card, ink, secondary, faint, rule, fill, pressed, track,
     accent = listOf(tint.from, tint.to), onAccent = Color.White, control = tint.from, mark = listOf(tint.from, tint.to),
     danger = danger, glass = glass,
-    glow = if (!glows) emptyList() else {
-        val strength = if (dark) 0.42f else 0.13f
-        listOf(tint.from.copy(alpha = strength), tint.to.copy(alpha = strength * 0.8f), tint.from.copy(alpha = strength * 0.6f))
-    },
+    glow = emptyList(),
 )
 
 val LocalTint = staticCompositionLocalOf { Tint.VIOLET }

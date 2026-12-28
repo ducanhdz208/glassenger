@@ -295,3 +295,33 @@ func TestForgetLeavesNothing(t *testing.T) {
 		t.Error("something is left")
 	}
 }
+
+func TestMeIsKnownWithoutAConnection(t *testing.T) {
+	e := open(t)
+	if got := e.Me(); got != `{"id":"","name":"","picture":""}` {
+		t.Error(got)
+	}
+	_ = e.store.setNote("self", fmt.Sprint(me))
+	e.take(people())
+	if got := e.Me(); got != `{"id":"100","name":"Me Myself","picture":""}` {
+		t.Error(got)
+	}
+}
+
+// Two accounts run side by side in one app, each with a folder of its own.
+func TestTwoAccountsDoNotMix(t *testing.T) {
+	one, two := open(t), open(t)
+	two.store.self = tuan
+	one.take(people())
+	_ = one.store.putMessage(message{Chat: mai, ID: "1", Sender: mai, TS: 1, Kind: kindText, Text: "for one"}, table.ONE_TO_ONE)
+	if len(chats(t, two)) != 0 || len(chats(t, one)) != 1 {
+		t.Error("the chats of one account show up in the other")
+	}
+	if err := one.Forget(); err != nil {
+		t.Fatal(err)
+	}
+	_ = two.store.putMessage(message{Chat: mai, ID: "1", Sender: mai, TS: 1, Kind: kindText, Text: "for two"}, table.ONE_TO_ONE)
+	if len(chats(t, one)) != 0 || len(chats(t, two)) != 1 {
+		t.Error("logging out of one account touched the other")
+	}
+}

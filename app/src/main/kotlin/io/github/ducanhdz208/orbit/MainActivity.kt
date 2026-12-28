@@ -27,14 +27,4 @@ class MainActivity : ComponentActivity() {
         }
         setContent { Root() }
     }
-
-    override fun onStart() {
-        super.onStart()
-        orbit.shown()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        if (!isChangingConfigurations) orbit.left()
-    }
 }

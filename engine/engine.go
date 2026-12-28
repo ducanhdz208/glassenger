@@ -55,6 +55,7 @@ type status struct {
 	URL       string `json:"url"`
 	Encrypted bool   `json:"encrypted"` // whether the encrypted chats are connected as well
 	Trouble   string `json:"trouble"`   // why they are not
+	History   string `json:"history"`   // whether old encrypted messages can be read, see history.go
 }
 
 type Engine struct {
@@ -71,6 +72,9 @@ type Engine struct {
 	jar       *cookies.Cookies
 	now       status
 	newDevice bool // registering twice in one go would only annoy Facebook
+
+	unlocking sync.Mutex // one PIN at a time: Messenger counts the tries
+	reading   sync.Mutex // one page of the history at a time
 
 	writing sync.Mutex // news are stored in the order in which they come
 }
@@ -92,7 +96,9 @@ func Open(dir string, listener Listener) (*Engine, error) {
 	if err = s.interrupted(); err != nil {
 		return nil, err
 	}
-	return &Engine{listener: listener, store: s, devices: devices, log: log, lines: lines, now: status{State: StateOff}}, nil
+	e := &Engine{listener: listener, store: s, devices: devices, log: log, lines: lines, now: status{State: StateOff}}
+	e.now.History = e.historyState()
+	return e, nil
 }
 
 // Start connects with the cookies of a login. It returns at once; State tells how it goes.
@@ -111,7 +117,7 @@ func (e *Engine) Start(cookieJSON string) error {
 	e.lock.Lock()
 	e.stop, e.jar, e.newDevice = cancel, jar, false
 	e.lock.Unlock()
-	e.setState(func(s *status) { *s = status{State: StateConnecting} })
+	e.setState(func(s *status) { *s = status{State: StateConnecting, History: s.History} })
 	go e.guard("connect", func() { e.connect(ctx, jar) })
 	return nil
 }
@@ -131,7 +137,7 @@ func (e *Engine) Stop() {
 		client.Disconnect()
 	}
 	secret.Disconnect()
-	e.setState(func(s *status) { *s = status{State: StateOff} })
+	e.setState(func(s *status) { *s = status{State: StateOff, History: s.History} })
 }
 
 // tries is how often an unreachable network is asked again. Answers from Facebook are never
@@ -152,7 +158,7 @@ func (e *Engine) connect(ctx context.Context, jar *cookies.Cookies) {
 		}
 		e.log.Err(err).Msg("Could not load the inbox")
 		state, again := verdict(err)
-		e.setState(func(s *status) { *s = state })
+		e.setState(func(s *status) { state.History = s.History; *s = state })
 		if !again || attempt >= tries {
 			return
 		}
@@ -194,6 +200,11 @@ func (e *Engine) online(ctx context.Context, client *messagix.Client, me types.U
 	if err := e.store.setNote("self", strconv.FormatInt(id, 10)); err != nil {
 		e.log.Err(err).Msg("Could not store the account")
 	}
+	if _, err := e.store.db.Exec(`INSERT INTO orbit_people (id, name, picture) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET
+		name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END,
+		picture = CASE WHEN picture = '' THEN excluded.picture ELSE picture END`, id, me.GetName(), me.GetAvatarURL()); err != nil {
+		e.log.Err(err).Msg("Could not store the name of the account")
+	}
 	if first != nil {
 		e.take(first)
 	}
@@ -220,6 +231,7 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 	case *messagix.ConnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
 		go e.guard("encryption", func() { e.connectSecret(ctx, client) })
+		go e.guard("pictures", func() { e.fetchPictures(ctx, client) })
 	case *messagix.ReconnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
 	case *messagix.TransientDisconnectEvent:
@@ -267,6 +279,17 @@ func (e *Engine) Cookies() string {
 		return ""
 	}
 	return toJSON(e.jar)
+}
+
+// Me tells as JSON whose account this is. The fields are empty before the first login.
+func (e *Engine) Me() string {
+	me := struct {
+		ID      string `json:"id"`
+		Name    string `json:"name"`
+		Picture string `json:"picture"`
+	}{ID: e.store.note("self")}
+	_ = e.store.db.QueryRow(`SELECT name, picture FROM orbit_people WHERE id = ?`, number(me.ID)).Scan(&me.Name, &me.Picture)
+	return toJSON(me)
 }
 
 // Chats is the chat list as JSON, the latest first.
@@ -317,6 +340,7 @@ func (e *Engine) Forget() error {
 	})
 	e.lock.Lock()
 	e.jar = nil
+	e.now.History = HistoryUnknown
 	e.lock.Unlock()
 	e.listener.Changed("chats", "")
 	return err

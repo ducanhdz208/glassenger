@@ -105,6 +105,7 @@ func (e *Engine) handleSecret(ctx context.Context, client *messagix.Client, even
 		return e.keep(news.Info, message{ID: news.Info.ID, Kind: kindLocked})
 	case *events.Connected:
 		e.setState(func(s *status) { s.Encrypted, s.Trouble = true, "" })
+		go e.guard("history", func() { e.lookForHistory(ctx, client) })
 	case *events.Disconnected:
 		e.setState(func(s *status) { s.Encrypted = false })
 	case events.PermanentDisconnect:
@@ -140,17 +141,17 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 	if edit := payload.GetContent().GetEditMessage(); edit != nil {
 		return e.change(news.Info, `UPDATE orbit_messages SET text = ? WHERE chat = ? AND id = ?`, edit.GetMessage().GetText(), chatOf(news.Info), edit.GetKey().GetID())
 	}
-	if payload.GetContent() == nil {
-		if news.GetArmadillo().GetPayload().GetContent() == nil {
-			return true // housekeeping between devices
-		}
-		return e.keep(news.Info, message{ID: news.Info.ID, Kind: kindLink})
+	kind, text, isMessage := describeSecret(news)
+	return !isMessage || e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text})
+}
+
+// describeSecret sums up an encrypted message. The last value is false for housekeeping and reactions.
+func describeSecret(news *events.FBMessage) (kind, text string, isMessage bool) {
+	content := news.GetConsumerApplication().GetPayload().GetContent()
+	if content != nil {
+		return describeEncrypted(content)
 	}
-	kind, text, isMessage := describeEncrypted(payload.GetContent())
-	if !isMessage {
-		return true
-	}
-	return e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text})
+	return kindLink, "", news.GetArmadillo().GetPayload().GetContent() != nil
 }
 
 func (e *Engine) keep(info waTypes.MessageInfo, m message) bool {

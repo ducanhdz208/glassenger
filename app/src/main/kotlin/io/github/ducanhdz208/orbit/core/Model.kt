@@ -11,16 +11,31 @@ data class Chat(
     val id: String,
     val name: String = "",
     val picture: String = "",
+    /** Of a group without a picture of its own: those of two people in it. */
+    val faces: List<String> = emptyList(),
     val snippet: String = "",
+    /** Who said the snippet: oneself, or somebody in a group. */
+    val mine: Boolean = false,
+    val sender: String = "",
     val activity: Long = 0,
     val unread: Boolean = false,
     val encrypted: Boolean = false,
     val group: Boolean = false,
+    val muted: Boolean = false,
+    val pinned: Boolean = false,
 ) {
     val title: String get() = name.ifBlank { "Somebody" }
 
     /** What stands below an orb: the first name of a person, the whole name of a group. */
     val short: String get() = if (group) title else title.substringBefore(' ')
+
+    /** What the list shows below the name. */
+    val line: String get() = when {
+        snippet.isBlank() -> if (encrypted) "Encrypted chat" else ""
+        mine -> "You: $snippet"
+        sender.isNotBlank() -> "$sender: $snippet"
+        else -> snippet
+    }
 }
 
 @Immutable
@@ -57,6 +72,7 @@ data class Link(
     val url: String = "",
     val encrypted: Boolean = false,
     val trouble: String = "",
+    val history: String = "",
 ) {
     companion object {
         // As in engine.go.
@@ -67,14 +83,28 @@ data class Link(
         const val LOGIN = "login"
         const val CHECK = "check"
         const val ERROR = "error"
+
+        // As in history.go.
+        const val LOCKED = "locked"
+        const val BEGINNING = "beginning"
     }
 }
+
+/** The answer to a PIN, see history.go. [left] is -1 when Messenger did not say how many tries are left. */
+@Serializable
+data class Unlocked(val result: String, val left: Int = -1)
+
+/** Whose account it is. Empty before the first login. */
+@Immutable
+@Serializable
+data class Me(val id: String = "", val name: String = "", val picture: String = "")
 
 /** Where chats come from and messages go to. The app has one that talks to Messenger, and one with made-up chats for pictures. */
 interface Messenger {
     /** Null until the phone's storage has been read. */
     val loggedIn: StateFlow<Boolean?>
     val link: StateFlow<Link>
+    val me: StateFlow<Me>
 
     /** Null until the first look into the database. */
     val chats: StateFlow<List<Chat>?>
@@ -83,16 +113,23 @@ interface Messenger {
 
     fun login(cookies: String)
     fun wake()
-    fun rest()
+
+    /** Hangs up, after a while or [atOnce]. */
+    fun rest(atOnce: Boolean = false)
     fun reconnect()
 
     suspend fun send(chat: String, text: String)
     suspend fun again(chat: String, message: String)
 
-    /** Null when it went well, otherwise what to tell the person. */
+    /** Null when it went well, [Link.LOCKED], [Link.BEGINNING], or what to tell the person. */
     suspend fun older(chat: String): String?
     suspend fun more()
     suspend fun seen(chat: String)
+    suspend fun unlock(pin: String): Unlocked
+    suspend fun pin(chat: String, on: Boolean)
+
+    /** The picture of a chat could not be loaded. */
+    fun noPicture(chat: String, why: String)
     suspend fun logout()
     fun journal(): String
 }

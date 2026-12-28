@@ -1,6 +1,5 @@
 package io.github.ducanhdz208.orbit.ui
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import io.github.ducanhdz208.orbit.login.LoginActivity
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
-import io.github.ducanhdz208.orbit.ui.parts.Halo
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.ball
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
@@ -60,7 +58,7 @@ fun Welcome() {
             )
         }
         LiquidButton(
-            { context.startActivity(Intent(context, LoginActivity::class.java)) }, plain,
+            { LoginActivity.open(context) }, plain,
             Modifier.widthIn(max = 480.dp).fillMaxWidth(), height = 54.dp, lit = true,
         ) { Text("Log in with Facebook", style = Type.headline, color = palette.onAccent) }
         Text("You type your password on Facebook's own page", Modifier.padding(top = 12.dp), Type.footnote, palette.secondary)
@@ -76,7 +74,6 @@ private fun System() {
         },
         Alignment.Center,
     ) {
-        Halo(Modifier.size(92.dp))
         Ball(82.dp, null)
         Ball(46.dp, Tint.SKY, (-68).dp, (-38).dp)
         Ball(38.dp, Tint.LEAF, 62.dp, 48.dp)

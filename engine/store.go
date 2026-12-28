@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 
@@ -67,11 +68,40 @@ func openStore(dir string) (*archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = db.Exec(schema); err != nil {
+	if _, err = db.Exec(schema); err == nil {
+		err = addColumns(db)
+	}
+	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("could not prepare the database: %w", err)
 	}
 	return &archive{db: db}, nil
+}
+
+// What came after 0.1.0. A phone that is updated keeps its database, so every column is added on its own.
+var laterColumns = []struct{ table, column, kind string }{
+	{"orbit_chats", "muted", "INTEGER NOT NULL DEFAULT 0"},      // until when, -1 for ever
+	{"orbit_chats", "pinned", "INTEGER NOT NULL DEFAULT 0"},     // when it was pinned, in Orbit only
+	{"orbit_chats", "open_id", "INTEGER NOT NULL DEFAULT 0"},    // the chat before it was encrypted
+	{"orbit_chats", "archive_to", "INTEGER NOT NULL DEFAULT 0"}, // how far back the locked history was read
+	{"orbit_chats", "archive_end", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_members", "nick", "TEXT NOT NULL DEFAULT ''"},
+	{"orbit_people", "asked", "INTEGER NOT NULL DEFAULT 0"}, // when Facebook was last asked for the picture
+}
+
+func addColumns(db *sql.DB) error {
+	for _, c := range laterColumns {
+		var known int
+		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&known); err != nil {
+			return err
+		} else if known > 0 {
+			continue
+		}
+		if _, err := db.Exec("ALTER TABLE " + c.table + " ADD COLUMN " + c.column + " " + c.kind); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *archive) note(name string) (value string) {
@@ -198,14 +228,19 @@ func (s *archive) interrupted() error {
 // ---- Reading ----
 
 type Chat struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Picture   string `json:"picture"`
-	Snippet   string `json:"snippet"`
-	Activity  int64  `json:"activity"`
-	Unread    bool   `json:"unread"`
-	Encrypted bool   `json:"encrypted"`
-	Group     bool   `json:"group"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Picture   string   `json:"picture"`
+	Faces     []string `json:"faces"` // of a group without a picture of its own
+	Snippet   string   `json:"snippet"`
+	Mine      bool     `json:"mine"`   // the snippet was said by the person themself
+	Sender    string   `json:"sender"` // who said it, in a group
+	Activity  int64    `json:"activity"`
+	Unread    bool     `json:"unread"`
+	Encrypted bool     `json:"encrypted"`
+	Group     bool     `json:"group"`
+	Muted     bool     `json:"muted"`
+	Pinned    bool     `json:"pinned"`
 }
 
 type Message struct {
@@ -224,28 +259,39 @@ const hidden = `('other', 'spam', 'pending', 'montage', 'hidden', 'legacy', 'dis
 
 func (s *archive) chats() ([]Chat, error) {
 	rows, err := s.db.Query(`
-		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.read_to,
-			coalesce(p.name, ''), coalesce(p.picture, ''),
-			coalesce((SELECT sender FROM orbit_messages WHERE chat = c.id ORDER BY ts DESC LIMIT 1), 0),
-			coalesce((SELECT group_concat(first, ', ') FROM (
-				SELECT CASE WHEN q.first = '' THEN q.name ELSE q.first END AS first
+		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.read_to, c.muted, c.pinned,
+			coalesce(p.name, ''), coalesce(p.picture, ''), coalesce(own.nick, ''),
+			coalesce(l.sender, 0), coalesce(l.ts, 0), coalesce(l.kind, ''), coalesce(l.text, ''),
+			coalesce(nullif(ln.nick, ''), nullif(lp.first, ''), lp.name, ''),
+			coalesce((SELECT group_concat(called, ', ') FROM (
+				SELECT coalesce(nullif(m.nick, ''), nullif(q.first, ''), q.name) AS called
 				FROM orbit_members m JOIN orbit_people q ON q.id = m.person
-				WHERE m.chat = c.id AND m.person <> ? AND q.name <> '' ORDER BY q.name LIMIT 4)), '')
-		FROM orbit_chats c LEFT JOIN orbit_people p ON p.id = c.id
+				WHERE m.chat = c.id AND m.person <> ?1 AND q.name <> '' ORDER BY q.name LIMIT 4)), ''),
+			coalesce((SELECT group_concat(picture, ' ') FROM (
+				SELECT q.picture FROM orbit_members m JOIN orbit_people q ON q.id = m.person
+				WHERE m.chat = c.id AND m.person <> ?1 AND q.picture <> '' ORDER BY q.name LIMIT 2)), '')
+		FROM orbit_chats c
+			LEFT JOIN orbit_people p ON p.id = c.id
+			LEFT JOIN orbit_members own ON own.chat = c.id AND own.person = c.id
+			LEFT JOIN orbit_messages l ON l.chat = c.id AND l.id = (
+				SELECT id FROM orbit_messages WHERE chat = c.id ORDER BY ts DESC, id DESC LIMIT 1)
+			LEFT JOIN orbit_people lp ON lp.id = l.sender
+			LEFT JOIN orbit_members ln ON ln.chat = c.id AND ln.person = l.sender
 		WHERE c.folder NOT IN `+hidden+` AND c.activity > 0
-		ORDER BY c.activity DESC`, s.self)
+		ORDER BY c.pinned = 0, c.activity DESC`, s.self)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	list := []Chat{}
+	now := time.Now().UnixMilli()
 	for rows.Next() {
-		var id, readTo, lastSender int64
+		var id, readTo, muted, pinned, lastSender, lastTS int64
 		var kind table.ThreadType
 		var c Chat
-		var personName, personPicture, members string
-		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &readTo,
-			&personName, &personPicture, &lastSender, &members); err != nil {
+		var personName, personPicture, nick, lastKind, lastText, lastName, members, faces string
+		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &readTo, &muted, &pinned,
+			&personName, &personPicture, &nick, &lastSender, &lastTS, &lastKind, &lastText, &lastName, &members, &faces); err != nil {
 			return nil, err
 		}
 		if !isChat(kind) {
@@ -254,9 +300,20 @@ func (s *archive) chats() ([]Chat, error) {
 		c.ID = fmt.Sprint(id)
 		c.Encrypted = kind.IsWhatsApp()
 		c.Group = !kind.IsOneToOne()
-		c.Name = firstOf(c.Name, personName, members)
+		c.Name = firstOf(nick, c.Name, personName, members)
 		c.Picture = firstOf(c.Picture, personPicture)
+		c.Faces = strings.Fields(faces)
+		// Facebook does not know what is said in an encrypted chat. In others its own line may be newer than what is stored.
+		if lastTS > 0 && (c.Encrypted || lastTS >= c.Activity) {
+			c.Snippet = message{Kind: lastKind, Text: lastText}.line()
+			c.Mine = lastSender == s.self && lastKind != kindInfo
+			if c.Group && !c.Mine && lastKind != kindInfo {
+				c.Sender = lastName
+			}
+		}
 		c.Unread = c.Activity > readTo && (lastSender == 0 || lastSender != s.self)
+		c.Muted = muted < 0 || muted > now
+		c.Pinned = pinned > 0
 		list = append(list, c)
 	}
 	return list, rows.Err()
@@ -266,8 +323,9 @@ func (s *archive) messages(chat int64, limit int) ([]Message, error) {
 	rows, err := s.db.Query(`
 		SELECT * FROM (
 			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.state,
-				coalesce(CASE WHEN p.first = '' THEN p.name ELSE p.first END, '')
+				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, '')
 			FROM orbit_messages m LEFT JOIN orbit_people p ON p.id = m.sender
+				LEFT JOIN orbit_members n ON n.chat = m.chat AND n.person = m.sender
 			WHERE m.chat = ? ORDER BY m.ts DESC, m.id DESC LIMIT ?
 		) ORDER BY 3, 1`, chat, limit)
 	if err != nil {
@@ -285,6 +343,35 @@ func (s *archive) messages(chat int64, limit int) ([]Message, error) {
 		list = append(list, m)
 	}
 	return list, rows.Err()
+}
+
+func (s *archive) pin(chat int64, on bool) error {
+	at := int64(0)
+	if on {
+		at = time.Now().UnixMilli()
+	}
+	_, err := s.db.Exec(`UPDATE orbit_chats SET pinned = ? WHERE id = ?`, at, chat)
+	return err
+}
+
+// withoutPicture are the people in the chat list whose picture is not known, and who were not asked for since then.
+func (s *archive) withoutPicture(since int64, limit int) (ids []int64, err error) {
+	rows, err := s.db.Query(`
+		SELECT p.id FROM orbit_people p JOIN orbit_chats c ON c.id = p.id
+		WHERE p.picture = '' AND c.picture = '' AND p.asked < ? AND c.activity > 0 AND c.folder NOT IN `+hidden+`
+		ORDER BY c.activity DESC LIMIT ?`, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func (s *archive) chatType(id int64) (kind table.ThreadType, fbKey int64) {

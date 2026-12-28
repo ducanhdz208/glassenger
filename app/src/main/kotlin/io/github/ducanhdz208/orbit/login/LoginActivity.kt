@@ -1,6 +1,7 @@
 package io.github.ducanhdz208.orbit.login
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -90,7 +91,9 @@ class LoginActivity : ComponentActivity() {
         if (NEEDED.any { cookies[it].isNullOrEmpty() }) return
         done = true
         page.stopLoading()
-        orbit.messenger.login(Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), cookies))
+        orbit.accounts.login(
+            cookies.getValue("c_user"), Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), cookies), intent.getBooleanExtra(ADDING, false),
+        )
         finish()
     }
 
@@ -99,9 +102,15 @@ class LoginActivity : ComponentActivity() {
         return uri.scheme == "https" && (host == "facebook.com" || host.endsWith(".facebook.com"))
     }
 
-    private companion object {
-        const val START = "https://www.facebook.com/messages/"
-        val NEEDED = listOf("c_user", "xs", "datr")
-        val ARRIVED = Regex("""https://www\.facebook\.com/(messages/?.*)?(\?[^#]*)?(#.*)?""")
+    companion object {
+        private const val ADDING = "adding"
+
+        /** [adding] keeps the accounts that are there and makes room for one more. */
+        fun open(context: Context, adding: Boolean = false) =
+            context.startActivity(Intent(context, LoginActivity::class.java).putExtra(ADDING, adding))
+
+        private const val START = "https://www.facebook.com/messages/"
+        private val NEEDED = listOf("c_user", "xs", "datr")
+        private val ARRIVED = Regex("""https://www\.facebook\.com/(messages/?.*)?(\?[^#]*)?(#.*)?""")
     }
 }
