@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.call.CallActivity
 import kotlinx.coroutines.delay
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.ImeAction
@@ -137,7 +138,9 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
                         Text("End-to-end encrypted", style = Type.footnote, color = palette.secondary)
                     }
                     Row(Modifier.padding(top = 16.dp), Arrangement.spacedBy(10.dp)) {
-                        Deed(Icons.Call, "Call") { openInMessenger(context, chat) }
+                        val own = CallActivity.canCall(context, chat)
+                        Deed(Icons.Call, "Call") { if (own) CallActivity.call(context, chat, video = false) else openInMessenger(context, chat) }
+                        if (own) Deed(Icons.Video, "Video") { CallActivity.call(context, chat, video = true) }
                         Deed(Icons.Muted, if (chat.muted) "Unmute" else "Mute", chat.muted) {
                             scope.launch { app.messenger.mute(chat.id, !chat.muted)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
                         }
@@ -220,7 +223,7 @@ private fun Head(title: String) = Text(title, Modifier.padding(start = 20.dp, to
 private fun Deed(icon: ImageVector, name: String, on: Boolean = false, tap: () -> Unit) {
     val palette = LocalPalette.current
     Column(
-        Modifier.width(92.dp).clip(RoundedRectangle(20.dp)).background(if (on) palette.ink else palette.card).clickable(role = Role.Button, onClick = tap).padding(vertical = 12.dp),
+        Modifier.width(80.dp).clip(RoundedRectangle(20.dp)).background(if (on) palette.ink else palette.card).clickable(role = Role.Button, onClick = tap).padding(vertical = 12.dp),
         Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, color = if (on) palette.ground else palette.ink)

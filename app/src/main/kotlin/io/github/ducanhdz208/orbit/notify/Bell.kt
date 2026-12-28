@@ -138,7 +138,7 @@ class Bell(private val app: OrbitApp) {
     fun quiet(account: String, chat: String) = manager.cancel(tag(account, chat), ID)
 
     /** Round, as people are everywhere in Orbit. */
-    private suspend fun picture(address: String): Bitmap? {
+    suspend fun picture(address: String): Bitmap? {
         if (address.isEmpty()) return null
         val key = address.substringBefore('?')
         val request = ImageRequest.Builder(app).data(address).memoryCacheKey("$key small").diskCacheKey(key).size(FACE).allowHardware(false).build()

@@ -1,0 +1,71 @@
+package io.github.ducanhdz208.orbit.call
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
+import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
+import io.github.ducanhdz208.orbit.ui.openInMessenger
+import io.github.ducanhdz208.orbit.ui.parts.Corner
+import io.github.ducanhdz208.orbit.ui.parts.Icon
+import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.Pop
+import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+
+/** Calls from the top of a chat. What Orbit can't do itself goes to Messenger. */
+@Composable
+fun CallButton(chat: Chat, page: Backdrop) {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    var open by remember { mutableStateOf(false) }
+    val own = CallActivity.canCall(context, chat)
+    Box {
+        LiquidButton(
+            { if (own) open = true else openInMessenger(context, chat) }, page, Modifier.semantics { contentDescription = if (own) "Call" else "Call in Messenger" }, height = 52.dp, padding = 15.dp,
+        ) { Icon(Icons.Call, null) }
+        val place = with(LocalDensity.current) { remember { Corner(right = true, below = true, gap = -(4.dp.roundToPx())) } }
+        Pop(open, { open = false }, place, TransformOrigin(0.92f, 0f)) {
+            Column(
+                Modifier.shadow(18.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp)).background(if (palette.dark) palette.pressed else palette.ground).width(228.dp).padding(vertical = 6.dp),
+            ) {
+                @Composable
+                fun way(icon: ImageVector, name: String, go: () -> Unit) = Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { open = false; go() }.heightIn(min = 50.dp).padding(horizontal = 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+                ) {
+                    Icon(icon, null, size = 21.dp, color = palette.control)
+                    Text(name)
+                }
+                way(Icons.Call, "Voice call") { CallActivity.call(context, chat, video = false) }
+                way(Icons.Video, "Video call") { CallActivity.call(context, chat, video = true) }
+                way(Icons.Open, "Open in Messenger") { openInMessenger(context, chat) }
+            }
+        }
+    }
+}

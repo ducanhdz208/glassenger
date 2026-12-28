@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.call.CallActivity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -111,7 +112,7 @@ fun HeldChat(held: Held, onOpen: (Chat) -> Unit, onGone: () -> Unit) {
                 leave { messenger.mute(chat.id, !chat.muted)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             }
             if (chat.unread) Tile(Icons.Check, "Read") { leave { messenger.seen(chat.id) } }
-            Tile(Icons.Call, "Call") { leave(); openInMessenger(context, chat) }
+            Tile(Icons.Call, "Call") { leave(); if (CallActivity.canCall(context, chat)) CallActivity.call(context, chat, video = false) else openInMessenger(context, chat) }
         }
     }
 }

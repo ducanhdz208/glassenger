@@ -36,7 +36,13 @@ import java.io.File
  */
 fun makeMessenger(context: Context, scope: CoroutineScope, account: String): Messenger =
     File(context.getExternalFilesDir(null), "real").let { real ->
-        if (!real.exists()) Pretend(account, drawPage(context), scope)
+        if (!real.exists()) Pretend(account, drawPage(context), scope).also {
+            // With a file of the name "ring" somebody calls after a while.
+            if (account.isEmpty() && File(real.parentFile, "ring").exists()) scope.launch {
+                delay(6_000)
+                context.orbit.ringer.heard(account, "100200300", video = false)
+            }
+        }
         // What the file holds is taken for the cookies of a login, for trying out how a wrong one is answered.
         else EngineMessenger(context, scope, account).also { messenger -> real.readText().trim().takeIf { it.isNotEmpty() }?.let(messenger::login) }
     }

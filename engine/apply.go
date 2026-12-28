@@ -57,7 +57,6 @@ func (a *applier) person(id int64, name, first string, pictures ...string) {
 			name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END,
 			first = CASE WHEN excluded.first = '' THEN first ELSE excluded.first END,
 			detour = CASE WHEN excluded.detour = '' THEN detour ELSE excluded.detour END,
-			detour = CASE WHEN excluded.detour = '' THEN detour ELSE excluded.detour END,
 			picture = CASE WHEN excluded.picture = '' THEN picture ELSE excluded.picture END`, id, name, first, picture, detour)
 }
 
@@ -91,6 +90,7 @@ func (a *applier) keys(news *table.LSTable) {
 
 type thread struct {
 	key, activity, readTo, muted   int64
+	parent                         int64
 	kind                           table.ThreadType
 	name, picture, snippet, folder string
 	spare                          string // another address of the picture
@@ -114,30 +114,32 @@ func (a *applier) thread(t thread) {
 		return
 	}
 	a.run(`
-		INSERT INTO orbit_chats (id, fb_key, type, name, picture, detour, snippet, activity, read_to, folder, muted, emoji) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_chats (id, fb_key, type, name, picture, detour, snippet, activity, read_to, folder, muted, emoji, parent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			open_id = CASE WHEN excluded.type IN (15, 16) AND type NOT IN (0, 15, 16) THEN id ELSE open_id END,
 			fb_key = excluded.fb_key,
+			parent = CASE WHEN excluded.parent > 0 THEN excluded.parent ELSE parent END,
+			detour = CASE WHEN excluded.detour = '' THEN detour ELSE excluded.detour END,
 			type = CASE WHEN excluded.type = 0 THEN type ELSE excluded.type END,
 			name = excluded.name, folder = excluded.folder, muted = excluded.muted, emoji = excluded.emoji,
 			picture = CASE WHEN excluded.picture = '' THEN picture ELSE excluded.picture END,
 			snippet = CASE WHEN excluded.snippet <> '' AND excluded.activity >= activity THEN excluded.snippet ELSE snippet END,
 			activity = max(activity, excluded.activity),
 			read_to = max(read_to, excluded.read_to)`,
-		id, t.key, int64(t.kind), t.name, picture, detour, t.snippet, t.activity, t.readTo, t.folder, t.muted, t.emoji)
+		id, t.key, int64(t.kind), t.name, picture, detour, t.snippet, t.activity, t.readTo, t.folder, t.muted, t.emoji, t.parent)
 }
 
 func (a *applier) chats(news *table.LSTable) {
 	for _, t := range news.LSDeleteThenInsertThread {
 		a.thread(thread{
 			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: t.ThreadPictureUrl, spare: t.ThreadPictureUrlFallback,
-			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji,
+			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey,
 		})
 	}
 	for _, t := range news.LSUpdateOrInsertThread {
 		a.thread(thread{
 			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: t.ThreadPictureUrl, spare: t.ThreadPictureUrlFallback,
-			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji,
+			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey,
 		})
 	}
 	for _, l := range news.LSCreateOpenToE2EEThreadLink {
@@ -167,6 +169,15 @@ func (a *applier) chats(news *table.LSTable) {
 		a.run(`UPDATE orbit_chats SET folder = 'e2ee_cutover' WHERE id = ? AND type NOT IN (15, 16)`, a.chat(t.ThreadKey))
 	}
 	a.run(moved)
+	for _, s := range news.LSUpdateSelectiveSyncStateV2 {
+		a.run(`UPDATE orbit_chats SET sync_seq = ?, sync_at = max(sync_at, ?) WHERE id = ?`, s.ThreadQueueSequenceID, s.LastSelectiveSyncTimestampMs, s.ThreadKey)
+	}
+	for _, s := range news.LSUpdateSelectiveSyncState {
+		a.run(`UPDATE orbit_chats SET sync_at = ? WHERE id = ?`, s.LastSelectiveSyncTimestampMs, s.ThreadKey)
+	}
+	for _, s := range news.LSVerifyAndUpsertThreadQueueSequenceID {
+		a.run(`UPDATE orbit_chats SET sync_seq = max(sync_seq, ?) WHERE id = ?`, s.ThreadQueueSequenceID, s.ThreadKey)
+	}
 	for _, t := range news.LSMarkThreadRead {
 		a.run(`UPDATE orbit_chats SET read_to = max(read_to, ?) WHERE id = ?`, t.LastReadWatermarkTimestampMs, a.chat(t.ThreadKey))
 	}

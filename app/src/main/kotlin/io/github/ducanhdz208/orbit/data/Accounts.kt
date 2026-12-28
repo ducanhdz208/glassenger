@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.data
 
+import io.github.ducanhdz208.orbit.call.CallBrowser
 import android.content.Context
 import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Messenger
@@ -79,6 +80,7 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
         move(store.value.active, hangUp = false)
         gone.messenger.logout()
         context.orbit.looks.forget(gone.key)
+        for (root in listOf(context.dataDir, context.cacheDir)) for (name in listOf("app_webview_", "webview_")) java.io.File(root, name + CallBrowser.folder(gone.key)).deleteRecursively()
     }
 
     private fun move(key: String, hangUp: Boolean) {

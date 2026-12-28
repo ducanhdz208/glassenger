@@ -76,17 +76,20 @@ type Engine struct {
 	now       status
 	newDevice bool // registering twice in one go would only annoy Facebook
 
-	hidden  bool               // the person does not want to be seen as active, and then does not see others
-	away    bool               // connected, but nobody is looking at the app, see here.go
-	live    context.Context    // of the connection that is online
-	unwatch context.CancelFunc // ends the listening for who is there
-	present map[int64]bool     // who is there now
+	hidden     bool            // the person does not want to be seen as active, and then does not see others
+	away       bool            // connected, but nobody is looking at the app, see here.go
+	live       context.Context // of the connection that is online
+	reads      int64           // the chat that was looked at last, and when
+	readsSince time.Time
+	unwatch    context.CancelFunc // ends the listening for who is there
+	present    map[int64]bool     // who is there now
 
 	unlocking sync.Mutex // one PIN at a time: Messenger counts the tries
 	asking    sync.Mutex // for the people above the chats, one round at a time
 	reading   sync.Mutex // one page of the history at a time
 
 	pictures  string   // the folder of opened pictures
+	visited   sync.Map // when a community chat was last asked for
 	seenAgain sync.Map // the chats whose empty cards were looked at again
 	lost      sync.Map // whose picture did not load
 	opening   sync.Map // one lock for each of them

@@ -15,7 +15,7 @@ func (e *Engine) census() string {
 	}
 	rows, err := e.store.db.Query(`
 		SELECT CASE WHEN activity = 0 THEN 'silent ' ELSE '' END || folder || ' type ' || type, count(*) FROM orbit_chats c
-		WHERE activity = 0 OR (folder IN ` + hidden + ` AND NOT ` + lonely + `) OR type NOT IN (0, 1, 2, 3, 5, 7, 8, 13, 15, 16, 18, 27, 102, 150, 152, 154, 201) GROUP BY 1 ORDER BY 2 DESC LIMIT 14`)
+		WHERE activity = 0 OR (folder IN ` + hidden + ` AND NOT ` + lonely + `) OR type NOT IN (0, 1, 2, 3, 5, 7, 8, 13, 15, 16, 18, 21, 23, 27, 102, 150, 152, 154, 201) GROUP BY 1 ORDER BY 2 DESC LIMIT 14`)
 	if err != nil {
 		return "chats: " + plain(err)
 	}

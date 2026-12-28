@@ -1,0 +1,260 @@
+package io.github.ducanhdz208.orbit.call
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Binder
+import android.os.IBinder
+import android.os.Process
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.app.ServiceCompat
+import androidx.core.graphics.drawable.IconCompat
+import io.github.ducanhdz208.orbit.OrbitApp
+import io.github.ducanhdz208.orbit.R
+import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.orbit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** What a call is about, as it goes from one process to the other. */
+data class Callee(val account: String, val self: String, val peer: String, val name: String, val picture: String, val video: Boolean) {
+    fun into(intent: Intent): Intent = intent.putExtra("account", account).putExtra("self", self).putExtra("peer", peer).putExtra("name", name).putExtra("picture", picture).putExtra("video", video)
+
+    companion object {
+        fun from(intent: Intent): Callee? = intent.getStringExtra("peer")?.let {
+            Callee(
+                intent.getStringExtra("account").orEmpty(), intent.getStringExtra("self").orEmpty(), it, intent.getStringExtra("name").orEmpty(),
+                intent.getStringExtra("picture").orEmpty(), intent.getBooleanExtra("video", false),
+            )
+        }
+    }
+}
+
+/** Rings when somebody calls. The engine hears it in the main process; the call itself has a process of its own. */
+class Ringer(private val app: OrbitApp) {
+    private val manager = NotificationManagerCompat.from(app)
+    private var ringing: Callee? = null
+    private var patience: Job? = null
+    private var bound = false
+    private val line = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) = Unit
+        override fun onServiceDisconnected(name: ComponentName) = Unit
+    }
+
+    init {
+        val sound = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        app.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(RINGING, "Calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), sound)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 900, 900, 900, 900)
+                setShowBadge(false)
+            },
+        )
+    }
+
+    fun heard(account: String, peer: String, video: Boolean) {
+        app.scope.launch(Dispatchers.Main) {
+            if (ringing != null || CallService.isBusy(app)) return@launch
+            val messenger = app.accounts.messenger(account)
+            val chat = messenger.chats.value.orEmpty().firstOrNull { it.id == peer } ?: Chat(peer)
+            if (chat.muted) return@launch
+            val callee = Callee(account, messenger.me.value.id, peer, chat.title, chat.picture.ifEmpty { chat.spare }, video)
+            ringing = callee
+            if (bound) { // the last one is still being told that nobody answers
+                hangUp()
+                delay(1_500)
+                if (ringing != callee) return@launch
+            }
+            app.note("Somebody calls, may ring over other apps: ${app.getSystemService(NotificationManager::class.java).canRing()}")
+            // The page needs seconds to open, so it does while it rings.
+            bound = runCatching { app.bindService(callee.into(Intent(app, RingService::class.java)), line, Context.BIND_AUTO_CREATE) }.getOrDefault(false)
+            show(callee, app.bell.picture(callee.picture))
+            patience?.cancel()
+            patience = launch {
+                delay(55_000)
+                over()
+            }
+        }
+    }
+
+    private fun NotificationManager.canRing(): Boolean = android.os.Build.VERSION.SDK_INT < 34 || canUseFullScreenIntent()
+
+    /** The caller has given up, or somebody answered elsewhere. */
+    fun over(peer: String? = null) {
+        app.scope.launch(Dispatchers.Main) {
+            val was = ringing ?: return@launch
+            if (peer != null && was.peer != peer) return@launch
+            silence()
+            app.sendBroadcast(Intent(CallActivity.OVER).setPackage(app.packageName).putExtra("peer", was.peer))
+            hangUp()
+        }
+    }
+
+    /** The call screen has it now, and holds the line itself. */
+    internal fun answered() {
+        silence()
+        hangUp()
+    }
+
+    internal fun declined() {
+        val was = ringing
+        silence()
+        app.sendBroadcast(Intent(CallActivity.OVER).setPackage(app.packageName).putExtra("peer", was?.peer))
+        // The line is held a little longer: the page has to tell the caller.
+        if (bound) runCatching { app.startService(Intent(app, RingService::class.java).setAction(RingService.DECLINE)) }
+        app.scope.launch(Dispatchers.Main) {
+            delay(28_000)
+            if (ringing == null) hangUp()
+        }
+    }
+
+    /** The caller knows. */
+    internal fun refused() {
+        if (ringing == null) hangUp()
+    }
+
+    private fun silence() {
+        ringing = null
+        patience?.cancel()
+        manager.cancel(ID)
+    }
+
+    private fun hangUp() {
+        if (bound) runCatching { app.unbindService(line) }
+        bound = false
+    }
+
+    private fun show(callee: Callee, face: Bitmap?) {
+        if (app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val open = PendingIntent.getActivity(app, 1, CallActivity.intent(app, callee, incoming = true, answer = false), FLAGS)
+        val answer = PendingIntent.getActivity(app, 2, CallActivity.intent(app, callee, incoming = true, answer = true), FLAGS)
+        val decline = PendingIntent.getBroadcast(app, 3, Intent(app, CallReceiver::class.java).setAction(CallReceiver.DECLINED), FLAGS)
+        val person = Person.Builder().setName(callee.name).setImportant(true).apply { face?.let { setIcon(IconCompat.createWithBitmap(it)) } }.build()
+        val notice = NotificationCompat.Builder(app, RINGING).setSmallIcon(R.drawable.bell).setContentTitle(callee.name).setContentText(if (callee.video) "Video call" else "Voice call")
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer).setIsVideo(callee.video)).setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX).setContentIntent(open).setFullScreenIntent(open, true).setOngoing(true).setTimeoutAfter(60_000).build()
+        notice.flags = notice.flags or android.app.Notification.FLAG_INSISTENT
+        runCatching { manager.notify(ID, notice) }.onFailure { app.note("The ring could not be shown: ${it.javaClass.simpleName}") }
+    }
+
+    companion object {
+        const val RINGING = "calls"
+        private const val ID = 7
+        private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    }
+}
+
+/** What the call screen and the buttons of the ring tell the main process. */
+class CallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
+        ANSWERED -> context.orbit.ringer.answered()
+        DECLINED -> context.orbit.ringer.declined()
+        REFUSED -> context.orbit.ringer.refused()
+        NOTE -> context.orbit.note("Call: " + intent.getStringExtra("words").orEmpty())
+        else -> Unit
+    }
+
+    companion object {
+        const val ANSWERED = "answered"
+        const val DECLINED = "declined"
+        const val REFUSED = "refused"
+        private const val NOTE = "note"
+
+        /** The process of a call has no log of its own. Never a name, a number or an address with one in it. */
+        fun note(context: Context, words: String) = context.sendBroadcast(Intent(context, CallReceiver::class.java).setAction(NOTE).putExtra("words", words))
+    }
+}
+
+/** Holds the page in the process of calls while it rings. */
+class RingService : Service() {
+    override fun onBind(intent: Intent): IBinder {
+        Callee.from(intent)?.let { Carriers.open(this, it.account, it.self, it.peer, incoming = true, it.video) }
+        return Binder()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val line = Carriers.current
+        if (intent?.action == DECLINE && line != null && !Carriers.taken) line.refuse {
+            stopSelf()
+            sendBroadcast(Intent(this, CallReceiver::class.java).setAction(CallReceiver.REFUSED))
+        } else stopSelf()
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        // Nobody answered. Where the call screen has the page, it goes with that.
+        if (!Carriers.taken) Carriers.close { if (!Carriers.taken && Carriers.current == null) Process.killProcess(Process.myPid()) }
+    }
+
+    companion object {
+        const val DECLINE = "decline"
+    }
+}
+
+/** Keeps a call and its microphone while other apps are in front. */
+class CallService : Service() {
+    private var there = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == END) {
+            CallActivity.current?.hangUp() ?: stopSelf()
+            return START_NOT_STICKY
+        }
+        val camera = checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        // Said again when the other one answers, maybe from below another app. Where that fails, the first one stands.
+        runCatching {
+            ServiceCompat.startForeground(
+                this, ID, sign(this, intent?.getStringExtra("name").orEmpty(), intent?.getLongExtra("since", 0) ?: 0),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or if (camera) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0,
+            )
+            there = true
+        }.onFailure { if (!there) stopSelf() }
+        return START_NOT_STICKY
+    }
+
+    companion object {
+        private const val ID = 8
+        private const val CHANNEL = "call"
+        private const val END = "end"
+
+        /** [since] is when the other one came, or 0. */
+        fun begin(context: Context, name: String, since: Long) {
+            runCatching { context.startForegroundService(Intent(context, CallService::class.java).putExtra("name", name).putExtra("since", since)) }
+        }
+
+        fun end(context: Context) {
+            context.stopService(Intent(context, CallService::class.java))
+        }
+
+        fun isBusy(context: Context): Boolean = runCatching { NotificationManagerCompat.from(context).activeNotifications.any { it.id == ID && it.tag == null } }.getOrDefault(false)
+
+        private fun sign(context: Context, name: String, since: Long): android.app.Notification {
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL, "Ongoing call", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null); enableVibration(false); setShowBadge(false) },
+            )
+            val open = PendingIntent.getActivity(context, 4, Intent(context, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+            val end = PendingIntent.getService(context, 5, Intent(context, CallService::class.java).setAction(END), PendingIntent.FLAG_IMMUTABLE)
+            return NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.bell).setContentTitle(name).setContentText(if (since == 0L) "Calling…" else "Ongoing call")
+                .setStyle(NotificationCompat.CallStyle.forOngoingCall(Person.Builder().setName(name.ifBlank { "Call" }).setImportant(true).build(), end)).setContentIntent(open).setOngoing(true)
+                .setCategory(NotificationCompat.CATEGORY_CALL).setOnlyAlertOnce(true).setShowWhen(since != 0L).setUsesChronometer(since != 0L).apply { if (since != 0L) setWhen(since) }.build()
+        }
+    }
+}

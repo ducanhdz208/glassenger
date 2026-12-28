@@ -104,8 +104,11 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_messages", "quote", "TEXT NOT NULL DEFAULT ''"}, // the note that was answered
 	{"orbit_tray", "story", "TEXT NOT NULL DEFAULT ''"},     // by which a note is answered, empty where that is not wanted
 	{"orbit_tray", "ends", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_tray", "audience", "TEXT NOT NULL DEFAULT ''"}, // of the own note, as far as it is known
-	{"orbit_people", "seen", "INTEGER NOT NULL DEFAULT 0"}, // when somebody was certainly there the last time
+	{"orbit_tray", "audience", "TEXT NOT NULL DEFAULT ''"},    // of the own note, as far as it is known
+	{"orbit_people", "seen", "INTEGER NOT NULL DEFAULT 0"},    // when somebody was certainly there the last time
+	{"orbit_chats", "parent", "INTEGER NOT NULL DEFAULT 0"},   // the community
+	{"orbit_chats", "sync_seq", "INTEGER NOT NULL DEFAULT 0"}, // how much of a community chat Facebook has given out
+	{"orbit_chats", "sync_at", "INTEGER NOT NULL DEFAULT 0"},
 	{"orbit_people", "detour", "TEXT NOT NULL DEFAULT ''"}, // a path that leads to the picture, see detour.go
 	{"orbit_chats", "detour", "TEXT NOT NULL DEFAULT ''"},
 	{"orbit_people", "searched", "INTEGER NOT NULL DEFAULT 0"}, // when the backup was last looked through for a chat with them
@@ -123,6 +126,8 @@ INSERT OR IGNORE INTO orbit_notes VALUES ('pictures again', '1');
 -- Up to 0.3.1 reactions were left out.
 UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'reactions again');
 INSERT OR IGNORE INTO orbit_notes VALUES ('reactions again', '1');
+-- Up to 0.10.0 the thumb was shown as the sticker that it is for Facebook.
+UPDATE orbit_messages SET kind = 'Text', text = '👍', url = '' WHERE kind = 'Sticker' AND (url LIKE '%39178562_1505197616293642%' OR url LIKE '%369239%');
 -- Up to 0.9.0 cards had no words.
 UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'cards again')
 	AND id IN (SELECT chat FROM orbit_messages WHERE kind = 'Link' AND text = '');
@@ -199,7 +204,7 @@ func put(tx *sql.Tx, self int64, m message) error {
 		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height, quote, link) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (chat, id) DO UPDATE SET
 			ts = excluded.ts, kind = excluded.kind, text = excluded.text,
-			url = CASE WHEN excluded.url = '' THEN url ELSE excluded.url END,
+			url = CASE WHEN excluded.kind = 'Text' THEN excluded.url WHEN excluded.url = '' THEN url ELSE excluded.url END,
 			link = CASE WHEN excluded.link = '' THEN link ELSE excluded.link END,
 			quote = CASE WHEN excluded.quote = '' THEN quote ELSE excluded.quote END,
 			state = excluded.state, width = excluded.width, height = excluded.height`,
@@ -346,7 +351,7 @@ const moved = `UPDATE orbit_chats SET type = 15, open_id = id, fb_key = 0, folde
 
 // The groups of a community stand among the other chats, as in the app.
 // A group that is moved to encryption gets another number. The old one is shown as long as the new one is not there.
-const lonely = `(c.folder = 'community' AND c.type IN (18, 27) OR c.folder = 'e2ee_cutover' AND c.type = 2 AND NOT EXISTS (
+const lonely = `(c.folder = 'community' AND c.type IN (18, 21, 23, 27) OR c.folder = 'e2ee_cutover' AND c.type = 2 AND NOT EXISTS (
 	SELECT 1 FROM orbit_keys k JOIN orbit_chats o ON o.id = k.chat WHERE k.fb_key = c.id AND o.id <> c.id AND o.activity > 0))`
 
 // hidden folders hold message requests, spam, archived chats and old chats that were replaced by an encrypted one.
@@ -354,7 +359,7 @@ const hidden = `('other', 'spam', 'pending', 'montage', 'hidden', 'legacy', 'dis
 
 func (s *archive) chats() ([]Chat, error) {
 	rows, err := s.db.Query(`
-		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.read_to, c.muted, c.pinned, c.emoji,
+		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.read_to, c.muted, c.pinned, c.emoji, coalesce(f.name, ''), coalesce(f.picture, ''),
 			coalesce(p.name, ''), coalesce(p.picture, ''), coalesce(p.seen, 0), coalesce(own.nick, ''),
 			coalesce(l.sender, 0), coalesce(l.ts, 0), coalesce(l.kind, ''), coalesce(l.text, ''),
 			coalesce(nullif(ln.nick, ''), nullif(lp.first, ''), lp.name, ''),
@@ -367,12 +372,14 @@ func (s *archive) chats() ([]Chat, error) {
 				WHERE m.chat = c.id AND m.person <> ?1 AND q.picture <> '' ORDER BY q.name LIMIT 2)), '')
 		FROM orbit_chats c
 			LEFT JOIN orbit_people p ON p.id = c.id
+			LEFT JOIN orbit_chats f ON f.id = c.parent AND c.parent > 0
 			LEFT JOIN orbit_members own ON own.chat = c.id AND own.person = c.id
 			LEFT JOIN orbit_messages l ON l.chat = c.id AND l.id = (
 				SELECT id FROM orbit_messages WHERE chat = c.id ORDER BY ts DESC, id DESC LIMIT 1)
 			LEFT JOIN orbit_people lp ON lp.id = l.sender
 			LEFT JOIN orbit_members ln ON ln.chat = c.id AND ln.person = l.sender
 		WHERE (c.folder NOT IN `+hidden+` OR `+lonely+`) AND c.activity > 0
+			AND NOT (c.type IN (17, 27) AND EXISTS (SELECT 1 FROM orbit_chats child WHERE child.parent = c.id)) -- the community itself is no chat
 		ORDER BY c.pinned = 0, c.activity DESC`, s.self)
 	if err != nil {
 		return nil, err
@@ -384,8 +391,9 @@ func (s *archive) chats() ([]Chat, error) {
 		var id, readTo, muted, pinned, lastSender, lastTS int64
 		var kind table.ThreadType
 		var c Chat
+		var community, communityPicture string
 		var personName, personPicture, nick, lastKind, lastText, lastName, members, faces string
-		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &readTo, &muted, &pinned, &c.Emoji,
+		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &readTo, &muted, &pinned, &c.Emoji, &community, &communityPicture,
 			&personName, &personPicture, &c.Seen, &nick, &lastSender, &lastTS, &lastKind, &lastText, &lastName, &members, &faces); err != nil {
 			return nil, err
 		}
@@ -396,6 +404,13 @@ func (s *archive) chats() ([]Chat, error) {
 		c.Encrypted = kind.IsWhatsApp()
 		c.Group = !kind.IsOneToOne()
 		c.Name = firstOf(nick, c.Name, personName, members)
+		// Every community has a "Main chat": without the name of the community it says nothing.
+		if community != "" && community != c.Name {
+			c.Name = community + " · " + c.Name
+			if communityPicture != "" {
+				c.Picture, c.Spare = communityPicture, c.Picture
+			}
+		}
 		// Facebook also names a picture for a chat between two people, but that address is often dead. The person's own is the real one.
 		if !c.Group && personPicture != "" {
 			c.Picture, c.Spare = personPicture, c.Picture
@@ -527,7 +542,7 @@ func isChat(kind table.ThreadType) bool {
 	switch kind {
 	case table.ONE_TO_ONE, table.GROUP_THREAD, table.MARKETPLACE, table.ENCRYPTED_OVER_WA_ONE_TO_ONE,
 		table.ENCRYPTED_OVER_WA_GROUP, table.AI_BOT, table.TINCAN_ONE_TO_ONE, table.UNKNOWN_THREAD_TYPE, table.ROOM, table.TINCAN_GROUP_DISAPPEARING,
-		table.TINCAN_ONE_TO_ONE_DISAPPEARING, table.LWG, table.COMMUNITY_GROUP, communityChat, table.DISCOVERABLE_PUBLIC_CHAT, table.DISCOVERABLE_PUBLIC_BROADCAST_CHAT, table.DISCOVERABLE_PUBLIC_CHAT_V2:
+		table.TINCAN_ONE_TO_ONE_DISAPPEARING, table.LWG, table.COMMUNITY_GROUP, communityChat, table.COMMUNITY_PRIVATE_HIDDEN_JOINED_THREAD, table.COMMUNITY_BROADCAST_JOINED_THREAD, table.DISCOVERABLE_PUBLIC_CHAT, table.DISCOVERABLE_PUBLIC_BROADCAST_CHAT, table.DISCOVERABLE_PUBLIC_CHAT_V2:
 		return true
 	}
 	return false

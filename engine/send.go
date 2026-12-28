@@ -185,6 +185,7 @@ func (e *Engine) Seen(chat string) {
 	id := number(chat)
 	go e.guard("faces", func() { e.fetchFaces(id) })
 	go e.guard("cards", func() { e.lookAgain(id) })
+	e.nowReading(id)
 	kind, fbKey := e.store.chatType(id)
 	unread := make(map[waTypes.JID][]waTypes.MessageID)
 	var latest int64

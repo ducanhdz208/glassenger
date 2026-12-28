@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.data
 
+import io.github.ducanhdz208.orbit.orbit
 import java.util.TimeZone
 import android.content.Context
 import android.net.ConnectivityManager
@@ -46,7 +47,7 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /** Talks to Messenger through the Go engine. Everything that waits happens off the main thread. */
-class EngineMessenger(private val context: Context, private val scope: CoroutineScope, account: String) : Messenger, Listener {
+class EngineMessenger(private val context: Context, private val scope: CoroutineScope, private val account: String) : Messenger, Listener {
 
     override val loggedIn = MutableStateFlow<Boolean?>(null)
     override val link = MutableStateFlow(Link())
@@ -121,6 +122,9 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             }
             "chats" -> news.tryEmit(CHATS)
             "people" -> readFriends()
+            "ring voice" -> context.orbit.ringer.heard(account, chat, video = false)
+            "ring video" -> context.orbit.ringer.heard(account, chat, video = true)
+            "ring over" -> context.orbit.ringer.over(chat)
             "typing" -> typing(chat, true)
             "quiet" -> typing(chat, false)
             else -> news.tryEmit(chat)

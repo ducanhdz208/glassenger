@@ -158,14 +158,15 @@ func linkOf(news *events.FBMessage) string {
 	return ""
 }
 
-// lookAgain reads the messages around empty cards once more, for they were stored without words up to 0.9.0.
+// lookAgain reads the messages around empty cards once more, for they were stored without words up to 0.9.0, and those around
+// stickers, which may have been thumbs.
 func (e *Engine) lookAgain(chat int64) {
 	client, _ := e.clients()
 	if _, done := e.seenAgain.LoadOrStore(chat, true); client == nil || done {
 		return
 	}
 	var at int64
-	const empty = `SELECT max(ts) FROM orbit_messages WHERE chat = ? AND kind = 'Link' AND text = '' AND link = '' AND id LIKE 'mid.%'`
+	const empty = `SELECT max(ts) FROM orbit_messages WHERE chat = ? AND (kind = 'Link' AND text = '' AND link = '' OR kind = 'Sticker') AND id LIKE 'mid.%'`
 	if e.store.db.QueryRow(empty, chat).Scan(&at) != nil || at == 0 {
 		return
 	}

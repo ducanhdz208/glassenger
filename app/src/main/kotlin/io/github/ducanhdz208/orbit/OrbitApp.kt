@@ -1,5 +1,9 @@
 package io.github.ducanhdz208.orbit
 
+import io.github.ducanhdz208.orbit.call.Ringer
+import io.github.ducanhdz208.orbit.call.CallBrowser
+import coil3.SingletonImageLoader
+import coil3.ImageLoader
 import java.time.ZoneId
 import java.time.Instant
 import android.widget.Toast
@@ -57,6 +61,7 @@ class OrbitApp : Application() {
     val messenger: Messenger get() = accounts.seat.value.messenger
     val updates by lazy { Updates(this, scope) }
     val bell by lazy { Bell(this) }
+    val ringer by lazy { Ringer(this) }
     val looks by lazy { Looks(this, scope) }
     val settings by lazy { JsonStore(File(filesDir, "settings.json"), Settings.serializer(), Settings(), scope) }
 
@@ -120,6 +125,7 @@ class OrbitApp : Application() {
     fun note(line: String) = synchronized(notes) {
         notes += "${LocalTime.now().withNano(0)} $line"
         while (notes.size > 60) notes.removeFirst()
+        if (BuildConfig.APPLICATION_ID.endsWith(".demo")) android.util.Log.i("Orbit", line)
     }
 
     fun technicalLog(): String {
@@ -164,6 +170,12 @@ class OrbitApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (CallBrowser.isHere()) {
+            // The process of a call: no engine, no connection, and nothing written where the other process writes.
+            SingletonImageLoader.setSafe { ImageLoader.Builder(it).diskCache(null).build() }
+            return
+        }
+        ringer
         registerActivityLifecycleCallbacks(visitors)
         accounts.staying = settings.value.notify
         accounts // opens the database while the first picture is drawn

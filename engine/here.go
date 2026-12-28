@@ -86,6 +86,7 @@ func (e *Engine) showUp() {
 			go e.guard("presence", func() { e.watch(watching, client) })
 		}
 		go e.guard("people", func() { e.follow(watching, client) })
+		go e.guard("communities", func() { e.lookIn(watching, client) })
 	}
 	go e.guard("presence", func() { e.sayPresent(ctx, client) })
 	if secret != nil {

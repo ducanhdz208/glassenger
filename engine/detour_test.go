@@ -65,3 +65,15 @@ func TestADetourOnlyLeadsToPictures(t *testing.T) {
 		}
 	}
 }
+
+func TestAGroupKeepsItsLatestDetour(t *testing.T) {
+	e := open(t)
+	for _, path := range []string{"?a=old", "?a=new"} {
+		e.take(inbox(&table.LSDeleteThenInsertThread{ThreadKey: 900, ThreadType: table.GROUP_THREAD, FolderName: "inbox", LastActivityTimestampMs: 5, ThreadPictureUrl: detourPath + path}))
+	}
+	var detour string
+	_ = e.store.db.QueryRow(`SELECT detour FROM orbit_chats WHERE id = 900`).Scan(&detour)
+	if detour != detourPath+"?a=new" {
+		t.Error(detour)
+	}
+}

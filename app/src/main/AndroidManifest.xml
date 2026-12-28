@@ -14,7 +14,19 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Calls are made in the official app. -->
+    <!-- For calls. The microphone and the camera are asked for with the first one. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- Group calls are made in the official app. -->
     <queries>
         <package android:name="com.facebook.orca" />
     </queries>
@@ -50,6 +62,27 @@
             android:name=".update.UpdateJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- A call has a process of its own, which ends with it: the login is only there for as long as it lasts. -->
+        <activity
+            android:name=".call.CallActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":call"
+            android:showOnLockScreen="true"
+            android:taskAffinity=".call" />
+        <service
+            android:name=".call.CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera"
+            android:process=":call" />
+        <service
+            android:name=".call.RingService"
+            android:exported="false"
+            android:process=":call" />
+        <receiver
+            android:name=".call.CallReceiver"
+            android:exported="false" />
         <service
             android:name=".notify.Stay"
             android:exported="false"

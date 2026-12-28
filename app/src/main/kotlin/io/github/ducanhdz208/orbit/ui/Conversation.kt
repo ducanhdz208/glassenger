@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.call.CallButton
 import io.github.ducanhdz208.orbit.ui.theme.ownWords
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
@@ -262,9 +263,7 @@ private fun Header(chat: Chat, page: com.kyant.backdrop.Backdrop, onBack: () -> 
                 }
             }
         }
-        LiquidButton({ openInMessenger(context, chat) }, page, Modifier.semantics { contentDescription = "Call in Messenger" }, height = 52.dp, padding = 15.dp) {
-            Icon(Icons.Call, null)
-        }
+        CallButton(chat, page)
     }
 }
 
@@ -459,7 +458,7 @@ private fun Photo(message: Message, address: String?, shape: Shape) {
     val sticker = message.kind == Message.STICKER
     // Very long or very wide ones are cut a little, or they would be lines.
     val ratio = if (known) (message.width / message.height.toFloat()).coerceIn(0.5f, 2.4f) else if (sticker) 1f else 0.8f
-    val wide = if (sticker) 130.dp else if (ratio >= 1f) 250.dp else (320.dp * ratio).coerceIn(150.dp, 230.dp)
+    val wide = if (sticker) 108.dp else if (ratio >= 1f) 250.dp else (320.dp * ratio).coerceIn(150.dp, 230.dp)
     val frame = Modifier.width(wide).aspectRatio(ratio)
     Box(if (sticker) frame else frame.clip(shape).background(palette.fill).border(0.7.dp, palette.rule, shape), Alignment.Center) {
         when {
