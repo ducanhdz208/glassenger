@@ -158,6 +158,7 @@ private class Pretend(private val account: String, private val page: String, pri
     override val typing = MutableStateFlow(setOf("${100200300L + 3 * 7717L}"))
     override fun login(cookies: String) { loggedIn.value = true }
     override fun wake() = Unit
+    override fun visible(on: Boolean) = Unit
 
     private var calls: Job? = null
 

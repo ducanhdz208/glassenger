@@ -37,6 +37,7 @@ data class Settings(
     val light: Light = Light.PHONE,
     val autoUpdate: Boolean = true,
     val notify: Boolean = false,
+    val active: Boolean = true, // seen by others as active, and sees them
     val pinLater: Set<String> = emptySet(), // the accounts whose reminder in the chat list was put away
 )
 
@@ -67,6 +68,11 @@ class OrbitApp : Application() {
         )
     }
 
+    fun setActive(on: Boolean) {
+        settings.update { it.copy(active = on) }
+        accounts.visible = on
+    }
+
     fun setNotify(on: Boolean) {
         settings.update { it.copy(notify = on) }
         if (on) bell.begin()
@@ -85,7 +91,7 @@ class OrbitApp : Application() {
     fun technicalLog(): String {
         val app = "Orbit ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER}, Android ${Build.VERSION.RELEASE}, accounts: ${accounts.book.value.list.size}"
         val link = messenger.link.value
-        val state = "${link.state} ${link.detail}, notifications ${settings.value.notify} ${Bell.allowed(this)} ${Stay.mayStay(this)}, encrypted ${link.encrypted} ${link.trouble}, history ${link.history}"
+        val state = "${link.state} ${link.detail}, notifications ${settings.value.notify} ${Bell.allowed(this)} ${Stay.mayStay(this)} (${Stay.report()}), active ${settings.value.active}, encrypted ${link.encrypted} ${link.trouble}, history ${link.history}"
         return listOf(app, state, synchronized(notes) { notes.joinToString("\n") }, messenger.journal()).filter { it.isNotBlank() }.joinToString("\n")
     }
 

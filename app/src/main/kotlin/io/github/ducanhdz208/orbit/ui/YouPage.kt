@@ -133,6 +133,15 @@ fun YouPage() {
             )
         }
 
+        Section("Active status")
+        Card {
+            Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text("Show when you're active", Modifier.weight(1f))
+                LiquidToggle({ settings.active }, app::setActive, rememberCardBackdrop())
+            }
+            Text("Only while you look at Orbit. If you switch it off, you don't see when others are active.", Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp), Type.footnote, palette.secondary)
+        }
+
         Section("Appearance")
         Card {
             LightPicker(settings.light, app::setLight)

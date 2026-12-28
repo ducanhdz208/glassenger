@@ -50,20 +50,23 @@ func (a *applier) chat(key int64) int64 {
 	return id
 }
 
-func (a *applier) person(id int64, name, first, picture string) {
+func (a *applier) person(id int64, name, first string, pictures ...string) {
+	picture, detour := sorted(pictures...)
 	a.run(`
-		INSERT INTO orbit_people (id, name, first, picture) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
+		INSERT INTO orbit_people (id, name, first, picture, detour) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
 			name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END,
 			first = CASE WHEN excluded.first = '' THEN first ELSE excluded.first END,
-			picture = CASE WHEN excluded.picture = '' THEN picture ELSE excluded.picture END`, id, name, first, picture)
+			detour = CASE WHEN excluded.detour = '' THEN detour ELSE excluded.detour END,
+			detour = CASE WHEN excluded.detour = '' THEN detour ELSE excluded.detour END,
+			picture = CASE WHEN excluded.picture = '' THEN picture ELSE excluded.picture END`, id, name, first, picture, detour)
 }
 
 func (a *applier) people(news *table.LSTable) {
 	for _, c := range news.LSVerifyContactRowExists {
-		a.person(c.ContactId, c.Name, c.FirstName, firstOf(c.ProfilePictureUrl, c.ProfilePictureFallbackUrl))
+		a.person(c.ContactId, c.Name, c.FirstName, c.ProfilePictureUrl, c.ProfilePictureFallbackUrl)
 	}
 	for _, c := range news.LSDeleteThenInsertContact {
-		a.person(c.Id, c.Name, c.FirstName, firstOf(c.ProfilePictureLargeUrl, c.ProfilePictureUrl, c.ProfilePictureFallbackUrl))
+		a.person(c.Id, c.Name, c.FirstName, c.ProfilePictureLargeUrl, c.ProfilePictureUrl, c.ProfilePictureFallbackUrl)
 	}
 }
 
@@ -90,10 +93,12 @@ type thread struct {
 	key, activity, readTo, muted   int64
 	kind                           table.ThreadType
 	name, picture, snippet, folder string
+	spare                          string // another address of the picture
 	emoji                          string
 }
 
 func (a *applier) thread(t thread) {
+	picture, detour := sorted(t.picture, t.spare)
 	id := a.chat(t.key)
 	if a.err != nil {
 		return
@@ -105,11 +110,11 @@ func (a *applier) thread(t thread) {
 	}
 	if known.IsWhatsApp() && !t.kind.IsWhatsApp() {
 		// The same people had this chat before it was encrypted. It lends its picture and its past, and nothing else.
-		a.run(`UPDATE orbit_chats SET open_id = ?, picture = CASE WHEN picture = '' THEN ? ELSE picture END WHERE id = ?`, t.key, t.picture, id)
+		a.run(`UPDATE orbit_chats SET open_id = ?, picture = CASE WHEN picture = '' THEN ? ELSE picture END WHERE id = ?`, t.key, picture, id)
 		return
 	}
 	a.run(`
-		INSERT INTO orbit_chats (id, fb_key, type, name, picture, snippet, activity, read_to, folder, muted, emoji) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_chats (id, fb_key, type, name, picture, detour, snippet, activity, read_to, folder, muted, emoji) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			open_id = CASE WHEN excluded.type IN (15, 16) AND type NOT IN (0, 15, 16) THEN id ELSE open_id END,
 			fb_key = excluded.fb_key,
@@ -119,19 +124,19 @@ func (a *applier) thread(t thread) {
 			snippet = CASE WHEN excluded.snippet <> '' AND excluded.activity >= activity THEN excluded.snippet ELSE snippet END,
 			activity = max(activity, excluded.activity),
 			read_to = max(read_to, excluded.read_to)`,
-		id, t.key, int64(t.kind), t.name, t.picture, t.snippet, t.activity, t.readTo, t.folder, t.muted, t.emoji)
+		id, t.key, int64(t.kind), t.name, picture, detour, t.snippet, t.activity, t.readTo, t.folder, t.muted, t.emoji)
 }
 
 func (a *applier) chats(news *table.LSTable) {
 	for _, t := range news.LSDeleteThenInsertThread {
 		a.thread(thread{
-			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: firstOf(t.ThreadPictureUrl, t.ThreadPictureUrlFallback),
+			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: t.ThreadPictureUrl, spare: t.ThreadPictureUrlFallback,
 			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji,
 		})
 	}
 	for _, t := range news.LSUpdateOrInsertThread {
 		a.thread(thread{
-			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: firstOf(t.ThreadPictureUrl, t.ThreadPictureUrlFallback),
+			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: t.ThreadPictureUrl, spare: t.ThreadPictureUrlFallback,
 			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji,
 		})
 	}

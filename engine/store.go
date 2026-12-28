@@ -100,8 +100,10 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_messages", "quote", "TEXT NOT NULL DEFAULT ''"}, // the note that was answered
 	{"orbit_tray", "story", "TEXT NOT NULL DEFAULT ''"},     // by which a note is answered, empty where that is not wanted
 	{"orbit_tray", "ends", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_tray", "audience", "TEXT NOT NULL DEFAULT ''"},  // of the own note, as far as it is known
-	{"orbit_people", "seen", "INTEGER NOT NULL DEFAULT 0"},  // when somebody was certainly there the last time
+	{"orbit_tray", "audience", "TEXT NOT NULL DEFAULT ''"}, // of the own note, as far as it is known
+	{"orbit_people", "seen", "INTEGER NOT NULL DEFAULT 0"}, // when somebody was certainly there the last time
+	{"orbit_people", "detour", "TEXT NOT NULL DEFAULT ''"}, // a path that leads to the picture, see detour.go
+	{"orbit_chats", "detour", "TEXT NOT NULL DEFAULT ''"},
 	{"orbit_people", "asked", "INTEGER NOT NULL DEFAULT 0"}, // when Facebook was last asked for the picture
 }
 
@@ -115,7 +117,10 @@ UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE NOT EXISTS (SELECT 
 INSERT OR IGNORE INTO orbit_notes VALUES ('pictures again', '1');
 -- Up to 0.3.1 reactions were left out.
 UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'reactions again');
-INSERT OR IGNORE INTO orbit_notes VALUES ('reactions again', '1');`
+INSERT OR IGNORE INTO orbit_notes VALUES ('reactions again', '1');
+-- Up to 0.8.0 a detour was taken for the address of a picture.
+UPDATE orbit_people SET detour = picture, picture = '', asked = 0 WHERE picture LIKE '/%';
+UPDATE orbit_chats SET detour = picture, picture = '' WHERE picture LIKE '/%';`
 
 func addColumns(db *sql.DB) error {
 	for _, c := range laterColumns {
@@ -425,6 +430,9 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 		}
 		m.Mine = sender == s.self
 		m.From = fmt.Sprint(sender)
+		if strings.HasPrefix(m.URL, detourPath) {
+			m.URL = secretURL + m.ID // the engine has to fetch it, as it does with encrypted ones
+		}
 		list = append(list, m)
 	}
 	return list, rows.Err()

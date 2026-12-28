@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -338,7 +339,7 @@ func (e *Engine) fetchPictures(ctx context.Context, client *messagix.Client) {
 		return
 	case <-time.After(1500 * time.Millisecond): // the list itself comes first
 	}
-	ids, err := e.store.withoutPicture(time.Now().UnixMilli()-day, 40)
+	ids, err := e.store.withoutPicture(time.Now().UnixMilli()-day, 60)
 	if err != nil {
 		return
 	}
@@ -351,6 +352,7 @@ func (e *Engine) fetchPictures(ctx context.Context, client *messagix.Client) {
 			return
 		}
 	}
+	e.findGroups(ctx, client)
 	var all, with int
 	_ = e.store.db.QueryRow(`SELECT count(*), count(nullif(picture, '')) FROM orbit_people WHERE id IN (SELECT id FROM orbit_chats)`).Scan(&all, &with)
 	e.log.Info().Msg("Pictures known: " + strconv.Itoa(with) + " of " + strconv.Itoa(all))
@@ -359,12 +361,21 @@ func (e *Engine) fetchPictures(ctx context.Context, client *messagix.Client) {
 // askFor asks for one person, as Facebook's own page does, and leaves it a moment before the next. Only an answer
 // counts as asked: after an error the person has their turn again with the next connection.
 func (e *Engine) askFor(ctx context.Context, client *messagix.Client, id int64) bool {
+	if e.find(ctx, client, "orbit_people", id) == nil {
+		_, _ = e.store.db.Exec(`UPDATE orbit_people SET asked = ? WHERE id = ?`, time.Now().UnixMilli(), id)
+		e.listener.Changed("chats", "")
+		time.Sleep(150 * time.Millisecond)
+		return true
+	}
 	news, err := client.ExecuteTasks(ctx, &socket.GetContactsFullTask{ContactID: id})
 	if err != nil {
 		e.log.Err(err).Msg("Could not ask for a picture")
 		return false
 	}
 	e.take(news)
+	if err = e.find(ctx, client, "orbit_people", id); err != nil && !errors.Is(err, errNoDetour) {
+		e.log.Err(err).Msg("Could not find the picture of somebody")
+	}
 	_, _ = e.store.db.Exec(`INSERT INTO orbit_people (id, asked) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET asked = ?2`, id, time.Now().UnixMilli())
 	time.Sleep(200 * time.Millisecond)
 	return true
@@ -395,14 +406,25 @@ func (e *Engine) NoPicture(chat, why string) {
 	e.log.Warn().Msg("A picture did not load: " + why)
 	client, _ := e.clients()
 	id := number(chat)
-	var asked int64
-	if client == nil || e.store.db.QueryRow(`SELECT asked FROM orbit_people WHERE id = ?`, id).Scan(&asked) != nil || asked > time.Now().UnixMilli()-day/4 {
+	if _, again := e.lost.LoadOrStore(id, true); client == nil || again { // once while the app runs
 		return
+	}
+	if strings.Contains(why, "HTTP 4") || strings.Contains(why, "FileNotFound") { // it is gone, and not only out of reach
+		e.writing.Lock()
+		_, _ = e.store.db.Exec(`UPDATE orbit_people SET picture = '' WHERE id = ?`, id)
+		_, _ = e.store.db.Exec(`UPDATE orbit_chats SET picture = '' WHERE id = ?`, id)
+		e.writing.Unlock()
 	}
 	go e.guard("pictures", func() {
 		ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
 		defer cancel()
+		if kind, _ := e.store.chatType(id); kind == table.GROUP_THREAD || kind == table.ENCRYPTED_OVER_WA_GROUP {
+			_ = e.find(ctx, client, "orbit_chats", id)
+			e.listener.Changed("chats", "")
+			return
+		}
 		e.askFor(ctx, client, id)
+		e.listener.Changed("people", "")
 	})
 }
 

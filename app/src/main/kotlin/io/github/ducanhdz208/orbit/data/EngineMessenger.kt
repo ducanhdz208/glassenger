@@ -61,6 +61,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     /** Whether somebody looks at the app. One after the other, or the engine might hear the earlier word last. */
     private val looked = MutableStateFlow(true)
 
+    private val shown = MutableStateFlow(true)
     private var goodNight: Job? = null
     private val starting = Mutex()
 
@@ -97,11 +98,12 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             }
         }
         scope.launch(Dispatchers.IO) { looked.collect { engine.await().look(it) } }
+        scope.launch(Dispatchers.IO) { shown.collect { engine.await().visible(it) } }
         // Coming back from a tunnel should not take a tap.
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    if (awake && link.value.state == Link.OFFLINE) scope.launch(Dispatchers.IO) { connect() }
+                    if (awake && link.value.state == Link.OFFLINE) patience()
                 }
             },
         )
@@ -187,11 +189,27 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override fun doze() = connected(looking = false)
 
+    override fun visible(on: Boolean) {
+        shown.value = on
+    }
+
     private fun connected(looking: Boolean) {
         awake = true
         goodNight?.cancel()
         looked.value = looking
-        if (link.value.state in listOf(Link.OFF, Link.OFFLINE)) scope.launch(Dispatchers.IO) { connect() }
+        // The engine finds its own way back after a short break, and much faster than by starting anew.
+        if (link.value.state == Link.OFF) scope.launch(Dispatchers.IO) { connect() }
+        if (link.value.state == Link.OFFLINE) patience()
+    }
+
+    private var waiting: Job? = null
+
+    private fun patience() {
+        if (waiting?.isActive == true) return
+        waiting = scope.launch(Dispatchers.IO) {
+            delay(6_000)
+            if (awake && link.value.state == Link.OFFLINE) connect()
+        }
     }
 
     /** Hangs up a while after the app was left: a connection that nobody looks at only drains the battery. */
@@ -220,6 +238,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             startedWith = cookies
             startedAt = now
             engine.await().look(looked.value)
+            engine.await().visible(shown.value)
             runCatching { engine.await().start(cookies) }.onFailure { link.value = Link(Link.LOGIN, it.message.orEmpty()) }
         }
     }

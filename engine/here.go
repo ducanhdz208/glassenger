@@ -46,10 +46,26 @@ func (e *Engine) Look(on bool) {
 	}
 }
 
+// Visible tells whether the person wants to be seen as active. As in Messenger, who does not want that does not see others either.
+func (e *Engine) Visible(on bool) {
+	e.lock.Lock()
+	changed := e.hidden == on
+	e.hidden = !on
+	if changed && e.unwatch != nil {
+		e.unwatch() // to begin again in the other way
+		e.unwatch = nil
+	}
+	e.lock.Unlock()
+	if changed {
+		e.showUp()
+	}
+}
+
+// isAway tells whether Facebook is to believe that nobody is there.
 func (e *Engine) isAway() bool {
 	e.lock.Lock()
 	defer e.lock.Unlock()
-	return e.away
+	return e.away || e.hidden
 }
 
 // showUp brings what others see of the person, and the listening for who is there, in line with whether somebody looks.
@@ -66,7 +82,9 @@ func (e *Engine) showUp() {
 	} else if !e.away && e.unwatch == nil {
 		watching, stop := context.WithCancel(ctx)
 		e.unwatch = stop
-		go e.guard("presence", func() { e.watch(watching, client) })
+		if !e.hidden {
+			go e.guard("presence", func() { e.watch(watching, client) })
+		}
 		go e.guard("people", func() { e.follow(watching, client) })
 	}
 	go e.guard("presence", func() { e.sayPresent(ctx, client) })
@@ -109,7 +127,7 @@ func (e *Engine) watch(ctx context.Context, client *messagix.Client) {
 		if ctx.Err() != nil {
 			return
 		}
-		e.log.Warn().Err(err).Msg("Active status is not coming in")
+		e.result("active status", "not coming in: "+plain(err))
 		if errors.Is(err, errNotWelcome) {
 			return
 		}
@@ -125,9 +143,8 @@ func (e *Engine) watch(ctx context.Context, client *messagix.Client) {
 
 func (e *Engine) listen(ctx context.Context, client *messagix.Client) error {
 	where, device, visible := presenceSettings(client)
-	if !visible {
-		return fmt.Errorf("%w: active status is switched off in Messenger", errNotWelcome)
-	}
+	// The page's own setting is off for people who have it on in the app, so it only goes into the journal.
+	e.log.Info().Msg(fmt.Sprintf("Asking for active status, the page has it on: %v", visible))
 	session := rand.Int64N(1 << 52)
 	address, err := presenceAddress(where, session, device)
 	if err != nil {
@@ -181,7 +198,7 @@ func (e *Engine) converse(line net.Conn, name []byte) error {
 			return err
 		}
 	}
-	e.log.Info().Msg("Listening for who is there")
+	e.result("active status", "listening, nothing heard yet")
 	done := make(chan struct{})
 	defer close(done)
 	acks := make(chan []byte, 16)
@@ -228,7 +245,7 @@ func (e *Engine) converse(line net.Conn, name []byte) error {
 			e.log.Err(err).Msg("Unreadable news about who is there")
 		} else if !told {
 			told = true
-			e.log.Info().Msg(fmt.Sprintf("Facebook told about %d people, %d of them there", people, active))
+			e.result("active status", fmt.Sprintf("told about %d people, %d of them there", people, active))
 		}
 	}
 }
@@ -357,7 +374,7 @@ func hello(self, session int64, device string) []byte {
 	return name
 }
 
-// presenceSettings are what Facebook gave to the page for this. Somebody who has switched off the active status does not see that of others.
+// presenceSettings are what Facebook gave to the page for this.
 func presenceSettings(client *messagix.Client) (where, device string, visible bool) {
 	var page struct {
 		Configs struct {

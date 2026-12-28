@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -75,6 +76,7 @@ type Engine struct {
 	now       status
 	newDevice bool // registering twice in one go would only annoy Facebook
 
+	hidden  bool               // the person does not want to be seen as active, and then does not see others
 	away    bool               // connected, but nobody is looking at the app, see here.go
 	live    context.Context    // of the connection that is online
 	unwatch context.CancelFunc // ends the listening for who is there
@@ -85,6 +87,7 @@ type Engine struct {
 	reading   sync.Mutex // one page of the history at a time
 
 	pictures string   // the folder of opened pictures
+	lost     sync.Map // whose picture did not load
 	opening  sync.Map // one lock for each of them
 
 	writing sync.Mutex // news are stored in the order in which they come
@@ -213,9 +216,11 @@ func (e *Engine) online(ctx context.Context, client *messagix.Client, me types.U
 	if err := e.store.setNote("self", strconv.FormatInt(id, 10)); err != nil {
 		e.log.Err(err).Msg("Could not store the account")
 	}
-	if _, err := e.store.db.Exec(`INSERT INTO orbit_people (id, name, picture) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET
+	picture, detour := sorted(me.GetAvatarURL())
+	if _, err := e.store.db.Exec(`INSERT INTO orbit_people (id, name, picture, detour) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
 		name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END,
-		picture = CASE WHEN picture = '' THEN excluded.picture ELSE picture END`, id, me.GetName(), me.GetAvatarURL()); err != nil {
+		detour = CASE WHEN excluded.detour = '' THEN detour ELSE excluded.detour END,
+		picture = CASE WHEN picture = '' THEN excluded.picture ELSE picture END`, id, me.GetName(), picture, detour); err != nil {
 		e.log.Err(err).Msg("Could not store the name of the account")
 	}
 	if first != nil {
@@ -328,7 +333,23 @@ func (e *Engine) Messages(chat string, limit int) (string, error) {
 }
 
 // Log is a short technical journal without names or messages.
-func (e *Engine) Log() string { return e.lines.String() }
+func (e *Engine) Log() string {
+	var lines []string
+	for _, name := range results { // these may have happened long before the oldest line
+		if text := e.store.note(name); text != "" {
+			lines = append(lines, "last "+name+": "+text)
+		}
+	}
+	return strings.Join(append(lines, e.lines.String()), "\n")
+}
+
+// results are kept over a restart, because each is only asked for now and then.
+var results = []string{"row of people", "active status"}
+
+func (e *Engine) result(name, text string) {
+	e.log.Info().Msg(name + ": " + text)
+	_ = e.store.setNote(name, time.Now().Format("02.01. 15:04 ")+tidy(text))
+}
 
 // Forget logs out: this device at Facebook's encrypted chats, and everything stored on the phone.
 func (e *Engine) Forget() error {

@@ -34,6 +34,13 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
             follow()
         }
 
+    /** Whether others may see that the person is there. */
+    var visible = true
+        set(value) {
+            field = value
+            synchronized(open) { open.values.toList() }.forEach { it.visible(value) }
+        }
+
     /** Whether new messages are to be announced, which takes a connection all the time. */
     var staying = false
         set(value) {
@@ -86,6 +93,7 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
     private fun seat(key: String): Seat = synchronized(open) {
         Seat(key, open.getOrPut(key) {
             makeMessenger(context, scope, key).also { messenger ->
+                messenger.visible(context.orbit.settings.value.active)
                 scope.launch {
                     messenger.me.filter { it.id.isNotEmpty() }.collect { me -> store.update { it.named(key, me) } }
                 }

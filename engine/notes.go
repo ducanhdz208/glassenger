@@ -291,7 +291,7 @@ func (e *Engine) fetchPeople(ctx context.Context, client *messagix.Client, every
 	_ = e.store.setNote("people asked", strconv.FormatInt(time.Now().UnixMilli(), 10))
 	people, err := readTray(ctx, client)
 	if err != nil {
-		e.log.Err(err).Msg("Could not ask for the people above the chats")
+		e.result("row of people", "not told: "+plain(err))
 		return
 	}
 	notes := make(map[int64]note)
@@ -322,7 +322,7 @@ func (e *Engine) fetchPeople(ctx context.Context, client *messagix.Client, every
 		e.log.Err(err).Msg("Could not store the people above the chats")
 		return
 	}
-	e.log.Info().Msg(fmt.Sprintf("People above the chats: %d, with something up: %d, notes: %d", len(people), len(up), len(notes)))
+	e.result("row of people", fmt.Sprintf("%d people, %d with something up, %d notes, all read: %v", len(people), len(up), len(notes), whole))
 	if own, err := readOwnNote(ctx, client); err != nil {
 		e.log.Err(err).Msg("Could not ask for the own note")
 	} else {

@@ -14,6 +14,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
@@ -47,7 +48,13 @@ class Stay : Service() {
             return START_NOT_STICKY
         }
         orbit.accounts.follow()
-        if (watching == null) watching = orbit.scope.launch { watch() }
+        if (watching == null) {
+            begun++
+            watching = orbit.scope.launch {
+                launch { tick() }
+                watch()
+            }
+        }
         return START_STICKY
     }
 
@@ -64,6 +71,20 @@ class Stay : Service() {
     private fun sign(words: String): Notification = NotificationCompat.Builder(this, Bell.CONNECTION).setSmallIcon(R.drawable.bell).setContentTitle(words)
         .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setOngoing(true).setSilent(true).build()
 
+    /** Notices when the phone held Orbit still: nothing can come in during that time. */
+    private suspend fun tick() {
+        var last = SystemClock.elapsedRealtime()
+        while (true) {
+            delay(20_000)
+            val now = SystemClock.elapsedRealtime()
+            if (now - last > 60_000) {
+                still++
+                longest = maxOf(longest, (now - last) / 1000)
+            }
+            last = now
+        }
+    }
+
     override fun onDestroy() {
         watching?.cancel()
         watching = null
@@ -71,6 +92,13 @@ class Stay : Service() {
 
     companion object {
         private const val ID = 1
+
+        @Volatile private var begun = 0
+        @Volatile private var still = 0
+        @Volatile private var longest = 0L
+
+        /** For the technical log. */
+        fun report(): String = if (begun == 0) "not staying" else "staying, begun $begun, held still $still times, longest ${longest}s"
 
         /** Android refuses this at some moments, for instance when the app was closed for long. The next look at the app makes up for it. */
         fun follow(context: Context, on: Boolean) {

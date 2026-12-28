@@ -35,6 +35,7 @@ type media struct {
 	Path   string `json:"path,omitempty"`
 	Object string `json:"object,omitempty"`
 	Fetch  string `json:"fetch,omitempty"` // stickers from Facebook's shop have only a number
+	Detour string `json:"-"`               // of a picture in a chat that is not encrypted
 	Key    []byte `json:"key,omitempty"`
 	SHA    []byte `json:"sha,omitempty"`
 	Enc    []byte `json:"enc,omitempty"`
@@ -94,9 +95,12 @@ var fetching = make(chan struct{}, 3) // no more than three at a time
 
 // Media fetches and opens the picture of an encrypted message and tells the name of the file with it.
 func (e *Engine) Media(chat, id string) (string, error) {
-	var text string
+	var text, detour string
 	if err := e.store.db.QueryRow(`SELECT data FROM orbit_media WHERE chat = ? AND id = ?`, number(chat), id).Scan(&text); err != nil {
-		return "", errors.New("this picture is not known")
+		text = "{}"
+		if e.store.db.QueryRow(`SELECT url FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), id).Scan(&detour) != nil || !strings.HasPrefix(detour, detourPath) {
+			return "", errors.New("this picture is not known")
+		}
 	}
 	name := sha256.Sum256([]byte(chat + "/" + id))
 	file := filepath.Join(e.pictures, hex.EncodeToString(name[:16]))
@@ -112,6 +116,7 @@ func (e *Engine) Media(chat, id string) (string, error) {
 	if err := json.Unmarshal([]byte(text), &m); err != nil {
 		return "", err
 	}
+	m.Detour = detour
 	fetching <- struct{}{}
 	defer func() { <-fetching }()
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 60*time.Second)
@@ -138,6 +143,13 @@ func (e *Engine) download(ctx context.Context, chat, id string, m *media) ([]byt
 	}
 	if m.Fetch != "" {
 		return fetchSticker(ctx, client, m.Fetch)
+	}
+	if m.Detour != "" {
+		address, picture, err := e.followDetour(ctx, client, m.Detour)
+		if err != nil || picture != nil {
+			return picture, err
+		}
+		return fetchPlain(ctx, address)
 	}
 	if secret == nil || !secret.WaitForConnection(15*time.Second) {
 		return nil, errors.New("encrypted chats are not connected")
@@ -171,7 +183,12 @@ func fetchSticker(ctx context.Context, client *messagix.Client, id string) ([]by
 	if err != nil {
 		return nil, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, found.URL, nil)
+	return fetchPlain(ctx, found.URL)
+}
+
+// fetchPlain loads a picture that needs no login.
+func fetchPlain(ctx context.Context, address string) ([]byte, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -181,9 +198,9 @@ func fetchSticker(ctx context.Context, client *messagix.Client, id string) ([]by
 	}
 	defer answer.Body.Close()
 	if answer.StatusCode != http.StatusOK {
-		return nil, errors.New("the sticker's server said " + strconv.Itoa(answer.StatusCode))
+		return nil, errors.New("the picture's server said " + strconv.Itoa(answer.StatusCode))
 	}
-	return io.ReadAll(io.LimitReader(answer.Body, 8<<20))
+	return io.ReadAll(io.LimitReader(answer.Body, 24<<20))
 }
 
 // tidyPictures deletes opened pictures that nobody has looked at for a while. They can be fetched again.

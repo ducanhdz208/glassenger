@@ -163,6 +163,9 @@ interface Messenger {
     /** Connected for new messages, but nobody is looking, and others don't see the person as active. */
     fun doze()
 
+    /** Whether others may see that the person is there. Who does not want that does not see others either. */
+    fun visible(on: Boolean)
+
     /** Hangs up, after a while or [atOnce]. */
     fun rest(atOnce: Boolean = false)
     fun reconnect()
