@@ -56,7 +56,7 @@ private class Pretend(private val account: String, private val page: String) : M
     private val minute = 60_000L
 
     override val loggedIn = MutableStateFlow<Boolean?>(true)
-    override val me = MutableStateFlow(if (account.isEmpty()) Me("11", "Main Account") else Me("29", "Second Account"))
+    override val me = MutableStateFlow(if (account.isEmpty()) Me("11", "Main Account", page) else Me("29", "Second Account"))
     override val link = MutableStateFlow(Link(Link.ONLINE, encrypted = true, history = Link.LOCKED))
     override val chats = MutableStateFlow<List<Chat>?>(null)
     private val said = MutableStateFlow<Map<String, List<Message>>>(emptyMap())

@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Field
 import io.github.ducanhdz208.orbit.core.Link
@@ -52,6 +54,7 @@ import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Orb
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.ball
+import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlin.math.roundToInt
@@ -141,6 +144,10 @@ private fun Floating(chat: Chat, spot: Spot, onOpen: (Chat) -> Unit) {
 @Composable
 private fun You(link: Link, onClick: () -> Unit) {
     val palette = LocalPalette.current
+    val app = LocalContext.current.orbit
+    val book by app.accounts.book.collectAsStateWithLifecycle()
+    val me = book.current.me
+    val away = link.state in listOf(Link.OFFLINE, Link.OFF)
     val connecting = link.state == Link.CONNECTING
     val turn = if (connecting) {
         rememberInfiniteTransition("connecting").animateFloat(0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), "turn")
@@ -169,7 +176,12 @@ private fun You(link: Link, onClick: () -> Unit) {
         Alignment.Center,
     ) {
         Box(Modifier.size(52.dp).clip(CircleShape).ball(palette.accent.let { if (it.size == 1) it + it else it }), Alignment.Center) {
-            Text(if (link.state in listOf(Link.OFFLINE, Link.OFF)) "Off" else "You", style = Type.footnoteStrong, color = palette.onAccent)
+            // Seen until the picture is there, and when there is none.
+            Text(if (away) "Off" else "You", style = Type.footnoteStrong, color = palette.onAccent)
+            if (me.picture.isNotEmpty()) AsyncImage(
+                rememberPicture(me.picture), null, Modifier.fillMaxSize().graphicsLayer { alpha = if (away) 0.45f else 1f },
+                onError = { app.messenger.noPicture(me.id, "one's own") }, contentScale = ContentScale.Crop,
+            )
         }
     }
 }
