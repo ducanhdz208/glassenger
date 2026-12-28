@@ -1,0 +1,117 @@
+@file:OptIn(ExperimentalSharedTransitionApi::class)
+
+package io.github.ducanhdz208.orbit.ui
+
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.theme.GlowTheme
+import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+import io.github.ducanhdz208.orbit.ui.theme.Tint
+import io.github.ducanhdz208.orbit.ui.theme.TintedTheme
+import io.github.ducanhdz208.orbit.ui.theme.ground
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** Lets the orb that was tapped fly into the chat, and back. */
+class Flight(val stage: SharedTransitionScope, val scene: AnimatedVisibilityScope, val chat: String?)
+
+val LocalFlight = staticCompositionLocalOf<Flight?> { null }
+
+@Composable
+fun Modifier.flies(chat: String): Modifier {
+    val flight = LocalFlight.current
+    if (flight == null || flight.chat != chat) return this
+    return with(flight.stage) { this@flies.sharedElement(rememberSharedContentState(chat), flight.scene) }
+}
+
+@Composable
+fun Root() {
+    val app = LocalContext.current.orbit
+    val settings by app.settings.state.collectAsStateWithLifecycle()
+    GlowTheme(settings.look) {
+        val loggedIn by app.messenger.loggedIn.collectAsStateWithLifecycle()
+        when (loggedIn) {
+            null -> Box(Modifier.fillMaxSize().ground(LocalPalette.current)) // a few milliseconds
+            false -> Welcome()
+            true -> Pages()
+        }
+    }
+}
+
+@Composable
+private fun Pages() {
+    val app = LocalContext.current.orbit
+    val scope = rememberCoroutineScope()
+    val chats by app.messenger.chats.collectAsStateWithLifecycle()
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    // Stays set on the way back, so that the orb knows where to land.
+    var flying by remember { mutableStateOf(open) }
+    val motion = remember { SeekableTransitionState(open) }
+    val saved = rememberSaveableStateHolder()
+
+    LaunchedEffect(open) { if (motion.currentState != open || motion.targetState != open) motion.animateTo(open, tween(TRAVEL)) }
+    PredictiveBackHandler(open != null) { progress ->
+        try {
+            progress.collect { motion.seekTo(it.progress * 0.6f, null) }
+            open = null
+        } catch (e: CancellationException) {
+            scope.launch { motion.animateTo(open, tween(TRAVEL)) }
+            throw e
+        }
+    }
+
+    SharedTransitionLayout(Modifier.fillMaxSize().background(LocalPalette.current.ground)) {
+        rememberTransition(motion, "pages").AnimatedContent(
+            transitionSpec = {
+                if (targetState != null) fadeIn(tween(TRAVEL)) togetherWith fadeOut(tween(TRAVEL / 3))
+                else fadeIn(tween(TRAVEL)) togetherWith fadeOut(tween(TRAVEL / 2))
+            },
+        ) { id ->
+            CompositionLocalProvider(LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying)) {
+                saved.SaveableStateProvider(id ?: "home") {
+                    if (id == null) {
+                        Home(chats) { chat ->
+                            flying = chat.id
+                            open = chat.id
+                        }
+                    } else {
+                        TintedTheme(remember(id) { Tint.of(id) }) {
+                            Conversation(chats?.firstOrNull { it.id == id } ?: Chat(id)) { open = null }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val TRAVEL = 260

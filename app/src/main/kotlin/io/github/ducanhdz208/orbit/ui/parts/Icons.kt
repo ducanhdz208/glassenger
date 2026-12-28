@@ -1,0 +1,58 @@
+package io.github.ducanhdz208.orbit.ui.parts
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+
+/** The app's own symbols, drawn on a 24 by 24 grid with round ends. */
+object Icons {
+
+    private val ink = SolidColor(Color.Black)
+
+    private fun icon(name: String, build: ImageVector.Builder.() -> Unit) =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply(build).build()
+
+    private fun ImageVector.Builder.line(path: String, width: Float = 2.2f) = addPath(
+        addPathNodes(path), stroke = ink, strokeLineWidth = width,
+        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+    )
+
+    private fun ImageVector.Builder.solid(path: String) = addPath(addPathNodes(path), fill = ink)
+
+    private fun circle(x: Float, y: Float, r: Float) =
+        "M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0z"
+
+    val Cross = icon("cross") { line("M6 6L18 18M18 6L6 18", 2.4f) }
+    val Back = icon("back") { line("M15.5 4L7.5 12L15.5 20", 2.4f) }
+    val ArrowUp = icon("send") { line("M12 19.5V5M5.8 11.2L12 5L18.2 11.2", 2.6f) }
+    val Search = icon("search") { line(circle(10.5f, 10.5f, 6.3f) + "M15.3 15.3L20 20", 2.4f) }
+    val Orbit = icon("orbit") {
+        line(circle(12f, 12f, 8.8f), 1.9f)
+        solid(circle(12f, 12f, 4.1f) + circle(18.4f, 6f, 2.7f))
+    }
+    val Chats = icon("chats") { line("M9 6.5H20M9 12H20M9 17.5H20", 2.4f); solid(circle(4.6f, 6.5f, 1.6f) + circle(4.6f, 12f, 1.6f) + circle(4.6f, 17.5f, 1.6f)) }
+    val You = icon("you") { solid(circle(12f, 7.8f, 4.2f) + "M4 19.4a8 6.4 0 0 1 16 0a1.3 1.3 0 0 1 -1.3 1.3H5.3A1.3 1.3 0 0 1 4 19.4z") }
+    val Lock = icon("lock") {
+        line("M8 11V8.2a4 4 0 0 1 8 0V11", 2.2f)
+        solid("M7.2 10.4h9.6a2.4 2.4 0 0 1 2.4 2.4v5.4a2.4 2.4 0 0 1 -2.4 2.4h-9.6a2.4 2.4 0 0 1 -2.4 -2.4v-5.4a2.4 2.4 0 0 1 2.4 -2.4z")
+    }
+    val Call = icon("call") {
+        solid("M7.3 3.6L9.7 7.9a1.6 1.6 0 0 1 -0.35 1.95L8 11a11.6 11.6 0 0 0 5 5l1.15 -1.35a1.6 1.6 0 0 1 1.95 -0.35l4.3 2.4a1.5 1.5 0 0 1 0.7 1.75A3.9 3.9 0 0 1 17.3 21.2C9.6 20.9 3.1 14.4 2.8 6.7A3.9 3.9 0 0 1 5.55 2.9a1.5 1.5 0 0 1 1.75 0.7z")
+    }
+}
+
+/** [label] is what a screen reader says; null when the words beside the icon say it already. */
+@Composable
+fun Icon(icon: ImageVector, label: String?, modifier: Modifier = Modifier, size: Dp = 22.dp, color: Color = LocalPalette.current.ink) =
+    Image(icon, label, modifier.size(size), colorFilter = ColorFilter.tint(color))

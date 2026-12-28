@@ -1,0 +1,123 @@
+package io.github.ducanhdz208.orbit.core
+
+import androidx.compose.runtime.Immutable
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlin.math.ln
+import kotlin.math.min
+
+/** One line of a chat on the screen. [gap] is the room above it in dp. */
+@Immutable
+sealed interface Line {
+    val key: String
+    val gap: Int
+
+    /** Something that was said. [first] starts what one person says in one go, and shows who it is in a group. */
+    data class Said(val message: Message, val first: Boolean, override val gap: Int) : Line {
+        override val key get() = message.id
+    }
+
+    /** A new day, or a long silence. */
+    data class Pause(val label: String, override val gap: Int, override val key: String) : Line
+}
+
+/** Turns messages into lines. The room between them is real time: a quick exchange is tight, a silence is seen. */
+object Talk {
+
+    private const val MINUTE = 60_000L
+    private const val HOUR = 60 * MINUTE
+
+    fun lines(messages: List<Message>, zone: ZoneId, today: LocalDate, locale: Locale = Locale.ENGLISH): List<Line> {
+        val lines = ArrayList<Line>(messages.size + 8)
+        var before: Message? = null
+        var day: LocalDate? = null
+        for (message in messages) {
+            val at = Instant.ofEpochMilli(message.ts).atZone(zone).toLocalDate()
+            val silence = message.ts - (before?.ts ?: message.ts)
+            val paused = at != day || silence >= HOUR
+            if (at != day) {
+                lines += Line.Pause(dayName(at, today, locale), if (before == null) 8 else room(silence), "day ${message.id}")
+            } else if (silence >= HOUR) {
+                lines += Line.Pause(quiet(silence), room(silence), "quiet ${message.id}")
+            }
+            val sameVoice = !paused && before != null && before.mine == message.mine && before.sender == message.sender &&
+                before.kind != Message.INFO && message.kind != Message.INFO
+            val gap = when {
+                paused -> 16
+                sameVoice && silence < 3 * MINUTE -> 4
+                sameVoice -> 10
+                else -> 18
+            }
+            lines += Line.Said(message, !sameVoice, gap)
+            before = message
+            day = at
+        }
+        return lines
+    }
+
+    /** Grows with the silence, but slower and slower: a month needs no page of its own. */
+    internal fun room(silence: Long): Int = min(64, 24 + (8 * ln(1.0 + silence.coerceAtLeast(0) / HOUR.toDouble())).toInt())
+
+    internal fun quiet(silence: Long): String {
+        val hours = silence / HOUR
+        return if (hours == 1L) "1 quiet hour" else "$hours quiet hours"
+    }
+
+    fun dayName(day: LocalDate, today: LocalDate, locale: Locale = Locale.ENGLISH): String = when (ChronoUnit.DAYS.between(day, today)) {
+        0L -> "Today"
+        1L -> "Yesterday"
+        in 2L..6L -> day.format(DateTimeFormatter.ofPattern("EEEE", locale))
+        else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "EEE d MMM" else "d MMM yyyy", locale))
+    }
+
+    /** The time in the chat list: a clock today, a day before that. */
+    fun shortTime(ts: Long, zone: ZoneId, today: LocalDate, locale: Locale = Locale.ENGLISH): String {
+        val at = Instant.ofEpochMilli(ts).atZone(zone)
+        return when (ChronoUnit.DAYS.between(at.toLocalDate(), today)) {
+            0L -> clock(ts, zone)
+            in 1L..6L -> at.format(DateTimeFormatter.ofPattern("EEE", locale))
+            else -> at.format(DateTimeFormatter.ofPattern("d MMM", locale))
+        }
+    }
+
+    fun clock(ts: Long, zone: ZoneId): String = Instant.ofEpochMilli(ts).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))
+
+    /** One to three emoji and nothing else are shown large. */
+    fun isEmojiOnly(text: String): Boolean {
+        if (text.isEmpty() || text.length > 24) return false
+        var pictures = 0
+        var index = 0
+        var joined = false
+        while (index < text.length) {
+            val point = text.codePointAt(index)
+            index += Character.charCount(point)
+            when {
+                point == 0x200D -> joined = true
+                point == 0xFE0F || point in 0x1F3FB..0x1F3FF || point == ' '.code -> Unit
+                point in 0x1F1E6..0x1F1FF -> { if (!joined) pictures++; joined = !joined } // two letters make a flag
+                point in 0x1F300..0x1FAFF || point in 0x2600..0x27BF || point in 0x2B00..0x2BFF -> { if (!joined) pictures++; joined = false }
+                else -> return false
+            }
+        }
+        return pictures in 1..3
+    }
+}
+
+/** Finds chats by the beginning of any word, with or without accents: "duc" finds "Đức". */
+fun search(chats: List<Chat>, words: String): List<Chat> {
+    val wanted = plain(words).split(' ').filter { it.isNotEmpty() }
+    if (wanted.isEmpty()) return chats
+    return chats.filter { chat ->
+        val parts = plain(chat.title).split(' ', '-', ',').filter { it.isNotEmpty() }
+        wanted.all { want -> parts.any { it.startsWith(want) } }
+    }
+}
+
+private val marks = Regex("\\p{Mn}+")
+
+private fun plain(text: String): String =
+    marks.replace(java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD), "").replace('đ', 'd')

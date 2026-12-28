@@ -1,0 +1,188 @@
+package io.github.ducanhdz208.orbit.update
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageInstaller.SessionParams
+import android.content.pm.PackageManager
+import android.util.Log
+import io.github.ducanhdz208.orbit.BuildConfig
+import io.github.ducanhdz208.orbit.data.JsonStore
+import io.github.ducanhdz208.orbit.orbit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.IOException
+
+/** Where the app stands with new versions. */
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object Current : UpdateState
+    data class Available(val release: Release) : UpdateState
+    data class Downloading(val release: Release, val share: Float) : UpdateState
+    data class Installing(val release: Release) : UpdateState
+    data class Failed(val at: Step) : UpdateState
+
+    enum class Step { LOOKING, LOADING, INSTALLING }
+}
+
+@Serializable
+data class UpdateMemory(val checkedAt: Long = 0)
+
+/**
+ * Keeps Orbit up to date from its releases on GitHub. Android puts a new version in only if it is signed with the
+ * same key as this one, and leaves the chats and the login where they are.
+ */
+class Updates(private val context: Context, private val scope: CoroutineScope) {
+
+    private val memory = JsonStore(File(context.filesDir, "updates.json"), UpdateMemory.serializer(), UpdateMemory(), scope)
+    private val current = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val state: StateFlow<UpdateState> = current.asStateFlow()
+    private val asked = MutableStateFlow<Intent?>(null)
+    private val busy = Mutex()
+
+    /** The installation that Android is busy with. */
+    @Volatile
+    private var session = NONE
+
+    /** Android's own "Update this app?" window. It waits here until the screen has opened it. */
+    val question: StateFlow<Intent?> = asked.asStateFlow()
+
+    fun questionShown() {
+        asked.value = null
+    }
+
+    /** Android asks once per app whether it may install others, even new versions of itself. */
+    fun mayInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    fun look() {
+        scope.launch { check() }
+    }
+
+    fun installNow(release: Release) {
+        scope.launch { install(release) }
+    }
+
+    /** Somebody just left the app: a good moment, because installing closes it. */
+    fun whenLeft() {
+        val waiting = current.value as? UpdateState.Available
+        if (waiting == null && System.currentTimeMillis() - memory.value.checkedAt < 60 * 60_000L) return
+        scope.launch { updateQuietly() }
+    }
+
+    /** Nobody is looking, so it either works without a question or waits for a tap on the page about updates. */
+    suspend fun updateQuietly() {
+        if (!context.orbit.settings.value.autoUpdate) return
+        val release = check() ?: return
+        if (mayInstall() && !context.orbit.inView) install(release)
+    }
+
+    /** Looks for a new version. Null means that there is none, or that it can't be told now. */
+    private suspend fun check(): Release? {
+        if (!busy.tryLock()) return null
+        val before = current.value
+        try {
+            current.value = UpdateState.Checking
+            val release = Releases.latest()
+            memory.update { it.copy(checkedAt = System.currentTimeMillis()) }
+            val fresh = release?.takeIf { isNewer(it.version, BuildConfig.VERSION_NAME) }
+            current.value = fresh?.let(UpdateState::Available) ?: UpdateState.Current
+            return fresh
+        } catch (e: CancellationException) {
+            current.value = before // or it would say "Checking" for ever
+            throw e
+        } catch (e: IOException) {
+            Log.w("Orbit", "Could not look for a new version", e)
+            current.value = UpdateState.Failed(UpdateState.Step.LOOKING)
+            return null
+        } finally {
+            busy.unlock()
+        }
+    }
+
+    /** Fetches [release] and hands it to Android, which closes the app and puts the new one in its place. */
+    private suspend fun install(release: Release) {
+        if (!busy.tryLock()) return
+        try {
+            current.value = UpdateState.Downloading(release, 0f)
+            val apk = File(context.cacheDir, "update.apk")
+            Releases.download(release, apk) { current.value = UpdateState.Downloading(release, it) }
+            current.value = UpdateState.Installing(release)
+            withContext(Dispatchers.IO) { handOver(apk) }
+        } catch (e: CancellationException) {
+            current.value = UpdateState.Available(release)
+            throw e
+        } catch (e: Exception) { // Android has many ways to refuse, and none of them may stop the app
+            Log.w("Orbit", "Could not install the new version", e)
+            val loading = current.value is UpdateState.Downloading
+            current.value = UpdateState.Failed(if (loading) UpdateState.Step.LOADING else UpdateState.Step.INSTALLING)
+        } finally {
+            busy.unlock()
+        }
+    }
+
+    private fun handOver(apk: File) {
+        val info = context.packageManager.getPackageArchiveInfo(apk.path, PackageManager.PackageInfoFlags.of(0))
+        if (info?.packageName != context.packageName) throw IOException("Not Orbit")
+        val installer = context.packageManager.packageInstaller
+        // A question that nobody answered is out of date now.
+        for (old in installer.mySessions) installer.abandonSession(old.sessionId)
+        val params = SessionParams(SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(apk.length())
+            setRequireUserAction(SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        session = id
+        installer.openSession(id).use { open ->
+            open.openWrite("orbit.apk", 0, apk.length()).use { out ->
+                apk.inputStream().use { it.copyTo(out) }
+                open.fsync(out)
+            }
+            val report = PendingIntent.getBroadcast(
+                context, 0, Intent(context, InstallReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE, // Android adds the result
+            )
+            open.commit(report.intentSender)
+        }
+        apk.delete()
+    }
+
+    /** Android's report on an installation. */
+    internal fun report(news: Intent) {
+        val about = news.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, NONE)
+        if (session != NONE && session != about) return // an older one, which was given up
+        when (val status = news.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_SUCCESS -> Unit // the new version is about to start
+            // Shown when the app is open again.
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> asked.value = news.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+            else -> {
+                Log.w("Orbit", "Not installed: $status ${news.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+                questionShown()
+                val release = (current.value as? UpdateState.Installing)?.release ?: return
+                val byPerson = status == PackageInstaller.STATUS_FAILURE_ABORTED
+                current.value =
+                    if (byPerson) UpdateState.Available(release) else UpdateState.Failed(UpdateState.Step.INSTALLING)
+            }
+        }
+    }
+
+    private companion object {
+        const val NONE = -1
+    }
+}
+
+class InstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = context.orbit.updates.report(intent)
+}

@@ -1,0 +1,99 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+// Build output stays out of the project folder.
+layout.buildDirectory = File(System.getProperty("user.home"), "Library/Caches/orbit-build/app")
+
+// The release key lies outside the repository. Only an app signed with it can be updated.
+val releaseKey = Properties().apply {
+    val file = File(System.getProperty("user.home"), ".android/orbit-release.properties")
+    if (file.exists()) file.inputStream().use(::load)
+}
+
+android {
+    namespace = "io.github.ducanhdz208.orbit"
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    buildToolsVersion = "36.0.0"
+
+    defaultConfig {
+        applicationId = "io.github.ducanhdz208.orbit"
+        minSdk = 33 // Liquid Glass bends light with AGSL shaders, which need Android 13.
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+        // -PtryVersion=0.1.1 makes a newer one, for trying out an update.
+        providers.gradleProperty("tryVersion").orNull?.let { versionName = it; versionCode = 2 }
+        ndk { abiFilters += "arm64-v8a" }
+        buildConfigField("String", "UPDATE_SERVER", "\"https://api.github.com\"")
+    }
+
+    signingConfigs {
+        if (releaseKey.isNotEmpty()) create("release") {
+            storeFile = File(releaseKey.getProperty("storeFile"))
+            storePassword = releaseKey.getProperty("storePassword")
+            keyAlias = releaseKey.getProperty("keyAlias")
+            keyPassword = releaseKey.getProperty("keyPassword")
+        }
+    }
+
+    buildTypes {
+        debug { applicationIdSuffix = ".debug" }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+        // The release with made-up chats, for pictures and for measuring speed without an account.
+        create("demo") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".demo"
+            matchingFallbacks += "release"
+            // A stand-in for GitHub on the computer, for trying out an update.
+            buildConfigField("String", "UPDATE_SERVER", "\"http://127.0.0.1:8765\"")
+        }
+    }
+
+    sourceSets.getByName("demo") { kotlin.directories.add("src/debug/kotlin") }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // The engine is large; compressed, an update is a third of the download.
+    packaging.jniLibs.useLegacyPackaging = true
+}
+
+kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17 } }
+
+dependencies {
+    implementation(files("libs/engine.aar")) // made by engine/build.sh
+    implementation(libs.androidx.core)
+    implementation(libs.activity.compose)
+    implementation(libs.lifecycle.runtime.compose)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.ui)
+    implementation(libs.coroutines.android)
+    implementation(libs.serialization.json)
+    implementation(libs.backdrop)
+    implementation(libs.kyant.shapes)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network)
+    implementation(libs.profileinstaller)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
+}

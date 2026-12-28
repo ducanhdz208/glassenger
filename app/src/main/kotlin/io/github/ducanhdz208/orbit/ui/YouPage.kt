@@ -1,0 +1,176 @@
+package io.github.ducanhdz208.orbit.ui
+
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.ducanhdz208.orbit.BuildConfig
+import io.github.ducanhdz208.orbit.core.Link
+import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.glass.LiquidToggle
+import io.github.ducanhdz208.orbit.ui.parts.Card
+import io.github.ducanhdz208.orbit.ui.parts.LookPicker
+import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
+import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+import io.github.ducanhdz208.orbit.ui.theme.Look
+import io.github.ducanhdz208.orbit.ui.theme.Type
+import io.github.ducanhdz208.orbit.update.UpdateState
+import kotlinx.coroutines.launch
+
+@Composable
+fun YouPage() {
+    val context = LocalContext.current
+    val app = context.orbit
+    val palette = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
+    val settings by app.settings.state.collectAsStateWithLifecycle()
+    val link by app.messenger.link.collectAsStateWithLifecycle()
+    val update by app.updates.state.collectAsStateWithLifecycle()
+    var resumed by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed++ }
+    val mayInstall = remember(resumed) { app.updates.mayInstall() }
+    var leaving by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = topRoom(), bottom = bottomRoom()),
+        Arrangement.spacedBy(10.dp),
+    ) {
+        PageTitle("You", Modifier.padding(start = 4.dp))
+
+        Section("Connection")
+        Card {
+            Fact("Messenger", connection(link))
+            Rule()
+            Fact("Encrypted chats", if (link.encrypted) "Connected" else if (link.trouble.isNotEmpty()) "Not connected" else "Waiting")
+            if (link.trouble.isNotEmpty()) Text(link.trouble, Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp), Type.footnote, palette.secondary)
+        }
+        Trouble()
+
+        Section("Colours")
+        LookPicker(settings.look, ::nameOf, { look -> app.settings.update { it.copy(look = look) } })
+
+        Section("Updates")
+        Card {
+            Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text("Install by itself", Modifier.weight(1f))
+                LiquidToggle({ settings.autoUpdate }, { on -> app.settings.update { it.copy(autoUpdate = on) } }, rememberCardBackdrop())
+            }
+            if (settings.autoUpdate && !mayInstall) {
+                Rule()
+                Action("Allow Orbit to install its updates") {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+                }
+            }
+            Rule()
+            when (val now = update) {
+                is UpdateState.Available -> Action("Update to ${now.release.version}") { app.updates.installNow(now.release) }
+                is UpdateState.Downloading -> Fact("Downloading ${now.release.version}", "${(now.share * 100).toInt()}%")
+                is UpdateState.Installing -> Fact("Installing ${now.release.version}", "")
+                UpdateState.Checking -> Fact("Version ${BuildConfig.VERSION_NAME}", "Checking…")
+                UpdateState.Current -> Action("Version ${BuildConfig.VERSION_NAME}", "Up to date", app.updates::look)
+                is UpdateState.Failed -> Action("That didn't work. Try again", tap = app.updates::look)
+                UpdateState.Idle -> Action("Version ${BuildConfig.VERSION_NAME}", "Check now", app.updates::look)
+            }
+        }
+
+        Section("Account")
+        Card {
+            Action("Copy technical log") {
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Orbit log", app.messenger.journal().ifEmpty { "Nothing to report" }))) }
+            }
+            Rule()
+            if (!leaving) Action("Log out", color = palette.danger) { leaving = true } else {
+                Text(
+                    "This deletes all chats from this phone. Encrypted messages that only Orbit has received can't be brought back here.",
+                    Modifier.padding(horizontal = 18.dp).padding(top = 14.dp), Type.subhead, palette.secondary,
+                )
+                Action("Log out and delete", color = palette.danger) { scope.launch { app.messenger.logout() } }
+                Rule()
+                Action("Stay") { leaving = false }
+            }
+        }
+        Text(
+            "Orbit is not made by Meta. It stands on mautrix-meta and is free software under the AGPL.",
+            Modifier.padding(horizontal = 18.dp, vertical = 6.dp), Type.footnote, palette.secondary,
+        )
+    }
+}
+
+private fun nameOf(look: Look) = when (look) {
+    Look.LAMP -> "Lamp"
+    Look.DUSK -> "Dusk"
+    Look.SEA -> "Night sea"
+    Look.AURORA -> "Aurora"
+}
+
+private fun connection(link: Link) = when (link.state) {
+    Link.ONLINE -> "Connected"
+    Link.CONNECTING -> "Connecting…"
+    Link.LOGIN -> "Signed out"
+    Link.CHECK -> "Waiting for you"
+    Link.ERROR -> "Trouble"
+    else -> "Offline"
+}
+
+@Composable
+private fun Section(title: String) =
+    Text(title, Modifier.padding(start = 4.dp, top = 18.dp).semantics { heading() }, Type.title3)
+
+@Composable
+private fun Rule() = Box(Modifier.fillMaxWidth().padding(start = 18.dp).height(0.7.dp).background(LocalPalette.current.rule))
+
+@Composable
+private fun Fact(name: String, value: String) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Text(name, Modifier.weight(1f))
+    Text(value, color = LocalPalette.current.secondary)
+}
+
+@Composable
+private fun Action(name: String, value: String = "", tap: () -> Unit) = Action(name, value, Color.Unspecified, tap)
+
+@Composable
+private fun Action(name: String, value: String = "", color: Color, tap: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = tap).heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Text(name, Modifier.weight(1f), color = color)
+    if (value.isNotEmpty()) Text(value, color = LocalPalette.current.secondary)
+}

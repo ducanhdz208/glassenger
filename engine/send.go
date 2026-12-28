@@ -1,0 +1,277 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCommon"
+	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
+	"go.mau.fi/whatsmeow/proto/waMsgApplication"
+	waTypes "go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix/methods"
+	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+)
+
+// The bits of an ID that tell Facebook what kind of device sent an encrypted message. Zero is the web.
+const deviceKindBits = 0x1f << 17
+
+// Send puts a text into a chat. It appears there at once, and its state tells how the sending went.
+func (e *Engine) Send(chat, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	id := number(chat)
+	kind, _ := e.store.chatType(id)
+	otid := methods.GenerateEpochID()
+	m := message{Chat: id, Sender: e.store.self, TS: time.Now().UnixMilli(), Kind: kindText, Text: text, State: stateSending}
+	if kind.IsWhatsApp() {
+		m.ID = strconv.FormatInt(otid&^deviceKindBits, 10)
+	} else {
+		m.OTID = strconv.FormatInt(otid, 10)
+		m.ID = "local:" + m.OTID
+	}
+	e.writing.Lock()
+	err := e.store.putMessage(m, kind)
+	e.writing.Unlock()
+	if err != nil {
+		return fmt.Errorf("could not store the message: %w", err)
+	}
+	e.listener.Changed("messages", chat)
+	e.listener.Changed("chats", "")
+	go e.guard("sending", func() { e.deliver(m, kind) })
+	return nil
+}
+
+// Again sends a message that failed. It keeps its ID, so it can't arrive twice.
+func (e *Engine) Again(chat, id string) error {
+	m := message{Chat: number(chat), ID: id, Sender: e.store.self, Kind: kindText, State: stateSending}
+	err := e.store.db.QueryRow(`SELECT text, otid FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).Scan(&m.Text, &m.OTID)
+	if err != nil {
+		return errors.New("nothing to send again")
+	}
+	if err = e.store.settle(m.Chat, id, "", 0, stateSending); err != nil {
+		return err
+	}
+	e.listener.Changed("messages", chat)
+	kind, _ := e.store.chatType(m.Chat)
+	go e.guard("sending", func() { e.deliver(m, kind) })
+	return nil
+}
+
+func (e *Engine) deliver(m message, kind table.ThreadType) {
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 45*time.Second)
+	defer cancel()
+	newID, at, err := "", int64(0), error(nil)
+	if kind.IsWhatsApp() {
+		at, err = e.deliverSecret(ctx, m, kind)
+	} else {
+		newID, err = e.deliverOpen(ctx, m)
+		if err == nil {
+			at, _ = methods.ParseMessageID(newID)
+		}
+	}
+	state := stateSent
+	if err != nil {
+		e.log.Err(err).Msg("A message was not sent")
+		state = stateFailed
+	}
+	e.writing.Lock()
+	err = e.store.settle(m.Chat, m.ID, newID, at, state)
+	e.writing.Unlock()
+	if err != nil {
+		e.log.Err(err).Msg("Could not store how the sending went")
+	}
+	e.listener.Changed("messages", strconv.FormatInt(m.Chat, 10))
+}
+
+func (e *Engine) deliverOpen(ctx context.Context, m message) (string, error) {
+	client, _ := e.clients()
+	if client == nil {
+		return "", errors.New("not connected")
+	}
+	if err := client.WaitUntilCanSendMessages(ctx, 15*time.Second); err != nil {
+		return "", err
+	}
+	otid := number(m.OTID)
+	answer, err := client.ExecuteTasks(ctx,
+		&socket.SendMessageTask{
+			ThreadId:         m.Chat,
+			Otid:             otid,
+			Source:           table.MESSENGER_INBOX_IN_THREAD,
+			InitiatingSource: table.FACEBOOK_INBOX,
+			SendType:         table.TEXT,
+			SyncGroup:        1,
+			Text:             m.Text,
+		},
+		&socket.ThreadMarkReadTask{ThreadId: m.Chat, LastReadWatermarkTs: time.Now().UnixMilli(), SyncGroup: 1},
+	)
+	if err != nil {
+		return "", err
+	}
+	return sentID(answer, m.OTID)
+}
+
+// sentID finds the ID that Facebook gave to the message with this otid.
+func sentID(answer *table.LSTable, otid string) (string, error) {
+	for _, done := range answer.LSReplaceOptimsiticMessage {
+		if done.OfflineThreadingId == otid {
+			return done.MessageId, nil
+		}
+	}
+	for _, failed := range answer.LSMarkOptimisticMessageFailed {
+		return "", fmt.Errorf("Facebook refused the message: %s", failed.Message)
+	}
+	for _, failed := range answer.LSHandleFailedTask {
+		return "", fmt.Errorf("Facebook refused the message: %s", failed.Message)
+	}
+	return "", errors.New("Facebook did not confirm the message")
+}
+
+func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.ThreadType) (int64, error) {
+	_, secret := e.clients()
+	if secret == nil || !secret.WaitForConnection(15*time.Second) {
+		return 0, errors.New("encrypted chats are not connected")
+	}
+	content := &waConsumerApplication.ConsumerApplication{
+		Payload: &waConsumerApplication.ConsumerApplication_Payload{
+			Payload: &waConsumerApplication.ConsumerApplication_Payload_Content{
+				Content: &waConsumerApplication.ConsumerApplication_Content{
+					Content: &waConsumerApplication.ConsumerApplication_Content_MessageText{
+						MessageText: &waCommon.MessageText{Text: proto.String(m.Text)},
+					},
+				},
+			},
+		},
+	}
+	answer, err := secret.SendFBMessage(ctx, address(m.Chat, kind), content, &waMsgApplication.MessageApplication_Metadata{},
+		whatsmeow.SendRequestExtra{ID: m.ID})
+	if err != nil {
+		return 0, err
+	}
+	return answer.Timestamp.UnixMilli(), nil
+}
+
+// Seen marks a chat as read, here and for the others in it.
+func (e *Engine) Seen(chat string) {
+	id := number(chat)
+	kind, fbKey := e.store.chatType(id)
+	unread := make(map[waTypes.JID][]waTypes.MessageID)
+	var latest int64
+	rows, err := e.store.db.Query(`
+		SELECT m.id, m.sender, m.ts FROM orbit_messages m JOIN orbit_chats c ON c.id = m.chat
+		WHERE m.chat = ? AND m.ts > c.read_to AND m.sender <> ? ORDER BY m.ts`, id, e.store.self)
+	if err != nil {
+		return
+	}
+	for rows.Next() {
+		var message string
+		var sender int64
+		if rows.Scan(&message, &sender, &latest) == nil {
+			var from waTypes.JID // stays empty between two people
+			if kind == table.ENCRYPTED_OVER_WA_GROUP {
+				from = waTypes.JID{User: strconv.FormatInt(sender, 10), Server: waTypes.MessengerServer}
+			}
+			unread[from] = append(unread[from], message)
+		}
+	}
+	_ = rows.Close()
+	if latest == 0 {
+		_ = e.store.db.QueryRow(`SELECT activity FROM orbit_chats WHERE id = ? AND activity > read_to`, id).Scan(&latest)
+	}
+	if latest == 0 {
+		return
+	}
+	e.writing.Lock()
+	err = e.store.markRead(id, latest)
+	e.writing.Unlock()
+	if err != nil {
+		return
+	}
+	e.listener.Changed("chats", "")
+	go e.guard("reading", func() { e.tellSeen(id, fbKey, latest, kind, unread) })
+}
+
+func (e *Engine) tellSeen(chat, fbKey, latest int64, kind table.ThreadType, unread map[waTypes.JID][]waTypes.MessageID) {
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
+	defer cancel()
+	client, secret := e.clients()
+	key, group := chat, int64(1)
+	if kind.IsWhatsApp() {
+		key, group = fbKey, 95
+		if secret != nil {
+			for sender, ids := range unread {
+				if err := secret.MarkRead(ctx, ids, time.Now(), address(chat, kind), sender); err != nil {
+					e.log.Err(err).Msg("Could not mark encrypted messages as read")
+				}
+			}
+		}
+	}
+	if client == nil || key == 0 || client.WaitUntilCanSendMessages(ctx, 15*time.Second) != nil {
+		return
+	}
+	// Encrypted messages carry whole seconds, Facebook's own list counts in thousandths.
+	if kind.IsWhatsApp() && latest%1000 == 0 {
+		latest += 999
+	}
+	if _, err := client.ExecuteTasks(ctx, &socket.ThreadMarkReadTask{ThreadId: key, LastReadWatermarkTs: latest, SyncGroup: group}); err != nil {
+		e.log.Err(err).Msg("Could not mark a chat as read")
+	}
+}
+
+// Older asks for what came before the oldest stored message. It arrives like any other news.
+func (e *Engine) Older(chat string) error {
+	id := number(chat)
+	kind, _ := e.store.chatType(id)
+	if kind.IsWhatsApp() {
+		return errors.New("Older encrypted messages can't be loaded yet")
+	}
+	client, _ := e.clients()
+	if client == nil {
+		return errors.New("Not connected")
+	}
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
+	defer cancel()
+	var oldest string
+	var ts int64
+	_ = e.store.db.QueryRow(`SELECT id, ts FROM orbit_messages WHERE chat = ? AND id LIKE 'mid.%' ORDER BY ts, id LIMIT 1`, id).Scan(&oldest, &ts)
+	var task socket.Task = &socket.FetchMessagesTask{
+		ThreadKey: id, ReferenceTimestampMs: ts, ReferenceMessageId: oldest, SyncGroup: 1, Cursor: client.GetCursor(1),
+	}
+	if oldest == "" {
+		task = &socket.CreateThreadTask{ThreadFBID: id, SyncGroup: 1}
+	}
+	news, err := client.ExecuteTasks(ctx, task)
+	if err != nil {
+		return errors.New(plain(err))
+	}
+	e.take(news)
+	return nil
+}
+
+// More asks for the next page of the chat list.
+func (e *Engine) More() error {
+	client, _ := e.clients()
+	if client == nil {
+		return errors.New("Not connected")
+	}
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
+	defer cancel()
+	for _, group := range []int64{1, 95} {
+		_, news, err := client.FetchMoreThreads(ctx, group)
+		if err != nil {
+			return errors.New(plain(err))
+		} else if news != nil {
+			e.take(news)
+		}
+	}
+	return nil
+}

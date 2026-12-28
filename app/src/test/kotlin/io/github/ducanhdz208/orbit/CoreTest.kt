@@ -1,0 +1,114 @@
+package io.github.ducanhdz208.orbit
+
+import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.core.Field
+import io.github.ducanhdz208.orbit.core.Line
+import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.Talk
+import io.github.ducanhdz208.orbit.core.search
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+
+class FieldTest {
+    private val phones = listOf(344f to 470f, 344f to 560f, 376f to 600f, 396f to 680f, 464f to 740f, 344f to 330f)
+
+    private fun people(count: Int, seed: Int) = List(count) { "${1000003L * (it + 1) + seed * 7919L}" }
+
+    @Test
+    fun `orbs do not cover each other and stay on the screen`() {
+        for ((width, height) in phones) for (seed in 0 until 5) for (count in 1..Field.room(width, height)) {
+            val spots = Field.place(people(count, seed), width, height)
+            for ((i, a) in spots.withIndex()) {
+                assertTrue("$count on $width x $height leaves at the side", abs(a.x) + a.size / 2 <= width / 2 + 0.5f)
+                assertTrue("$count on $width x $height leaves at the end", abs(a.y) + (a.size + Field.LABEL) / 2 <= height / 2 + 0.5f)
+                assertTrue("covers the middle: $a", abs(a.x) + 0.1f >= (max(a.size, 76f) + 74f) / 2 - 1f || abs(a.y) + 0.1f >= (a.size + Field.LABEL + 74f) / 2 - 1f)
+                for (b in spots.drop(i + 1)) {
+                    val apart = max(abs(a.x - b.x) - (max(a.size, 76f) + max(b.size, 76f)) / 2, abs(a.y - b.y) - (a.size + b.size + 2 * Field.LABEL) / 2)
+                    assertTrue("$count on $width x $height, seed $seed: overlap of ${-apart}", apart > -1.1f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `usual phones have room for sixteen`() = phones.dropLast(1).forEach { (width, height) -> assertEquals("$width x $height", 16, Field.room(width, height)) }
+
+    @Test
+    fun `the latest are larger and closer`() {
+        val spots = Field.place(people(12, 3), 376f, 600f)
+        assertTrue(spots.first().size > spots.last().size)
+        val near = spots.take(4).map { hypot(it.x, it.y) }.average()
+        val far = spots.drop(10).map { hypot(it.x, it.y) }.average()
+        assertTrue("$near is not closer than $far", near < far)
+    }
+
+    @Test
+    fun `the same people always stand in the same places`() =
+        assertEquals(Field.place(people(10, 1), 376f, 600f), Field.place(people(10, 1), 376f, 600f))
+}
+
+class TalkTest {
+    private val noon = LocalDate.of(2026, 12, 29).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+    private val today = LocalDate.of(2026, 12, 29)
+    private val minute = 60_000L
+
+    private fun say(id: String, at: Long, mine: Boolean = false, sender: String = if (mine) "Me" else "Mai") =
+        Message(id, sender, mine, at, text = id)
+
+    private fun lines(vararg messages: Message) = Talk.lines(messages.toList(), ZoneOffset.UTC, today)
+
+    @Test
+    fun `a quick exchange is tight and a silence is seen`() {
+        val lines = lines(say("a", noon), say("b", noon + minute), say("c", noon + 2 * minute, mine = true), say("d", noon + 200 * minute))
+        assertEquals(listOf("Today", "a", "b", "c", "3 quiet hours", "d"), lines.map { if (it is Line.Said) it.message.id else (it as Line.Pause).label })
+        val said = lines.filterIsInstance<Line.Said>()
+        assertEquals(listOf(true, false, true, true), said.map { it.first })
+        assertTrue(said[1].gap < said[2].gap)
+    }
+
+    @Test
+    fun `days have names`() {
+        assertEquals("Yesterday", Talk.dayName(today.minusDays(1), today))
+        assertEquals("Friday", Talk.dayName(LocalDate.of(2026, 12, 25), today))
+        assertEquals("Tue 1 Dec", Talk.dayName(LocalDate.of(2026, 12, 1), today))
+        assertEquals("1 Dec 2025", Talk.dayName(LocalDate.of(2025, 12, 1), today))
+    }
+
+    @Test
+    fun `keys are unique, or the list would crash`() {
+        val lines = lines(say("a", noon - 48 * 60 * minute), say("b", noon - 24 * 60 * minute), say("c", noon), say("d", noon + 90 * minute))
+        assertEquals(lines.size, lines.map { it.key }.toSet().size)
+    }
+
+    @Test
+    fun `silences grow slowly`() {
+        assertTrue(Talk.room(60 * minute) < Talk.room(10 * 60 * minute))
+        assertEquals(64, Talk.room(365L * 24 * 60 * minute))
+    }
+
+    @Test
+    fun `only emoji are shown large`() {
+        for (text in listOf("❤️", "😂😂", "👨‍👩‍👧", "🇻🇳", "👍🏻")) assertTrue(text, Talk.isEmojiOnly(text))
+        for (text in listOf("", "ok 😂", "12", "😂😂😂😂", "yeah")) assertFalse(text, Talk.isEmojiOnly(text))
+    }
+}
+
+class SearchTest {
+    private val chats = listOf("Nguyễn Đức Bình", "Mai Phạm", "Lớp CS 101").map { Chat(it, it) }
+
+    @Test
+    fun `finds without accents, by any word`() {
+        assertEquals(listOf("Nguyễn Đức Bình"), search(chats, "duc").map { it.id })
+        assertEquals(listOf("Mai Phạm"), search(chats, "pham m").map { it.id })
+        assertEquals(listOf("Lớp CS 101"), search(chats, "lop 10").map { it.id })
+        assertEquals(emptyList<String>(), search(chats, "ai").map { it.id })
+        assertEquals(3, search(chats, "  ").size)
+    }
+}

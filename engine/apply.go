@@ -1,0 +1,166 @@
+package engine
+
+import (
+	"database/sql"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+)
+
+// apply writes one table of news from Facebook into the store and tells which chats changed.
+func (s *archive) apply(news *table.LSTable) (map[int64]bool, error) {
+	changed := make(map[int64]bool)
+	err := s.write(func(tx *sql.Tx) error {
+		a := applier{tx: tx, self: s.self, changed: changed}
+		a.people(news)
+		a.keys(news)
+		a.chats(news)
+		a.messages(news)
+		return a.err
+	})
+	return changed, err
+}
+
+type applier struct {
+	tx      *sql.Tx
+	self    int64
+	changed map[int64]bool
+	err     error
+}
+
+func (a *applier) run(query string, args ...any) {
+	if a.err == nil {
+		_, a.err = a.tx.Exec(query, args...)
+	}
+}
+
+// chat finds the chat behind one of Facebook's thread keys. An encrypted chat has two: a key in
+// Facebook's own list and the address that encrypted messages use. Orbit goes by the address.
+func (a *applier) chat(key int64) int64 {
+	id := key
+	if a.err == nil {
+		if err := a.tx.QueryRow(`SELECT chat FROM orbit_keys WHERE fb_key = ?`, key).Scan(&id); err != nil && err != sql.ErrNoRows {
+			a.err = err
+		}
+	}
+	a.changed[id] = true
+	return id
+}
+
+func (a *applier) person(id int64, name, first, picture string) {
+	a.run(`
+		INSERT INTO orbit_people VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
+			name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END,
+			first = CASE WHEN excluded.first = '' THEN first ELSE excluded.first END,
+			picture = CASE WHEN excluded.picture = '' THEN picture ELSE excluded.picture END`, id, name, first, picture)
+}
+
+func (a *applier) people(news *table.LSTable) {
+	for _, c := range news.LSVerifyContactRowExists {
+		a.person(c.ContactId, c.Name, c.FirstName, firstOf(c.ProfilePictureUrl, c.ProfilePictureFallbackUrl))
+	}
+	for _, c := range news.LSDeleteThenInsertContact {
+		a.person(c.Id, c.Name, c.FirstName, firstOf(c.ProfilePictureLargeUrl, c.ProfilePictureUrl, c.ProfilePictureFallbackUrl))
+	}
+}
+
+func (a *applier) keys(news *table.LSTable) {
+	link := func(key, chat int64) {
+		if key == 0 || chat == 0 {
+			return
+		}
+		a.run(`INSERT INTO orbit_keys VALUES (?, ?) ON CONFLICT (fb_key) DO UPDATE SET chat = excluded.chat`, key, chat)
+		if key != chat { // the chat may have been stored under the other key already
+			a.run(`DELETE FROM orbit_chats WHERE id = ?`, key)
+			a.run(`UPDATE orbit_chats SET fb_key = ? WHERE id = ?`, key, chat)
+		}
+	}
+	for _, k := range news.LSUpdateThreadAuthorityAndMappingWithOTIDFromJID {
+		link(k.ThreadKey, k.ThreadJID)
+	}
+	for _, k := range news.LSVerifyHybridThreadExists {
+		link(k.ThreadKey, k.ThreadJID)
+	}
+}
+
+func (a *applier) thread(key int64, kind table.ThreadType, name, picture, snippet, folder string, activity, readTo int64) {
+	id := a.chat(key)
+	a.run(`
+		INSERT INTO orbit_chats (id, fb_key, type, name, picture, snippet, activity, read_to, folder) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET
+			fb_key = excluded.fb_key,
+			type = CASE WHEN excluded.type = 0 THEN type ELSE excluded.type END,
+			name = excluded.name, picture = excluded.picture, folder = excluded.folder,
+			snippet = CASE WHEN excluded.snippet <> '' AND excluded.activity >= activity THEN excluded.snippet ELSE snippet END,
+			activity = max(activity, excluded.activity),
+			read_to = max(read_to, excluded.read_to)`,
+		id, key, int64(kind), name, picture, snippet, activity, readTo, folder)
+}
+
+func (a *applier) chats(news *table.LSTable) {
+	for _, t := range news.LSDeleteThenInsertThread {
+		a.thread(t.ThreadKey, t.ThreadType, t.ThreadName, firstOf(t.ThreadPictureUrl, t.ThreadPictureUrlFallback), t.Snippet, t.FolderName,
+			t.LastActivityTimestampMs, t.LastReadWatermarkTimestampMs)
+	}
+	for _, t := range news.LSUpdateOrInsertThread {
+		a.thread(t.ThreadKey, t.ThreadType, t.ThreadName, firstOf(t.ThreadPictureUrl, t.ThreadPictureUrlFallback), t.Snippet, t.FolderName,
+			t.LastActivityTimestampMs, t.LastReadWatermarkTimestampMs)
+	}
+	for _, t := range news.LSVerifyThreadExists {
+		a.run(`INSERT INTO orbit_chats (id, fb_key, type, folder) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+			a.chat(t.ThreadKey), t.ThreadKey, int64(t.ThreadType), t.FolderName)
+	}
+	for _, m := range news.LSAddParticipantIdToGroupThread {
+		a.run(`INSERT INTO orbit_members VALUES (?, ?) ON CONFLICT DO NOTHING`, a.chat(m.ThreadKey), m.ContactId)
+	}
+	for _, m := range news.LSRemoveParticipantFromThread {
+		a.run(`DELETE FROM orbit_members WHERE chat = ? AND person = ?`, a.chat(m.ThreadKey), m.ParticipantId)
+	}
+	for _, t := range news.LSSyncUpdateThreadName {
+		a.run(`UPDATE orbit_chats SET name = ? WHERE id = ?`, t.ThreadName, a.chat(t.ThreadKey))
+	}
+	for _, t := range news.LSMoveThreadToE2EECutoverFolder {
+		a.run(`UPDATE orbit_chats SET folder = 'e2ee_cutover' WHERE id = ? AND type NOT IN (15, 16)`, a.chat(t.ThreadKey))
+	}
+	for _, t := range news.LSMarkThreadRead {
+		a.run(`UPDATE orbit_chats SET read_to = max(read_to, ?) WHERE id = ?`, t.LastReadWatermarkTimestampMs, a.chat(t.ThreadKey))
+	}
+	for _, t := range news.LSMarkThreadReadV2 {
+		a.run(`UPDATE orbit_chats SET read_to = max(read_to, ?) WHERE id = ?`, t.LastReadWatermarkTimestampMs, a.chat(t.ThreadKey))
+	}
+	for _, t := range news.LSDeleteThread {
+		a.run(`DELETE FROM orbit_chats WHERE id = ?`, a.chat(t.ThreadKey))
+	}
+}
+
+func (a *applier) messages(news *table.LSTable) {
+	older, fresh := news.WrapMessages()
+	for _, page := range older {
+		for _, m := range page.Messages {
+			a.message(m)
+		}
+	}
+	for _, m := range fresh {
+		a.message(m)
+	}
+	for _, m := range news.LSEditMessage {
+		a.run(`UPDATE orbit_messages SET text = ? WHERE id = ?`, m.Text, m.MessageID)
+	}
+	for _, m := range news.LSDeleteMessage {
+		a.run(`UPDATE orbit_messages SET kind = ?, text = '', url = '' WHERE chat = ? AND id = ?`, kindUnsent, a.chat(m.ThreadKey), m.MessageId)
+	}
+}
+
+func (a *applier) message(m *table.WrappedMessage) {
+	if a.err != nil {
+		return
+	}
+	chat := a.chat(m.ThreadKey)
+	if a.err = ensureChat(a.tx, chat, table.UNKNOWN_THREAD_TYPE); a.err != nil {
+		return
+	}
+	kind, text, url := describe(m)
+	a.err = put(a.tx, a.self, message{
+		Chat: chat, ID: m.MessageId, Sender: m.SenderId, TS: m.TimestampMs,
+		Kind: kind, Text: text, URL: url, OTID: m.OfflineThreadingId,
+	})
+}

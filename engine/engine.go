@@ -1,0 +1,372 @@
+// Package engine is Orbit's connection to Messenger. It keeps everything in a database of its own and
+// tells the app when something changed; the app then reads what it wants to show.
+//
+// Copyright (C) 2026 Duc Anh Truong. Licensed under the GNU AGPL, version 3 or later.
+// It is built on mautrix-meta and whatsmeow by Tulir Asokan and contributors.
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"runtime/debug"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/rs/zerolog"
+	"go.mau.fi/util/exhttp"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store/sqlstore"
+	waTypes "go.mau.fi/whatsmeow/types"
+	waLog "go.mau.fi/whatsmeow/util/log"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix"
+	"go.mau.fi/mautrix-meta/pkg/messagix/cookies"
+	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
+	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+	"go.mau.fi/mautrix-meta/pkg/messagix/types"
+)
+
+// Listener hears that something changed: "chats", "messages" (with the chat) or "state".
+// It is called from many threads and has to return quickly.
+type Listener interface {
+	Changed(what string, chat string)
+}
+
+// The states of the connection.
+const (
+	StateOff        = "off"
+	StateConnecting = "connecting"
+	StateOnline     = "online"
+	StateOffline    = "offline" // no network; it goes on trying for a while
+	StateLogin      = "login"   // Facebook wants a new login
+	StateCheck      = "check"   // Facebook wants the person to pass a check on its website
+	StateError      = "error"
+)
+
+type status struct {
+	State     string `json:"state"`
+	Detail    string `json:"detail"`
+	URL       string `json:"url"`
+	Encrypted bool   `json:"encrypted"` // whether the encrypted chats are connected as well
+	Trouble   string `json:"trouble"`   // why they are not
+}
+
+type Engine struct {
+	listener Listener
+	store    *archive
+	devices  *sqlstore.Container
+	log      zerolog.Logger
+	lines    *journal
+
+	lock      sync.Mutex // guards what follows
+	stop      context.CancelFunc
+	client    *messagix.Client
+	secret    *whatsmeow.Client
+	jar       *cookies.Cookies
+	now       status
+	newDevice bool // registering twice in one go would only annoy Facebook
+
+	writing sync.Mutex // news are stored in the order in which they come
+}
+
+// Open prepares the database in dir. Nothing goes over the network before Start.
+func Open(dir string, listener Listener) (*Engine, error) {
+	s, err := openStore(dir)
+	if err != nil {
+		return nil, err
+	}
+	s.self, _ = strconv.ParseInt(s.note("self"), 10, 64)
+	lines := &journal{}
+	log := zerolog.New(lines).Level(zerolog.InfoLevel)
+	devices := sqlstore.NewWithDB(s.db, "sqlite3", waLog.Zerolog(log))
+	if err = devices.Upgrade(context.Background()); err != nil {
+		_ = s.db.Close()
+		return nil, fmt.Errorf("could not prepare the keys: %w", err)
+	}
+	if err = s.interrupted(); err != nil {
+		return nil, err
+	}
+	return &Engine{listener: listener, store: s, devices: devices, log: log, lines: lines, now: status{State: StateOff}}, nil
+}
+
+// Start connects with the cookies of a login. It returns at once; State tells how it goes.
+func (e *Engine) Start(cookieJSON string) error {
+	jar := &cookies.Cookies{Platform: types.Facebook}
+	var values map[cookies.MetaCookieName]string
+	if err := json.Unmarshal([]byte(cookieJSON), &values); err != nil {
+		return errors.New("unreadable cookies")
+	}
+	jar.UpdateValues(values)
+	if missing := jar.GetMissingCookieNames(); len(missing) > 0 {
+		return fmt.Errorf("the login is incomplete: %v", missing)
+	}
+	e.Stop()
+	ctx, cancel := context.WithCancel(e.log.WithContext(context.Background()))
+	e.lock.Lock()
+	e.stop, e.jar, e.newDevice = cancel, jar, false
+	e.lock.Unlock()
+	e.setState(func(s *status) { *s = status{State: StateConnecting} })
+	go e.guard("connect", func() { e.connect(ctx, jar) })
+	return nil
+}
+
+// Stop hangs up. What is stored stays.
+func (e *Engine) Stop() {
+	e.lock.Lock()
+	stop, client, secret := e.stop, e.client, e.secret
+	e.stop, e.client, e.secret = nil, nil, nil
+	e.lock.Unlock()
+	if stop == nil {
+		return
+	}
+	stop()
+	if client != nil {
+		client.SetEventHandler(nil)
+		client.Disconnect()
+	}
+	secret.Disconnect()
+	e.setState(func(s *status) { *s = status{State: StateOff} })
+}
+
+// tries is how often an unreachable network is asked again. Answers from Facebook are never
+// questioned: asking again and again after a refusal is what gets accounts locked.
+const tries = 6
+
+func (e *Engine) connect(ctx context.Context, jar *cookies.Cookies) {
+	for attempt := 0; ; attempt++ {
+		client := messagix.NewClient(jar, e.log.With().Str("part", "messenger").Logger(),
+			&messagix.Config{ClientSettings: exhttp.SensibleClientSettings})
+		me, first, err := client.LoadMessagesPage(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			e.online(ctx, client, me, first)
+			return
+		}
+		e.log.Err(err).Msg("Could not load the inbox")
+		state, again := verdict(err)
+		e.setState(func(s *status) { *s = state })
+		if !again || attempt >= tries {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Duration(2<<attempt) * time.Second):
+		}
+	}
+}
+
+// verdict tells what an error means for the person, and whether it makes sense to try again.
+func verdict(err error) (result status, again bool) {
+	var refused *types.ErrorResponse
+	switch {
+	case errors.Is(err, httpclient.ErrCheckpointRequired), errors.Is(err, httpclient.ErrChallengeRequired),
+		errors.Is(err, httpclient.ErrConsentRequired), errors.Is(err, httpclient.ErrAccountSuspended):
+		return status{State: StateCheck, URL: httpclient.GetErrorRedirectURL(err)}, false
+	case errors.Is(err, httpclient.ErrTokenInvalidated):
+		return status{State: StateLogin}, false
+	case errors.As(err, &refused):
+		return status{State: StateError, Detail: fmt.Sprintf("Facebook said %d", refused.ErrorCode)}, false
+	case exhttp.IsNetworkError(err), errors.Is(err, httpclient.ErrRequestFailed), errors.Is(err, httpclient.ErrResponseReadFailed),
+		errors.Is(err, httpclient.ErrMaxRetriesReached):
+		return status{State: StateOffline}, true
+	}
+	return status{State: StateError, Detail: plain(err)}, false
+}
+
+func (e *Engine) online(ctx context.Context, client *messagix.Client, me types.UserInfo, first *table.LSTable) {
+	id := me.GetFBID()
+	if known := e.store.note("self"); known != "" && known != strconv.FormatInt(id, 10) {
+		e.setState(func(s *status) {
+			*s = status{State: StateError, Detail: "This is another account. Log out of the first one before."}
+		})
+		return
+	}
+	e.store.self = id
+	if err := e.store.setNote("self", strconv.FormatInt(id, 10)); err != nil {
+		e.log.Err(err).Msg("Could not store the account")
+	}
+	if first != nil {
+		e.take(first)
+	}
+	client.SetEventHandler(func(_ context.Context, event any) {
+		e.guard("event", func() { e.handle(ctx, client, event) })
+	})
+	e.lock.Lock()
+	if ctx.Err() != nil {
+		e.lock.Unlock()
+		return
+	}
+	e.client = client
+	e.lock.Unlock()
+	if err := client.Connect(ctx); err != nil {
+		e.setState(func(s *status) { *s = status{State: StateError, Detail: plain(err)} })
+	}
+}
+
+func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any) {
+	switch news := event.(type) {
+	case *table.LSTable:
+		e.take(news)
+		client.PostHandlePublishResponse(news)
+	case *messagix.ConnectedEvent:
+		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
+		go e.guard("encryption", func() { e.connectSecret(ctx, client) })
+	case *messagix.ReconnectedEvent:
+		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
+	case *messagix.TransientDisconnectEvent:
+		if ctx.Err() == nil {
+			e.setState(func(s *status) { s.State = StateOffline })
+		}
+	case *messagix.PermanentErrorEvent:
+		if websocket.CloseStatus(news.Err) == dgw.CloseStatusUnauthorized {
+			e.setState(func(s *status) { s.State = StateLogin })
+		} else {
+			e.setState(func(s *status) { s.State, s.Detail = StateError, plain(news.Err) })
+		}
+	}
+}
+
+// take stores a table and spreads the word.
+func (e *Engine) take(news *table.LSTable) {
+	e.writing.Lock()
+	changed, err := e.store.apply(news)
+	e.writing.Unlock()
+	if err != nil {
+		e.log.Err(err).Msg("Could not store news")
+		return
+	}
+	for chat := range changed {
+		e.listener.Changed("messages", strconv.FormatInt(chat, 10))
+	}
+	e.listener.Changed("chats", "")
+}
+
+// ---- What the app asks for ----
+
+// State is the connection as JSON.
+func (e *Engine) State() string {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	return toJSON(e.now)
+}
+
+// Cookies are the login as it is now. Facebook renews parts of it from time to time.
+func (e *Engine) Cookies() string {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	if e.jar == nil {
+		return ""
+	}
+	return toJSON(e.jar)
+}
+
+// Chats is the chat list as JSON, the latest first.
+func (e *Engine) Chats() (string, error) {
+	list, err := e.store.chats()
+	return toJSON(list), err
+}
+
+// Messages is the end of a chat as JSON, the latest last.
+func (e *Engine) Messages(chat string, limit int) (string, error) {
+	list, err := e.store.messages(number(chat), limit)
+	return toJSON(list), err
+}
+
+// Log is a short technical journal without names or messages.
+func (e *Engine) Log() string { return e.lines.String() }
+
+// Forget logs out: this device at Facebook's encrypted chats, and everything stored on the phone.
+func (e *Engine) Forget() error {
+	e.lock.Lock()
+	client, secret := e.client, e.secret
+	e.lock.Unlock()
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 20*time.Second)
+	defer cancel()
+	if secret != nil && secret.IsConnected() {
+		secret.RemoveEventHandlers()
+		if err := secret.Logout(ctx); err != nil {
+			e.log.Err(err).Msg("Could not sign off the encrypted device")
+		}
+	}
+	if client != nil {
+		if err := client.Facebook.Logout(ctx); err != nil {
+			e.log.Err(err).Msg("Could not log out at Facebook")
+		}
+	}
+	e.Stop()
+	if device := e.device(ctx); device != nil {
+		_ = e.devices.DeleteDevice(ctx, device)
+	}
+	e.store.self = 0
+	err := e.store.write(func(tx *sql.Tx) error {
+		for _, name := range []string{"chats", "keys", "people", "members", "messages", "notes"} {
+			if _, err := tx.Exec("DELETE FROM orbit_" + name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	e.lock.Lock()
+	e.jar = nil
+	e.lock.Unlock()
+	e.listener.Changed("chats", "")
+	return err
+}
+
+// ---- Small parts ----
+
+func (e *Engine) setState(change func(s *status)) {
+	e.lock.Lock()
+	change(&e.now)
+	e.lock.Unlock()
+	e.listener.Changed("state", "")
+}
+
+// guard keeps a mistake in one place from closing the whole app.
+func (e *Engine) guard(what string, do func()) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			e.log.Error().Str("error", fmt.Sprint(problem)).Msg("Crash in " + what)
+			e.lines.add(string(debug.Stack()))
+			e.setState(func(s *status) { s.Detail = "Something went wrong in " + what })
+		}
+	}()
+	do()
+}
+
+func (e *Engine) clients() (*messagix.Client, *whatsmeow.Client) {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	return e.client, e.secret
+}
+
+func toJSON(value any) string {
+	text, err := json.Marshal(value)
+	if err != nil {
+		return "null"
+	}
+	return string(text)
+}
+
+func number(text string) int64 {
+	value, _ := strconv.ParseInt(text, 10, 64)
+	return value
+}
+
+// address is where the messages of an encrypted chat go.
+func address(chat int64, kind table.ThreadType) waTypes.JID {
+	server := waTypes.MessengerServer
+	if kind == table.ENCRYPTED_OVER_WA_GROUP {
+		server = waTypes.GroupServer
+	}
+	return waTypes.JID{User: strconv.FormatInt(chat, 10), Server: server}
+}
