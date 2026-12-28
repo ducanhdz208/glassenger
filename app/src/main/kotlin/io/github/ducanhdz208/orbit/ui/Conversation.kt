@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -298,6 +299,7 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, heads: List<Reader>,
         onDoubleClick = if (message.text.isEmpty()) null else ({
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", message.text))) }
+            Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() // not every phone says so by itself
         }),
         onLongClick = if (!canReact) null else ({
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -347,17 +349,31 @@ private fun Said(chat: Chat, line: Line.Said, zone: ZoneId, heads: List<Reader>,
                 Text("Not sent. Tap it to try again.", Modifier.padding(top = 3.dp, end = 4.dp), Type.footnoteStrong, palette.danger)
             } else if (timeShown) {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp), Arrangement.spacedBy(6.dp)) {
-                    Aside(Talk.clock(message.ts, zone), style = Type.caption)
+                    Whisper(Talk.clock(message.ts, zone))
                     val by = Talk.seenBy(message, readers)
-                    if (by.isNotEmpty()) Aside(
+                    if (by.isNotEmpty()) Whisper(
                         if (chat.group) "Seen by " + by.joinToString(", ") { it.name.ifEmpty { "Somebody" } } else "Seen",
-                        Modifier.weight(1f, fill = false), Type.caption.copy(fontWeight = FontWeight(680)), TextAlign.End,
+                        Modifier.weight(1f, fill = false), bold = true,
                     )
                 }
             }
             if (heads.isNotEmpty()) Heads(chat, heads, Modifier.align(Alignment.End).offset(x = if (message.mine) 0.dp else 40.dp)) // always at the edge
         }
     }
+}
+
+/** Small words below a message, without anything behind them. On a picture a soft light around them keeps them readable. */
+@Composable
+private fun Whisper(text: String, modifier: Modifier = Modifier, bold: Boolean = false) {
+    val palette = LocalPalette.current
+    val busy = LocalBusy.current
+    val style = remember(palette, busy, bold) {
+        Type.caption.copy(
+            fontWeight = FontWeight(if (bold) 680 else if (busy) 500 else 400),
+            shadow = if (busy) Shadow(palette.ground.copy(alpha = 0.75f), blurRadius = 7f) else null,
+        )
+    }
+    Text(text, modifier, style, if (busy) palette.ink else palette.secondary, TextAlign.End)
 }
 
 /** Those who have read as far as here. */

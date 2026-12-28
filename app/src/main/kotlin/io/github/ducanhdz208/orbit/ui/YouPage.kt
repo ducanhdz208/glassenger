@@ -40,7 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -70,6 +74,7 @@ fun YouPage() {
     val scope = rememberCoroutineScope()
     val unlock = LocalUnlock.current
     val clipboard = LocalClipboard.current
+    val haptics = LocalHapticFeedback.current
     val settings by app.settings.state.collectAsStateWithLifecycle()
     val link by app.messenger.link.collectAsStateWithLifecycle()
     val update by app.updates.state.collectAsStateWithLifecycle()
@@ -175,8 +180,14 @@ fun YouPage() {
 
         Section("This account")
         Card {
-            Action("Copy technical log") {
-                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Orbit log", app.technicalLog()))) }
+            var copied by remember { mutableIntStateOf(0) }
+            LaunchedEffect(copied) { if (copied > 0) { delay(2_500); copied = 0 } }
+            Action("Copy technical log", if (copied > 0) "Copied" else "") {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Orbit log", app.technicalLog())))
+                    copied++
+                }
             }
             Rule()
             if (!leaving) Action("Log out", color = palette.danger) { leaving = true } else {

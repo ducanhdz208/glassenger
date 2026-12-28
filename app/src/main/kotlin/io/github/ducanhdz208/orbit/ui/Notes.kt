@@ -247,15 +247,15 @@ private fun Thinking(chat: Chat, modifier: Modifier = Modifier, bubble: @Composa
     val tint = remember(chat.id) { Tint.of(chat.id) }
     Column(
         modifier.fillMaxWidth().drawBehind {
-            val middle = Offset(size.width / 2, size.height - 66.dp.toPx())
-            val reach = 190.dp.toPx()
+            val middle = Offset(size.width / 2, size.height - 46.dp.toPx())
+            val reach = 150.dp.toPx()
             val light = if (palette.dark) tint.to else lerp(tint.to, Color.White, 0.25f)
             drawCircle(Brush.radialGradient(0.25f to light.copy(alpha = 0.42f), 0.62f to light.copy(alpha = 0.16f), 1f to light.copy(alpha = 0f), center = middle, radius = reach), reach, middle)
         },
         Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally,
     ) {
         bubble()
-        Orb(chat, 124.dp)
+        Orb(chat, 92.dp)
     }
 }
 
@@ -265,9 +265,9 @@ private fun Speech(modifier: Modifier = Modifier, content: @Composable () -> Uni
     val palette = LocalPalette.current
     val ground = if (palette.dark) palette.bubble else Color.White
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.shadow(8.dp, RoundedRectangle(20.dp)).clip(RoundedRectangle(20.dp)).background(ground).widthIn(min = 116.dp, max = 270.dp).padding(horizontal = 20.dp, vertical = 13.dp), Alignment.Center) { content() }
+        Box(Modifier.shadow(8.dp, RoundedRectangle(20.dp)).clip(RoundedRectangle(20.dp)).background(ground).widthIn(min = 84.dp, max = 260.dp).padding(horizontal = 16.dp, vertical = 10.dp), Alignment.Center) { content() }
         Box(
-            Modifier.size(24.dp, 10.dp).drawBehind {
+            Modifier.size(18.dp, 8.dp).drawBehind {
                 drawPath(Path().apply { moveTo(0f, 0f); quadraticTo(size.width * 0.3f, 0f, size.width / 2, size.height); quadraticTo(size.width * 0.7f, 0f, size.width, 0f); close() }, ground)
             },
         )
@@ -275,7 +275,7 @@ private fun Speech(modifier: Modifier = Modifier, content: @Composable () -> Uni
 }
 
 @Composable
-private fun Round(icon: ImageVector, label: String, solid: Boolean = true, tap: () -> Unit) {
+private fun Round(icon: ImageVector, label: String, solid: Boolean = false, tap: () -> Unit) {
     val palette = LocalPalette.current
     Box(Modifier.size(48.dp).clickable(null, null, role = Role.Button, onClick = tap).semantics { contentDescription = label }, Alignment.Center) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(if (solid) palette.ink else palette.fill), Alignment.Center) { Icon(icon, null, size = 17.dp, color = if (solid) palette.ground else palette.ink) }
@@ -298,7 +298,7 @@ private fun MyNote(me: Friend, now: Long, onClose: () -> Unit, onNew: () -> Unit
     val self = remember(book.current.me) { book.current.me.asChat() }
     var sure by remember { mutableStateOf(false) }
     Top(self, me.noteAt, now, null) {}
-    Thinking(self, Modifier.padding(top = 26.dp)) { Speech { Text(me.note, style = Type.title3, align = TextAlign.Center) } }
+    Thinking(self, Modifier.padding(top = 26.dp)) { Speech { Text(me.note, style = Type.body, align = TextAlign.Center) } }
     Text(
         if (me.audience.isEmpty()) "Shared for 24 hours" else "Shared with ${if (me.audience == "PUBLIC") "public" else audience(me.audience).lowercase()} for 24 hours", Modifier.padding(top = 44.dp), Type.subhead, palette.secondary, TextAlign.Center,
     )
@@ -307,8 +307,8 @@ private fun MyNote(me: Friend, now: Long, onClose: () -> Unit, onNew: () -> Unit
         fun deed(icon: ImageVector, name: String, color: Color, tap: () -> Unit) = Column(
             Modifier.widthIn(min = 96.dp).clip(RoundedRectangle(20.dp)).clickable(role = Role.Button, onClick = tap).padding(8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.size(34.dp).clip(CircleShape).background(color), Alignment.Center) { Icon(icon, null, size = 18.dp, color = palette.ground) }
-            Text(name, style = Type.footnoteStrong, color = color)
+            Box(Modifier.size(46.dp).clip(CircleShape).background(if (color == palette.danger) color.copy(alpha = 0.18f) else palette.fill), Alignment.Center) { Icon(icon, null, size = 19.dp, color = color) }
+            Text(name, style = Type.footnote, color = if (color == palette.danger) color else palette.secondary)
         }
         deed(Icons.Cross, if (sure) "Tap to delete" else "Delete", if (sure) palette.danger else palette.ink) {
             if (!sure) sure = true else {
@@ -344,7 +344,7 @@ private fun NoteOf(chat: Chat, friend: Friend, now: Long, shown: Boolean, onNew:
         }
     }
     Top(chat, friend.noteAt, now, onChat) { Round(Icons.Plus, "New note", tap = onNew) }
-    Thinking(chat, Modifier.padding(top = 22.dp)) { Speech { Text(friend.note, style = Type.title3, align = TextAlign.Center) } }
+    Thinking(chat, Modifier.padding(top = 22.dp)) { Speech { Text(friend.note, style = Type.body, align = TextAlign.Center) } }
     if (!friend.answers) {
         Text("This note can't be answered", Modifier.padding(top = 40.dp, bottom = 26.dp), Type.subhead, palette.secondary)
         return
@@ -420,12 +420,12 @@ private fun NewNote(me: Friend, shown: Boolean, onClose: () -> Unit) {
                 Speech(Modifier.graphicsLayer { rotationZ = if (words.text.isEmpty()) 2.5f else 0f }) {
                     BasicTextField(
                         words, Modifier.widthIn(min = 90.dp, max = 230.dp).width(IntrinsicSize.Max).focusRequester(focus), enabled = !busy, inputTransformation = InputTransformation.maxLength(Crowd.NOTE),
-                        textStyle = Type.title3.copy(color = palette.ink, textAlign = TextAlign.Center), cursorBrush = SolidColor(palette.control), lineLimits = TextFieldLineLimits.MultiLine(1, 4),
+                        textStyle = Type.body.copy(color = palette.ink, textAlign = TextAlign.Center), cursorBrush = SolidColor(palette.control), lineLimits = TextFieldLineLimits.MultiLine(1, 4),
                         keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
                         decorator = { field ->
                             // The words themselves give the bubble its width, up to its longest line.
                             Box(contentAlignment = Alignment.Center) {
-                                Text(words.text.toString().ifEmpty { "current vibe…" } + " ", Modifier.graphicsLayer { alpha = if (words.text.isEmpty()) 1f else 0f }, Type.title3, palette.secondary, TextAlign.Center)
+                                Text(words.text.toString().ifEmpty { "current vibe…" } + " ", Modifier.graphicsLayer { alpha = if (words.text.isEmpty()) 1f else 0f }, Type.body, palette.secondary, TextAlign.Center)
                                 Box(Modifier.matchParentSize()) { field() }
                             }
                         },
