@@ -144,9 +144,14 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         }
     }
 
-    override fun wake() {
+    override fun wake() = connected(looking = true)
+
+    override fun doze() = connected(looking = false)
+
+    private fun connected(looking: Boolean) {
         awake = true
         goodNight?.cancel()
+        scope.launch(Dispatchers.IO) { engine.await().look(looking) }
         if (link.value.state in listOf(Link.OFF, Link.OFFLINE)) scope.launch(Dispatchers.IO) { connect() }
     }
 

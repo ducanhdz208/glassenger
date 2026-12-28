@@ -1,6 +1,8 @@
 package io.github.ducanhdz208.orbit
 
+import android.content.Intent
 import android.os.Bundle
+import io.github.ducanhdz208.orbit.notify.Bell
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,6 +27,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        if (savedInstanceState == null) take(intent)
         setContent { Root() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    /** A notification was tapped. */
+    private fun take(intent: Intent) {
+        val account = intent.getStringExtra(Bell.ACCOUNT) ?: return
+        val chat = intent.getStringExtra(Bell.CHAT) ?: return
+        if (orbit.accounts.book.value.list.any { it.key == account }) orbit.wanted.value = Wanted(account, chat)
     }
 }

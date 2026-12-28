@@ -72,20 +72,22 @@ fun Root() {
     val settings by app.settings.state.collectAsStateWithLifecycle()
     GlowTheme(settings.look) {
         val seat by app.accounts.seat.collectAsStateWithLifecycle()
+        val wanted by app.wanted.collectAsStateWithLifecycle()
+        LaunchedEffect(wanted) { wanted?.let { if (it.account != seat.key) app.accounts.show(it.account) } }
         // Another account is another app: nothing of the first may be left on the screen.
         key(seat.key) {
             val loggedIn by seat.messenger.loggedIn.collectAsStateWithLifecycle()
             when (loggedIn) {
                 null -> Box(Modifier.fillMaxSize().ground(LocalPalette.current)) // a few milliseconds
                 false -> Welcome()
-                true -> Pages()
+                true -> Pages(seat.key)
             }
         }
     }
 }
 
 @Composable
-private fun Pages() {
+private fun Pages(account: String) {
     val app = LocalContext.current.orbit
     val scope = rememberCoroutineScope()
     val chats by app.messenger.chats.collectAsStateWithLifecycle()
@@ -98,6 +100,16 @@ private fun Pages() {
     var unlocking by rememberSaveable { mutableStateOf(false) }
     val unlock = remember { { unlocking = true } }
 
+    val wanted by app.wanted.collectAsStateWithLifecycle()
+    LaunchedEffect(wanted) {
+        wanted?.takeIf { it.account == account }?.let {
+            info = false
+            unlocking = false
+            flying = it.chat
+            open = it.chat
+            app.wanted.value = null
+        }
+    }
     LaunchedEffect(open) { if (motion.currentState != open || motion.targetState != open) motion.animateTo(open) }
     PredictiveBackHandler(open != null) { progress ->
         try {

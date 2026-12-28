@@ -53,11 +53,17 @@ func milliseconds(at int64) int64 {
 	return at
 }
 
-// sayPresent tells Facebook that somebody is looking at the app, as its own page does, and asks by that who else is there.
+// sayPresent tells Facebook whether somebody is looking at the app, as its own page does, and asks by that who else is there.
 func (e *Engine) sayPresent(ctx context.Context, client *messagix.Client) {
-	news, err := client.ExecuteTasks(ctx, &socket.ReportAppStateTask{AppState: table.FOREGROUND, RequestID: uuid.NewString()})
+	state := table.FOREGROUND
+	if e.isAway() {
+		state = table.BACKGROUND
+	}
+	news, err := client.ExecuteTasks(ctx, &socket.ReportAppStateTask{AppState: state, RequestID: uuid.NewString()})
 	if err != nil {
 		e.log.Err(err).Msg("Could not ask who is there")
+		return
+	} else if state == table.BACKGROUND {
 		return
 	}
 	e.log.Info().Msg(fmt.Sprintf("Asked who is there: %d people in the answer", len(news.LSDeleteThenInsertContactPresence)))
@@ -116,9 +122,13 @@ func (e *Engine) secretPresence(event any) {
 	}
 }
 
-// greet makes the encrypted connection tell when somebody types.
+// greet makes the encrypted connection tell when somebody types, while the app is looked at.
 func (e *Engine) greet(ctx context.Context, secret *whatsmeow.Client) {
-	if err := secret.SendPresence(ctx, waTypes.PresenceAvailable); err != nil {
+	presence := waTypes.PresenceAvailable
+	if e.isAway() {
+		presence = waTypes.PresenceUnavailable
+	}
+	if err := secret.SendPresence(ctx, presence); err != nil {
 		e.log.Warn().Err(err).Msg("Typing in encrypted chats will not be shown")
 	}
 }

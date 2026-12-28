@@ -25,8 +25,8 @@ android {
         applicationId = "io.github.ducanhdz208.orbit"
         minSdk = 33 // Liquid Glass bends light with AGSL shaders, which need Android 13.
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.4.0"
+        versionCode = 9
+        versionName = "0.5.0"
         // -PtryVersion=9.9.9 makes a newer one, for trying out an update.
         providers.gradleProperty("tryVersion").orNull?.let { versionName = it; versionCode = 9999 }
         ndk { abiFilters += "arm64-v8a" }

@@ -1,6 +1,12 @@
 package io.github.ducanhdz208.orbit.ui
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ClipData
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import io.github.ducanhdz208.orbit.notify.Bell
+import io.github.ducanhdz208.orbit.notify.Stay
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -98,6 +104,34 @@ fun YouPage() {
             if (link.trouble.isNotEmpty()) Text(link.trouble, Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp), Type.footnote, palette.secondary)
         }
         Trouble()
+
+        Section("Notifications")
+        Card {
+            val allowed = remember(resumed) { Bell.allowed(context) }
+            val mayStay = remember(resumed) { Stay.mayStay(context) }
+            val settingsPage = { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+            val ask = rememberLauncherForActivityResult(RequestPermission()) { yes -> resumed++; if (yes) app.setNotify(true) else settingsPage() }
+            Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text("New messages", Modifier.weight(1f))
+                LiquidToggle({ settings.notify }, { on -> if (on && !allowed) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else app.setNotify(on) }, rememberCardBackdrop())
+            }
+            if (settings.notify && !allowed) {
+                Rule()
+                Action("Allow notifications", tap = settingsPage)
+            }
+            if (settings.notify && !mayStay) {
+                Rule()
+                Action("Allow Orbit to stay connected") {
+                    @SuppressLint("BatteryLife") // there is no server that could wake the phone instead
+                    val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+                    context.startActivity(request)
+                }
+            }
+            Text(
+                "Orbit stays connected for this and uses a little more battery. Others don't see you as active meanwhile.",
+                Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp, top = if (settings.notify && (!allowed || !mayStay)) 6.dp else 0.dp), Type.footnote, palette.secondary,
+            )
+        }
 
         Section("Appearance")
         Card {

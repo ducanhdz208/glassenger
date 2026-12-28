@@ -34,15 +34,48 @@ const (
 // errNotWelcome ends the listening for good. Nothing is tried again after a refusal.
 var errNotWelcome = errors.New("Facebook does not tell who is there")
 
-// watch listens for who is there until the connection as a whole is stopped.
-func (e *Engine) watch(ctx context.Context, client *messagix.Client) {
+// Look tells whether somebody is looking at the app. Without that, the connection only waits for messages: the person is
+// not shown as active to others, and does not learn who is.
+func (e *Engine) Look(on bool) {
 	e.lock.Lock()
-	running := e.watching == ctx
-	e.watching = ctx
+	changed := e.away == on
+	e.away = !on
 	e.lock.Unlock()
-	if running {
+	if changed {
+		e.showUp()
+	}
+}
+
+func (e *Engine) isAway() bool {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	return e.away
+}
+
+// showUp brings what others see of the person, and the listening for who is there, in line with whether somebody looks.
+func (e *Engine) showUp() {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	ctx, client, secret := e.live, e.client, e.secret
+	if ctx == nil || client == nil {
 		return
 	}
+	if e.away && e.unwatch != nil {
+		e.unwatch()
+		e.unwatch = nil
+	} else if !e.away && e.unwatch == nil {
+		watching, stop := context.WithCancel(ctx)
+		e.unwatch = stop
+		go e.guard("presence", func() { e.watch(watching, client) })
+	}
+	go e.guard("presence", func() { e.sayPresent(ctx, client) })
+	if secret != nil {
+		go e.guard("presence", func() { e.greet(ctx, secret) })
+	}
+}
+
+// watch listens for who is there until nobody looks any more.
+func (e *Engine) watch(ctx context.Context, client *messagix.Client) {
 	go e.guard("presence", func() {
 		// The chat list is read again now and then, or those who stay would seem to have left.
 		for ctx.Err() == nil {

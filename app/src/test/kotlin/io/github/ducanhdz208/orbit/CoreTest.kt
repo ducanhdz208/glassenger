@@ -1,5 +1,7 @@
 package io.github.ducanhdz208.orbit
 
+import io.github.ducanhdz208.orbit.core.News
+import io.github.ducanhdz208.orbit.core.Told
 import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Field
@@ -215,5 +217,29 @@ class PresenceTest {
         assertEquals("Active 3h ago", Talk.active(now - 200 * minute, now))
         assertEquals(null, Talk.active(now - 25 * 60 * minute, now))
         assertFalse(Talk.isHere(0, now))
+    }
+}
+
+class NewsTest {
+    private val told = Told(since = 100, told = mapOf("/1" to 200L))
+    private fun say(at: Long, mine: Boolean = false, kind: String = Message.TEXT) = Message("$at", mine = mine, ts = at, kind = kind, text = if (kind == Message.TEXT) "$at" else "")
+
+    @Test
+    fun `nothing is announced twice and nothing from before`() {
+        assertEquals(listOf("250", "300"), News.of(listOf(say(150), say(250), say(300)), told, "/1").map { it.id })
+        assertEquals(listOf("150"), News.of(listOf(say(90), say(150)), told, "/2").map { it.id })
+        assertTrue(News.of(listOf(say(300)), told.with("/1", 300), "/1").isEmpty())
+        assertEquals("time never runs back", 200L, told.with("/1", 150).told["/1"])
+    }
+
+    @Test
+    fun `an answer ends the news`() = assertEquals(listOf("400"), News.of(listOf(say(250), say(300, mine = true), say(350, kind = Message.INFO), say(400)), told, "/1").map { it.id })
+
+    @Test
+    fun `muted and read chats stay quiet`() {
+        val chat = Chat("1", unread = true, activity = 300)
+        assertTrue(News.mayRing(chat, told, "/1"))
+        for (quiet in listOf(chat.copy(muted = true), chat.copy(unread = false), chat.copy(activity = 200))) assertEquals(false, News.mayRing(quiet, told, "/1"))
+        assertEquals("Photo", News.words(say(1, kind = Message.PHOTO)))
     }
 }

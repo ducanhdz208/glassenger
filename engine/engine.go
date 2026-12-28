@@ -75,8 +75,10 @@ type Engine struct {
 	now       status
 	newDevice bool // registering twice in one go would only annoy Facebook
 
-	watching context.Context // the connection for which it is listened who is there, see here.go
-	present  map[int64]bool  // who is there now
+	away    bool               // connected, but nobody is looking at the app, see here.go
+	live    context.Context    // of the connection that is online
+	unwatch context.CancelFunc // ends the listening for who is there
+	present map[int64]bool     // who is there now
 
 	unlocking sync.Mutex // one PIN at a time: Messenger counts the tries
 	reading   sync.Mutex // one page of the history at a time
@@ -136,7 +138,7 @@ func (e *Engine) Start(cookieJSON string) error {
 func (e *Engine) Stop() {
 	e.lock.Lock()
 	stop, client, secret := e.stop, e.client, e.secret
-	e.stop, e.client, e.secret = nil, nil, nil
+	e.stop, e.client, e.secret, e.live, e.unwatch = nil, nil, nil, nil, nil
 	e.lock.Unlock()
 	if stop == nil {
 		return
@@ -243,11 +245,14 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 	case *messagix.ConnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
 		go e.guard("encryption", func() { e.connectSecret(ctx, client) })
-		go e.guard("presence", func() { e.sayPresent(ctx, client) })
-		go e.guard("presence", func() { e.watch(ctx, client) })
+		e.lock.Lock()
+		e.live, e.unwatch = ctx, nil
+		e.lock.Unlock()
+		e.showUp()
 		go e.guard("pictures", func() { e.fetchPictures(ctx, client) })
 	case *messagix.ReconnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
+		e.showUp()
 	case *messagix.TransientDisconnectEvent:
 		if ctx.Err() == nil {
 			e.setState(func(s *status) { s.State = StateOffline })

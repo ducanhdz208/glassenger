@@ -18,6 +18,8 @@ import io.github.ducanhdz208.orbit.core.Reaction
 import io.github.ducanhdz208.orbit.core.Unlocked
 import io.github.ducanhdz208.orbit.data.EngineMessenger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +33,7 @@ import java.io.File
  */
 fun makeMessenger(context: Context, scope: CoroutineScope, account: String): Messenger =
     File(context.getExternalFilesDir(null), "real").let { real ->
-        if (!real.exists()) Pretend(account, drawPage(context))
+        if (!real.exists()) Pretend(account, drawPage(context), scope)
         // What the file holds is taken for the cookies of a login, for trying out how a wrong one is answered.
         else EngineMessenger(context, scope, account).also { messenger -> real.readText().trim().takeIf { it.isNotEmpty() }?.let(messenger::login) }
     }
@@ -52,7 +54,7 @@ private fun drawPage(context: Context): String {
 }
 
 /** Invented people and messages. Nothing here is real, and nothing goes over the network. */
-private class Pretend(private val account: String, private val page: String) : Messenger {
+private class Pretend(private val account: String, private val page: String, private val scope: CoroutineScope) : Messenger {
     private val now = System.currentTimeMillis()
     private val minute = 60_000L
 
@@ -116,6 +118,23 @@ private class Pretend(private val account: String, private val page: String) : M
     override val typing = MutableStateFlow(setOf("${100200300L + 3 * 7717L}"))
     override fun login(cookies: String) { loggedIn.value = true }
     override fun wake() = Unit
+
+    private var calls: Job? = null
+
+    /** Two people write a little after the app was left. */
+    override fun doze() {
+        if (calls?.isActive == true || account.isNotEmpty()) return
+        calls = scope.launch {
+            for ((index, text) in listOf(3 to "are you up?", 3 to "call me back", 1 to "found the notes")) {
+                delay(4_000)
+                val chat = "${100200300L + index * 7717L}"
+                val group = index == 1
+                val message = Message("in-${System.nanoTime()}", if (group) "Kiên" else "Dad", if (group) "Kiên!" else chat, page, false, System.currentTimeMillis(), text = text)
+                said.update { it + (chat to it[chat].orEmpty() + message) }
+                chats.update { list -> list?.map { if (it.id == chat) it.copy(snippet = text, mine = false, activity = message.ts, unread = true) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
+            }
+        }
+    }
     override fun rest(atOnce: Boolean) = Unit
     override fun reconnect() = Unit
 

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"go.mau.fi/mautrix-meta/pkg/messagix"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
@@ -113,5 +115,26 @@ func TestTheLoginOnlyGoesToFacebook(t *testing.T) {
 		if strings.Contains(where, "region") && !(strings.Contains(address, "region=prn") && strings.Contains(address, "sid=5")) {
 			t.Error(address)
 		}
+	}
+}
+
+func TestNobodyLooksActiveWhileTheAppIsClosed(t *testing.T) {
+	e := open(t)
+	e.client, e.live = &messagix.Client{}, context.Background()
+	stopped := false
+	e.unwatch = func() { stopped = true }
+	e.Look(true) // as it was
+	if stopped || e.isAway() {
+		t.Error("nothing has changed")
+	}
+	e.client = nil // so that nothing is sent in this test
+	e.Look(false)
+	if !e.isAway() {
+		t.Error("still there")
+	}
+	e.client, e.away = &messagix.Client{}, true
+	func() { defer func() { _ = recover() }(); e.showUp() }()
+	if !stopped || e.unwatch != nil {
+		t.Error("still listening")
 	}
 }

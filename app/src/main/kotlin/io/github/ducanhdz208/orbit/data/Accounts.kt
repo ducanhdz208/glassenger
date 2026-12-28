@@ -17,7 +17,7 @@ import java.io.File
 /** The account that is shown, with its connection. */
 class Seat(val key: String, val messenger: Messenger)
 
-/** Several accounts side by side, each with its own chats, keys and login. Only the one that is shown is connected. */
+/** Several accounts side by side, each with its own chats, keys and login. The one that is shown is connected, and with notifications all of them are. */
 class Accounts(private val context: Context, private val scope: CoroutineScope) {
 
     private val store = JsonStore(File(context.filesDir, "accounts.json"), AccountBook.serializer(), firstAccounts(), scope)
@@ -31,8 +31,28 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
     var inView = false
         set(value) {
             field = value
-            current.value.messenger.run { if (value) wake() else rest() }
+            follow()
         }
+
+    /** Whether new messages are to be announced, which takes a connection all the time. */
+    var staying = false
+        set(value) {
+            if (field == value) return
+            field = value
+            follow()
+        }
+
+    fun messenger(key: String): Messenger = seat(key).messenger
+
+    /** Brings every connection in line with what it is needed for. */
+    fun follow() {
+        val shown = current.value.key
+        for (key in store.value.list.map { it.key }.toSet() + shown) when {
+            key == shown && inView -> messenger(key).wake()
+            staying -> messenger(key).doze()
+            else -> synchronized(open) { open[key] }?.rest(atOnce = key != shown)
+        }
+    }
 
     fun show(key: String) = move(key, hangUp = true)
 
@@ -59,7 +79,7 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
         if (before.key == key) return
         store.update { it.copy(active = key) }
         current.value = seat(key)
-        if (hangUp) before.messenger.rest(atOnce = true)
+        if (hangUp) before.messenger.run { if (staying) doze() else rest(atOnce = true) }
         if (inView) current.value.messenger.wake()
     }
 

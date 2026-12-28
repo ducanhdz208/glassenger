@@ -19,6 +19,9 @@ It reads, sends and receives text in normal and encrypted chats with reactions, 
 who is active. Other kinds of messages appear by name. Calls open the official Messenger app. Muting and the emoji of a chat are shared with Messenger; colors, backgrounds
 and pins are kept on the phone.
 
+Notifications are off until you switch them on. There is no server that could wake the phone, so Orbit then stays connected in
+the background, without showing you as active.
+
 Old encrypted messages come from Messenger's own backup. It is locked with the PIN of six digits that you chose in Messenger;
 Orbit uses the PIN once and does not store it. Several accounts can be used side by side, each with its own chats, keys and login.
 

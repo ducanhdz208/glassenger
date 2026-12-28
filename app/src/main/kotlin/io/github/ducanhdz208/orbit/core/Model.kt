@@ -138,6 +138,9 @@ interface Messenger {
     fun login(cookies: String)
     fun wake()
 
+    /** Connected for new messages, but nobody is looking, and others don't see the person as active. */
+    fun doze()
+
     /** Hangs up, after a while or [atOnce]. */
     fun rest(atOnce: Boolean = false)
     fun reconnect()
