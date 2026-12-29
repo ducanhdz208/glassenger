@@ -6,16 +6,9 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
-import android.widget.MediaController
 import android.widget.Toast
-import android.widget.VideoView
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,10 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -39,7 +30,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,9 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
@@ -72,7 +59,6 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.ownBubble
 import io.github.ducanhdz208.orbit.ui.theme.ownWords
 import io.github.ducanhdz208.orbit.ui.theme.theirBubble
-import kotlinx.coroutines.launch
 import java.io.File
 
 /** An animated GIF or WebP message: animates image GIFs/WebPs via Coil AnimatedImageDecoder and loops MP4 GIFs silently via TextureView. */
@@ -326,68 +312,5 @@ fun openDownloadedFile(context: android.content.Context, message: Message, path:
     }
     runCatching { context.startActivity(intent) }.onFailure {
         Toast.makeText(context, "Nothing on this phone opens that", Toast.LENGTH_SHORT).show()
-    }
-}
-
-/** Full-screen in-app video player with Save and Share actions. */
-@Composable
-fun VideoPlayerOverlay(video: Pair<Message, String>?, onClose: () -> Unit) {
-    AnimatedVisibility(video != null, enter = fadeIn(), exit = fadeOut()) {
-        val current = video ?: return@AnimatedVisibility
-        val message = current.first
-        val path = current.second
-        val context = LocalContext.current
-        val scope = rememberCoroutineScope()
-        var playing by remember(path) { mutableStateOf(true) }
-
-        BackHandler(true, onClose)
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AndroidView(
-                factory = { ctx ->
-                    VideoView(ctx).apply {
-                        val controller = MediaController(ctx)
-                        controller.setAnchorView(this)
-                        setMediaController(controller)
-                        setVideoURI(Uri.fromFile(File(path)))
-                        setOnPreparedListener { mp: MediaPlayer ->
-                            mp.isLooping = false
-                            start()
-                            playing = true
-                        }
-                        setOnCompletionListener { playing = false }
-                    }
-                },
-                Modifier.fillMaxSize().navigationBarsPadding(),
-            )
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-                Arrangement.SpaceBetween,
-                Alignment.CenterVertically,
-            ) {
-                CircleOverlayButton(Icons.Cross, "Close", onClose)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircleOverlayButton(Icons.Save, "Save") {
-                        scope.launch { saveMediaToDevice(context, path, message.mime.ifBlank { "video/mp4" }, message.name) }
-                    }
-                    CircleOverlayButton(Icons.Share, "Share") {
-                        scope.launch { shareMedia(context, path, message.mime.ifBlank { "video/mp4" }, message.name) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CircleOverlayButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(40.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.5f))
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
-        Alignment.Center,
-    ) {
-        Icon(icon, null, size = 17.dp, color = Color.White)
     }
 }

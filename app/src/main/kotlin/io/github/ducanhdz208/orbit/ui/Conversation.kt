@@ -133,6 +133,7 @@ import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.media.Carried
 import io.github.ducanhdz208.orbit.ui.media.Carry
 import io.github.ducanhdz208.orbit.ui.media.VideoPlayerOverlay
+import io.github.ducanhdz208.orbit.ui.media.VideoSource
 import io.github.ducanhdz208.orbit.ui.parts.GlassBar
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
@@ -211,7 +212,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     var bottom by remember { mutableIntStateOf(0) }
     val showGallery = LocalGallery.current
     var cameraOpen by remember { mutableStateOf(false) }
-    var playingVideo by remember { mutableStateOf<Pair<Message, String>?>(null) }
+    var playingVideo by rememberSaveable(stateSaver = VideoSource.Saver) { mutableStateOf<VideoSource?>(null) }
     var menuTarget by remember { mutableStateOf<HeldMessage?>(null) }
     var hiddenMenuKey by remember { mutableStateOf<String?>(null) }
     var forwarding by remember { mutableStateOf<Message?>(null) }
@@ -292,7 +293,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     }
 
     val now by rememberUpdatedState(messages.orEmpty())
-    val carry = remember(chat) { Carry(app, chat, { now }) { msg, path -> playingVideo = msg to path } }
+    val carry = remember(chat) { Carry(app, chat, { now }) { msg, path -> playingVideo = VideoSource(path, msg.mime.ifBlank { "video/mp4" }, msg.name) } }
     DisposableEffect(chat.id) {
         onDispose {
             app.voices.stop()
@@ -712,7 +713,7 @@ private fun Said(
             val day = remember(message.ts, zone) { java.time.Instant.ofEpochMilli(message.ts).atZone(zone).toLocalDate() }
             val stamp = if (day == today) Talk.clock(message.ts, zone) else "${Talk.dayName(day, today)}, ${Talk.clock(message.ts, zone)}"
             Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp), Alignment.Center) {
-                Aside(stamp, style = Type.caption)
+                Text(stamp, style = Type.caption, color = if (LocalBusy.current) palette.ink else palette.secondary)
             }
         }
         Box(Modifier.fillMaxWidth()) {
