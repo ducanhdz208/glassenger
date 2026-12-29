@@ -45,4 +45,24 @@ class CallTest {
     fun `a page that says nothing changes nothing`() {
         for (words in listOf(null, "null", "", "<html>")) assertEquals(Phase.CALLING, CallPage.read(words, Phase.CALLING).phase)
     }
+
+    @Test
+    fun `vietnamese call endings and labels are recognized`() {
+        val noAnswer = CallPage.read("""{"redial":true,"text":"Mai\nKhông trả lời"}""", Phase.CALLING)
+        assertEquals(Phase.ENDED to "No answer", noAnswer.phase to noAnswer.reason)
+        val busy = CallPage.read("""{"redial":true,"text":"Mai đang trong cuộc gọi khác"}""", Phase.CALLING)
+        assertEquals(Phase.ENDED to "In another call", busy.phase to busy.reason)
+        assertTrue(CallPage.LOOK.contains("bắt đầu", ignoreCase = true))
+        assertTrue(CallPage.LOOK.contains("kết thúc", ignoreCase = true))
+        assertTrue(CallPage.tap(CallPage.Tap.ACCEPT).contains("chấp nhận", ignoreCase = true))
+    }
+
+    @Test
+    fun `e2ee nonce seed script works on redirected web facebook origin`() {
+        val seed = CallPage.seedE2ee("ab12")
+        assertTrue(seed, "isE2eeMandated" in seed && "'ab12':'true'" in seed)
+        assertTrue(CallPage.isAllowedHost("web.facebook.com"))
+        assertTrue(CallPage.isAllowedHost("www.messenger.com"))
+        assertTrue(!CallPage.isAllowedHost("evilfacebook.com"))
+    }
 }

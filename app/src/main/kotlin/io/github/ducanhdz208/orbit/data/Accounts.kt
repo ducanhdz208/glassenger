@@ -62,6 +62,13 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
         }
     }
 
+    /** Keeps the persistent notification engine(s) alive without ever resting while notifications are enabled. */
+    fun keepAlive(afterFreeze: Boolean = false) {
+        if (!staying) return
+        val shown = current.value.key
+        for (key in store.value.list.map { it.key }.toSet() + shown) messenger(key).keepAlive(afterFreeze)
+    }
+
     fun show(key: String) = move(key, hangUp = true)
 
     /** Takes the cookies of a login to the account of [id], which may be a new one. */

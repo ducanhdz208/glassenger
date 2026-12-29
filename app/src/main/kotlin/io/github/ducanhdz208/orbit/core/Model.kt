@@ -27,6 +27,8 @@ data class Chat(
     val pinned: Boolean = false,
     /** The quick emoji that was set in Messenger. */
     val emoji: String = "",
+    /** ARGB bubble color synced from Messenger's chat theme, 0 if unset. */
+    val themeColor: Long = 0L,
     /** When the other one was certainly there the last time, 0 if that is not known. */
     val seen: Long = 0,
     /** How much was said there lately, above all by oneself. */
@@ -66,6 +68,9 @@ data class Message(
     val quote: String = "",
     /** Where a card leads. */
     val link: String = "",
+    val replyId: String = "",
+    val replySender: String = "",
+    val replyText: String = "",
     val reactions: List<Reaction> = emptyList(),
     /** Of an own message: stays the same when Facebook gives it another ID. */
     val tag: String = "",
@@ -137,6 +142,16 @@ data class Unlocked(val result: String, val left: Int = -1)
 @Serializable
 data class Me(val id: String = "", val name: String = "", val picture: String = "")
 
+/** One @mention attached to an outgoing message. */
+@Immutable
+@Serializable
+data class Mention(val id: String, val name: String, val everyone: Boolean = false)
+
+/** Who is currently typing in a chat. */
+@Immutable
+@Serializable
+data class Typist(val id: String = "", val name: String = "", val picture: String = "")
+
 /** Where chats come from and messages go to. The app has one that talks to Messenger, and one with made-up chats for pictures. */
 interface Messenger {
     /** Null until the phone's storage has been read. */
@@ -167,6 +182,12 @@ interface Messenger {
     /** The chats in which somebody is typing. */
     val typing: StateFlow<Set<String>>
 
+    /** Who is typing in each chat (name + picture), when known. */
+    val typists: StateFlow<Map<String, Typist>>
+
+    /** Emits whenever messages or chats change, even when the chat list snapshot looks equal. */
+    val arrivals: Flow<Long>
+
     fun login(cookies: String)
     fun wake()
 
@@ -180,10 +201,17 @@ interface Messenger {
     fun rest(atOnce: Boolean = false)
     fun reconnect()
 
-    suspend fun send(chat: String, text: String)
+    /** Keeps a background notification engine alive after Doze or a dropped socket. Never retries auth refusals. */
+    fun keepAlive(afterFreeze: Boolean = false)
+
+    suspend fun send(chat: String, text: String, replyTo: String = "", mentions: List<Mention> = emptyList())
     /** JPEG files, which arrive in this order. Null when they are in the chat, otherwise what to tell the person. */
     suspend fun sendPictures(chat: String, files: List<String>): String?
     suspend fun again(chat: String, message: String)
+    suspend fun edit(chat: String, message: String, text: String): String?
+    suspend fun unsend(chat: String, message: String): String?
+    suspend fun deleteForMe(chat: String, message: String): String?
+    suspend fun forward(fromChat: String, message: String, toChat: String): String?
 
     /** Null when it went well, [Link.LOCKED], [Link.BEGINNING], or what to tell the person. */
     suspend fun older(chat: String): String?

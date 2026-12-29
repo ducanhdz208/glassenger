@@ -15,7 +15,11 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
-import io.github.ducanhdz208.orbit.ui.theme.ownWords
+import io.github.ducanhdz208.orbit.core.ChatTheme
+import io.github.ducanhdz208.orbit.ui.parts.LocalRepaint
+import io.github.ducanhdz208.orbit.ui.theme.Shade
+import io.github.ducanhdz208.orbit.ui.theme.ownBubbleBrush
+import io.github.ducanhdz208.orbit.ui.theme.syncedShade
 import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -108,10 +112,12 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     val look = lookOf(chat.id)
+    val synced = syncedShade(chat)
     val usual = tintOf(chat.id)
+    val repaint = LocalRepaint.current
     val key = remember(chat.id) { app.looks.key(app.accounts.seat.value.key, chat.id) }
     val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsState(ChatInfo())
-    var picture by remember { mutableStateOf<String?>(null) }
+    var open by remember { mutableStateOf<Gallery?>(null) }
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) app.scope.launch { app.looks.usePhoto(key, uri) } }
 
     // Neither back nor a tap may be held up by a page that is already on its way out.
@@ -160,18 +166,24 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
                     }
                 }
             }
+            item("theme") {
+                Head("Theme")
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp)) {
+                    for (theme in ChatTheme.entries) TintedTheme(theme.tint ?: synced ?: usual, theme.scene) {
+                        Preview(ChatLook(scene = theme.scene), theme.title, theme.tint == look.tint && theme.scene == look.scene) {
+                            repaint { app.looks.change(key) { it.copy(tint = theme.tint, scene = theme.scene) } }
+                        }
+                    }
+                }
+            }
             item("colour") {
                 Head("Color")
                 Card(Modifier.padding(horizontal = 16.dp)) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 10.dp, vertical = 10.dp)) {
-                        for (tint in Tint.entries) {
-                            val on = tint == (look.tint ?: usual)
-                            Box(
-                                Modifier.size(48.dp).selectable(on, role = Role.RadioButton) { app.looks.change(key) { it.copy(tint = tint) } }
-                                    .semantics { contentDescription = tint.name.lowercase() }.padding(4.dp)
-                                    .border(2.dp, if (on) palette.ink else Color.Transparent, CircleShape).padding(5.dp).clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(tint.from, tint.to))),
-                            )
+                        // The colour that the chat has in Messenger comes first, where it has one.
+                        if (synced != null) Swatch(synced, "The color from Messenger", look.tint == null) { repaint { app.looks.change(key) { it.copy(tint = null) } } }
+                        for (tint in Tint.entries) Swatch(tint, tint.name.lowercase(), tint == (look.tint ?: usual.takeIf { synced == null })) {
+                            repaint { app.looks.change(key) { it.copy(tint = tint) } }
                         }
                     }
                 }
@@ -182,12 +194,14 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp),
                 ) {
                     val pick = { gallery.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
-                    for (scene in Scene.entries) Preview(look.copy(scene = scene), scene == look.scene) {
-                        // The own picture is chosen anew when it is already there.
-                        if (scene == Scene.PHOTO && (look.photo.isEmpty() || look.scene == Scene.PHOTO)) pick() else app.looks.change(key) { it.copy(scene = scene) }
+                    for (scene in Scene.entries) TintedTheme(LocalTint.current, scene) {
+                        Preview(look.copy(scene = scene), scene.title, scene == look.scene) {
+                            // The own picture is chosen anew when it is already there.
+                            if (scene == Scene.PHOTO && (look.photo.isEmpty() || look.scene == Scene.PHOTO)) pick() else repaint { app.looks.change(key) { it.copy(scene = scene) } }
+                        }
                     }
                 }
-                Text("Color and background are only for you, on this phone.", Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
+                Text("Theme, color and background are only for you, on this phone.", Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
             }
             item("emoji") {
                 Head("Quick emoji")
@@ -203,7 +217,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
                 item("photos") { Head("Photos") }
                 items(info.photos.chunked(3), { row -> "photos ${row.first().id}" }) { row ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 3.dp), Arrangement.spacedBy(3.dp)) {
-                        for (photo in row) Thumb(chat, photo, Modifier.weight(1f)) { picture = it }
+                        for (photo in row) Thumb(chat, photo, Modifier.weight(1f)) { address -> open = galleryOf(chat.id, info.photos, photo, address) }
                         repeat(3 - row.size) { Box(Modifier.weight(1f)) }
                     }
                 }
@@ -213,7 +227,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
         Box(Modifier.fillMaxWidth().height(topRoom() + 40.dp).background(Brush.verticalGradient(0.55f to palette.ground, 1f to palette.ground.copy(alpha = 0f))))
         // The button back belongs to the page behind and stays where it is, see Root.
     }
-    Viewer(picture) { picture = null }
+    PhotoGalleryViewer(open) { open = null }
 }
 
 @Composable
@@ -231,19 +245,18 @@ private fun Deed(icon: ImageVector, name: String, on: Boolean = false, tap: () -
     }
 }
 
+@Composable
+private fun Swatch(shade: Shade, name: String, on: Boolean, tap: () -> Unit) = Box(
+    Modifier.size(48.dp).selectable(on, role = Role.RadioButton, onClick = tap).semantics { contentDescription = name }.padding(4.dp)
+        .border(2.dp, if (on) LocalPalette.current.ink else Color.Transparent, CircleShape).padding(5.dp).clip(CircleShape)
+        .background(Brush.linearGradient(listOf(shade.from, shade.to))),
+)
+
 /** A ground as a small chat of its own. */
 @Composable
-private fun Preview(look: ChatLook, on: Boolean, tap: () -> Unit) {
+private fun Preview(look: ChatLook, name: String, on: Boolean, tap: () -> Unit) {
     val palette = LocalPalette.current
     val shape = RoundedRectangle(20.dp)
-    val name = when (look.scene) {
-        Scene.PLAIN -> "Plain"
-        Scene.GLOW -> "Glow"
-        Scene.DAWN -> "Dawn"
-        Scene.SEA -> "Sea"
-        Scene.PINE -> "Pine"
-        Scene.PHOTO -> "Photo"
-    }
     Column(Modifier.selectable(on, null, null, role = Role.RadioButton, onClick = tap), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         Box(Modifier.size(84.dp, 118.dp).clip(shape).border(if (on) 2.5.dp else 1.dp, if (on) palette.ink else palette.rule, shape)) {
             if (look.scene == Scene.PHOTO && look.photo.isEmpty()) {
@@ -253,7 +266,7 @@ private fun Preview(look: ChatLook, on: Boolean, tap: () -> Unit) {
                 Column(Modifier.fillMaxSize().padding(10.dp), Arrangement.spacedBy(6.dp, Alignment.Bottom)) {
                     Box(Modifier.size(38.dp, 13.dp).clip(Capsule()).background(palette.bubble))
                     Box(Modifier.size(28.dp, 13.dp).clip(Capsule()).background(palette.bubble))
-                    Box(Modifier.align(Alignment.End).size(42.dp, 13.dp).clip(Capsule()).background(ownWords.first))
+                    Box(Modifier.align(Alignment.End).size(42.dp, 13.dp).clip(Capsule()).background(ownBubbleBrush))
                 }
             }
         }

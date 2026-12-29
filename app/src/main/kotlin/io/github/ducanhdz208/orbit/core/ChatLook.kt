@@ -6,7 +6,19 @@ import kotlinx.serialization.Serializable
 
 /** What lies behind the messages. */
 @Serializable
-enum class Scene { PLAIN, GLOW, DAWN, SEA, PINE, PHOTO }
+enum class Scene(val title: String) { PLAIN("Plain"), GLOW("Glow"), DAWN("Dawn"), SEA("Sea"), PINE("Pine"), HEARTS("Hearts"), NIGHT("Night"), PHOTO("Photo") }
+
+/** A color and a background that go well together. Either can still be changed by itself afterwards. */
+enum class ChatTheme(val title: String, val tint: Tint?, val scene: Scene) {
+    ORBIT("Orbit", null, Scene.PLAIN),
+    CLASSIC("Classic", Tint.BLUE, Scene.PLAIN),
+    BERRY("Berry", Tint.PINK, Scene.HEARTS),
+    DUSK("Dusk", Tint.VIOLET, Scene.GLOW),
+    OCEAN("Ocean", Tint.SKY, Scene.SEA),
+    MATCHA("Matcha", Tint.LEAF, Scene.PINE),
+    SUNSET("Sunset", Tint.ROSE, Scene.DAWN),
+    MIDNIGHT("Midnight", Tint.INDIGO, Scene.NIGHT),
+}
 
 /** How somebody has set up one chat, on this phone only. */
 @Immutable

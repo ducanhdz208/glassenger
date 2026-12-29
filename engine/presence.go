@@ -78,6 +78,12 @@ func (e *Engine) notePresence(news *table.LSTable) {
 	}
 }
 
+type Typist struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Picture string `json:"picture"`
+}
+
 func (e *Engine) typing(news *table.LSTable) {
 	for _, t := range news.LSUpdateTypingIndicator {
 		if t.SenderId == e.store.self {
@@ -85,16 +91,43 @@ func (e *Engine) typing(news *table.LSTable) {
 		}
 		chat := t.ThreadKey
 		_ = e.store.db.QueryRow(`SELECT chat FROM orbit_keys WHERE fb_key = ?`, t.ThreadKey).Scan(&chat)
-		e.tellTyping(chat, t.IsTyping)
+		e.tellTyping(chat, t.SenderId, t.IsTyping)
 	}
 }
 
-func (e *Engine) tellTyping(chat int64, on bool) {
+func (e *Engine) tellTyping(chat, sender int64, on bool) {
+	e.lock.Lock()
+	if e.typists == nil {
+		e.typists = make(map[int64]int64)
+	}
+	if on {
+		e.typists[chat] = sender
+	} else {
+		delete(e.typists, chat)
+	}
+	e.lock.Unlock()
 	what := "quiet"
 	if on {
 		what = "typing"
 	}
 	e.listener.Changed(what, strconv.FormatInt(chat, 10))
+}
+
+// TypingWho tells as JSON who is typing in a chat, or empty string if nobody is.
+func (e *Engine) TypingWho(chat string) string {
+	id := number(chat)
+	e.lock.Lock()
+	sender := e.typists[id]
+	e.lock.Unlock()
+	if sender == 0 {
+		return ""
+	}
+	out := Typist{ID: strconv.FormatInt(sender, 10)}
+	_ = e.store.db.QueryRow(`
+		SELECT coalesce(nullif(m.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
+		FROM orbit_people p LEFT JOIN orbit_members m ON m.chat = ? AND m.person = p.id
+		WHERE p.id = ?`, id, sender).Scan(&out.Name, &out.Picture)
+	return toJSON(out)
 }
 
 // secretPresence takes what the encrypted connection tells about people.
@@ -111,7 +144,8 @@ func (e *Engine) secretPresence(event any) {
 	switch news := event.(type) {
 	case *events.ChatPresence:
 		on := news.State == waTypes.ChatPresenceComposing
-		e.tellTyping(number(news.Chat.User), on && number(news.Sender.User) != e.store.self)
+		sender := number(news.Sender.User)
+		e.tellTyping(number(news.Chat.User), sender, on && sender != e.store.self)
 		if on {
 			seen(news.Sender, time.Now())
 		}

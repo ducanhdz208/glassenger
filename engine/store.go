@@ -117,6 +117,10 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_chats", "detour", "TEXT NOT NULL DEFAULT ''"},
 	{"orbit_people", "searched", "INTEGER NOT NULL DEFAULT 0"}, // when the backup was last looked through for a chat with them
 	{"orbit_people", "asked", "INTEGER NOT NULL DEFAULT 0"},    // when Facebook was last asked for the picture
+	{"orbit_chats", "theme_color", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_messages", "reply_id", "TEXT NOT NULL DEFAULT ''"},
+	{"orbit_messages", "reply_sender", "TEXT NOT NULL DEFAULT ''"},
+	{"orbit_messages", "reply_text", "TEXT NOT NULL DEFAULT ''"},
 }
 
 // askAgain forgets once whom 0.2.0 and 0.2.1 had asked for a picture: they noted it even when no answer came.
@@ -171,22 +175,27 @@ func (s *archive) setNote(name, value string) error {
 // ---- Writing ----
 
 type message struct {
-	Chat   int64
-	ID     string
-	Sender int64
-	TS     int64
-	Kind   string
-	Text   string
-	URL    string
-	OTID   string
-	Quote  string
-	Link   string
-	State  int
-	Width  int64
-	Height int64
-	Media  *media // what is needed to open an encrypted picture
+	Chat        int64
+	ID          string
+	Sender      int64
+	TS          int64
+	Kind        string
+	Text        string
+	URL         string
+	OTID        string
+	Quote       string
+	Link        string
+	ReplyID     string
+	ReplySender string
+	ReplyText   string
+	State       int
+	Width       int64
+	Height      int64
+	Media       *media // what is needed to open an encrypted picture
 	// Reactions that came along out of the history, by person.
 	Reactions map[int64]string
+	// Outgoing-only wire metadata (not stored in SQLite).
+	mentionsJSON string
 }
 
 // put stores a message. A message that was sent from here comes back from Facebook with an ID of
@@ -208,14 +217,17 @@ func put(tx *sql.Tx, self int64, m message) error {
 		}
 	}
 	_, err := tx.Exec(`
-		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height, quote, link) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height, quote, link, reply_id, reply_sender, reply_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (chat, id) DO UPDATE SET
 			ts = excluded.ts, kind = excluded.kind, text = excluded.text,
 			url = CASE WHEN excluded.kind = 'Text' THEN excluded.url WHEN excluded.url = '' THEN url ELSE excluded.url END,
 			link = CASE WHEN excluded.link = '' THEN link ELSE excluded.link END,
 			quote = CASE WHEN excluded.quote = '' THEN quote ELSE excluded.quote END,
+			reply_id = CASE WHEN excluded.reply_id = '' THEN reply_id ELSE excluded.reply_id END,
+			reply_sender = CASE WHEN excluded.reply_sender = '' THEN reply_sender ELSE excluded.reply_sender END,
+			reply_text = CASE WHEN excluded.reply_text = '' THEN reply_text ELSE excluded.reply_text END,
 			state = excluded.state, width = excluded.width, height = excluded.height`,
-		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State, m.Width, m.Height, m.Quote, m.Link)
+		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State, m.Width, m.Height, m.Quote, m.Link, m.ReplyID, m.ReplySender, m.ReplyText)
 	if err != nil {
 		return err
 	}
@@ -315,23 +327,24 @@ func (s *archive) interrupted() error {
 // ---- Reading ----
 
 type Chat struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Picture   string   `json:"picture"`
-	Spare     string   `json:"spare"` // another address, for when the first one is dead
-	Faces     []string `json:"faces"` // of a group without a picture of its own
-	Snippet   string   `json:"snippet"`
-	Mine      bool     `json:"mine"`   // the snippet was said by the person themself
-	Sender    string   `json:"sender"` // who said it, in a group
-	Activity  int64    `json:"activity"`
-	Unread    bool     `json:"unread"`
-	Encrypted bool     `json:"encrypted"`
-	Group     bool     `json:"group"`
-	Muted     bool     `json:"muted"`
-	Pinned    bool     `json:"pinned"`
-	Emoji     string   `json:"emoji"`
-	Close     float64  `json:"close"` // how much was said there lately, see close.go
-	Seen      int64    `json:"seen"`  // when the other one was there the last time, as far as is known
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Picture    string   `json:"picture"`
+	Spare      string   `json:"spare"` // another address, for when the first one is dead
+	Faces      []string `json:"faces"` // of a group without a picture of its own
+	Snippet    string   `json:"snippet"`
+	Mine       bool     `json:"mine"`   // the snippet was said by the person themself
+	Sender     string   `json:"sender"` // who said it, in a group
+	Activity   int64    `json:"activity"`
+	Unread     bool     `json:"unread"`
+	Encrypted  bool     `json:"encrypted"`
+	Group      bool     `json:"group"`
+	Muted      bool     `json:"muted"`
+	Pinned     bool     `json:"pinned"`
+	Emoji      string   `json:"emoji"`
+	ThemeColor int64    `json:"themeColor,omitempty"`
+	Close      float64  `json:"close"` // how much was said there lately, see close.go
+	Seen       int64    `json:"seen"`  // when the other one was there the last time, as far as is known
 }
 
 type Message struct {
@@ -349,9 +362,12 @@ type Message struct {
 	State  int    `json:"state"`
 	Tag    string `json:"tag,omitempty"` // of an own message: stays the same while the ID changes
 
-	Quote     string     `json:"quote,omitempty"`
-	Link      string     `json:"link,omitempty"`
-	Reactions []Reaction `json:"reactions,omitempty"`
+	Quote       string     `json:"quote,omitempty"`
+	Link        string     `json:"link,omitempty"`
+	ReplyID     string     `json:"replyId,omitempty"`
+	ReplySender string     `json:"replySender,omitempty"`
+	ReplyText   string     `json:"replyText,omitempty"`
+	Reactions   []Reaction `json:"reactions,omitempty"`
 }
 
 // A chat between two people that was moved to encryption keeps its number. Facebook does not always send the encrypted one, neither
@@ -369,7 +385,7 @@ const hidden = `('other', 'spam', 'pending', 'montage', 'hidden', 'legacy', 'dis
 func (s *archive) chats() ([]Chat, error) {
 	close := s.closest(time.Now())
 	rows, err := s.db.Query(`
-		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.read_to, c.muted, c.pinned, c.emoji, coalesce(f.name, ''), coalesce(f.picture, ''),
+		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.read_to, c.muted, c.pinned, c.emoji, c.theme_color, coalesce(f.name, ''), coalesce(f.picture, ''),
 			coalesce(p.name, ''), coalesce(p.picture, ''), coalesce(p.seen, 0), coalesce(own.nick, ''),
 			coalesce(l.sender, 0), coalesce(l.ts, 0), coalesce(l.kind, ''), coalesce(l.text, ''),
 			coalesce(nullif(ln.nick, ''), nullif(lp.first, ''), lp.name, ''),
@@ -403,7 +419,7 @@ func (s *archive) chats() ([]Chat, error) {
 		var c Chat
 		var community, communityPicture string
 		var personName, personPicture, nick, lastKind, lastText, lastName, members, faces string
-		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &readTo, &muted, &pinned, &c.Emoji, &community, &communityPicture,
+		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &readTo, &muted, &pinned, &c.Emoji, &c.ThemeColor, &community, &communityPicture,
 			&personName, &personPicture, &c.Seen, &nick, &lastSender, &lastTS, &lastKind, &lastText, &lastName, &members, &faces); err != nil {
 			return nil, err
 		}
@@ -463,11 +479,19 @@ func (s *archive) messages(chat int64, limit int) ([]Message, error) {
 func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 	rows, err := s.db.Query(`
 		SELECT * FROM (
-			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state, m.quote, m.link, CASE WHEN m.sender = ? THEN m.otid ELSE '' END,
+			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state, m.quote, m.link,
+				m.reply_id,
+				coalesce(nullif(m.reply_sender, ''), CASE WHEN rm.sender = ?1 THEN 'You' ELSE coalesce(nullif(rn.nick, ''), nullif(rp.first, ''), rp.name, '') END, ''),
+				coalesce(nullif(m.reply_text, ''), nullif(rm.text, ''), rm.kind, ''),
+				CASE WHEN m.sender = ?1 THEN m.otid ELSE '' END,
 				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
-			FROM orbit_messages m LEFT JOIN orbit_people p ON p.id = m.sender
+			FROM orbit_messages m
+				LEFT JOIN orbit_people p ON p.id = m.sender
 				LEFT JOIN orbit_members n ON n.chat = m.chat AND n.person = m.sender
-			WHERE m.chat = ? `+only+` ORDER BY m.ts DESC, m.id DESC LIMIT ?
+				LEFT JOIN orbit_messages rm ON rm.chat = m.chat AND rm.id = m.reply_id AND m.reply_id <> ''
+				LEFT JOIN orbit_people rp ON rp.id = rm.sender
+				LEFT JOIN orbit_members rn ON rn.chat = m.chat AND rn.person = rm.sender
+			WHERE m.chat = ?2 `+only+` ORDER BY m.ts DESC, m.id DESC LIMIT ?3
 		) ORDER BY 3, 1`, s.self, chat, limit)
 	if err != nil {
 		return nil, err
@@ -477,7 +501,7 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 	for rows.Next() {
 		var m Message
 		var sender int64
-		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.Link, &m.Tag, &m.Sender, &m.Face); err != nil {
+		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.Link, &m.ReplyID, &m.ReplySender, &m.ReplyText, &m.Tag, &m.Sender, &m.Face); err != nil {
 			return nil, err
 		}
 		m.Mine = sender == s.self

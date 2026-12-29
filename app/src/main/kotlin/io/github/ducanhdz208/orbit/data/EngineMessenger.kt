@@ -12,9 +12,12 @@ import io.github.ducanhdz208.orbit.core.ChatInfo
 import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Me
+import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.core.Reader
+import io.github.ducanhdz208.orbit.core.Steady
+import io.github.ducanhdz208.orbit.core.Typist
 import io.github.ducanhdz208.orbit.core.Unlocked
 import io.github.ducanhdz208.orbit.engine.Engine
 import io.github.ducanhdz208.orbit.engine.Engine_
@@ -42,9 +45,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /** Talks to Messenger through the Go engine. Everything that waits happens off the main thread. */
 class EngineMessenger(private val context: Context, private val scope: CoroutineScope, private val account: String) : Messenger, Listener {
@@ -60,12 +65,15 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     /** The chat list, or one chat, is no longer what was read last. */
     private val news = MutableSharedFlow<String>(extraBufferCapacity = 256, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val arrivalTick = AtomicLong(0L)
+    override val arrivals = MutableSharedFlow<Long>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     /** Whether somebody looks at the app. One after the other, or the engine might hear the earlier word last. */
     private val looked = MutableStateFlow(true)
 
     private val shown = MutableStateFlow(true)
     private var goodNight: Job? = null
     private val starting = Mutex()
+    private val steady = Steady()
 
     @Volatile
     private var startedAt = 0L
@@ -120,14 +128,20 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                 link.value = json.decodeFromString(now.state())
                 if (link.value.state == Link.ONLINE) keepLogin(now)
             }
-            "chats" -> news.tryEmit(CHATS)
+            "chats" -> {
+                news.tryEmit(CHATS)
+                arrivals.tryEmit(arrivalTick.incrementAndGet())
+            }
             "people" -> readFriends()
             "ring voice" -> context.orbit.ringer.heard(account, chat, video = false)
             "ring video" -> context.orbit.ringer.heard(account, chat, video = true)
             "ring over" -> context.orbit.ringer.over(chat)
             "typing" -> typing(chat, true)
             "quiet" -> typing(chat, false)
-            else -> news.tryEmit(chat)
+            else -> {
+                news.tryEmit(chat)
+                arrivals.tryEmit(arrivalTick.incrementAndGet())
+            }
         }
     }
 
@@ -174,15 +188,26 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     }
 
     override val typing = MutableStateFlow<Set<String>>(emptySet())
-    private val typists = ConcurrentHashMap<String, Job>()
+    override val typists = MutableStateFlow<Map<String, Typist>>(emptyMap())
+    private val typistJobs = ConcurrentHashMap<String, Job>()
 
     /** Messenger does not always say when somebody stops, so it is forgotten after a while. */
     private fun typing(chat: String, on: Boolean) {
-        typists.remove(chat)?.cancel()
+        typistJobs.remove(chat)?.cancel()
         typing.update { if (on) it + chat else it - chat }
-        if (on) typists[chat] = scope.launch {
+        if (!on) {
+            typists.update { it - chat }
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            val raw = runCatching { engine.await().typingWho(chat) }.getOrDefault("")
+            val who = if (raw.isNotEmpty()) runCatching { json.decodeFromString<Typist>(raw) }.getOrNull() else null
+            if (who != null && chat in typing.value) typists.update { it + (chat to who) }
+        }
+        typistJobs[chat] = scope.launch {
             delay(12_000)
             typing.update { it - chat }
+            typists.update { it - chat }
         }
     }
 
@@ -234,12 +259,14 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     /** Hangs up a while after the app was left: a connection that nobody looks at only drains the battery. */
     override fun rest(atOnce: Boolean) {
+        if (context.orbit.accounts.staying) return
         awake = false
         goodNight?.cancel()
         goodNight = scope.launch(Dispatchers.IO) {
             val now = engine.await()
             keepLogin(now)
             if (!atOnce) delay(60_000)
+            if (context.orbit.accounts.staying) return@launch
             startedAt = 0
             now.stop()
         }
@@ -247,6 +274,17 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override fun reconnect() {
         scope.launch(Dispatchers.IO) { connect() }
+    }
+
+    override fun keepAlive(afterFreeze: Boolean) {
+        if (loggedIn.value != true) return
+        val state = link.value.state
+        val anew = steady.due(state, SystemClock.elapsedRealtime())
+        if (state != Link.OFF && state != Link.OFFLINE && state != Link.ONLINE) return
+        awake = true
+        goodNight?.cancel()
+        if (anew) scope.launch(Dispatchers.IO) { connect() }
+        else if (state == Link.ONLINE && afterFreeze) scope.launch(Dispatchers.IO) { runCatching { engine.await().forceReconnect() } }
     }
 
     /** Several things may ask for a connection at the same moment, and Facebook should see one. */
@@ -269,13 +307,38 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         if (cookies.isNotEmpty() && loggedIn.value == true) login.write(cookies)
     }
 
-    override suspend fun send(chat: String, text: String) = quietly { engine.await().send(chat, text) }
+    override suspend fun send(chat: String, text: String, replyTo: String, mentions: List<Mention>) = quietly {
+        if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
+        val mentionsJson = if (mentions.isEmpty()) "" else json.encodeToString(ListSerializer(Mention.serializer()), mentions)
+        engine.await().sendWith(chat, text, replyTo, mentionsJson)
+    }
 
     override suspend fun sendPictures(chat: String, files: List<String>): String? = withContext(Dispatchers.IO) {
+        if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
         runCatching { engine.await().sendPictures(chat, files.joinToString("\n")) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
-    override suspend fun again(chat: String, message: String) = quietly { engine.await().again(chat, message) }
+    override suspend fun again(chat: String, message: String) = quietly {
+        if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
+        engine.await().again(chat, message)
+    }
+
+    override suspend fun edit(chat: String, message: String, text: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().edit(chat, message, text) }.exceptionOrNull()?.let { it.message ?: "Could not edit message" }
+    }
+
+    override suspend fun unsend(chat: String, message: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().unsend(chat, message) }.exceptionOrNull()?.let { it.message ?: "Could not unsend message" }
+    }
+
+    override suspend fun deleteForMe(chat: String, message: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().deleteForMe(chat, message) }.exceptionOrNull()?.let { it.message ?: "Could not delete message" }
+    }
+
+    override suspend fun forward(fromChat: String, message: String, toChat: String): String? = withContext(Dispatchers.IO) {
+        if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
+        runCatching { engine.await().forward(fromChat, message, toChat) }.exceptionOrNull()?.let { it.message ?: "Could not forward message" }
+    }
 
     override suspend fun older(chat: String): String? = withContext(Dispatchers.IO) {
         runCatching { engine.await().older(chat) }.exceptionOrNull()?.let { it.message ?: "That did not work" }

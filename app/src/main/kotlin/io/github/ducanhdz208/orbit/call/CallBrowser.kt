@@ -11,6 +11,7 @@ import android.os.Message
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -23,6 +24,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import io.github.ducanhdz208.orbit.R
 import io.github.ducanhdz208.orbit.data.Secret
+import io.github.ducanhdz208.orbit.engine.Engine
 import org.json.JSONObject
 
 /** Whatever carries a call: the page of Facebook, or something made up for pictures. */
@@ -83,6 +85,8 @@ class CallBrowser private constructor(private val context: Context, account: Str
     private var closed = false
     private var camera = false
     private var since = SystemClock.elapsedRealtime()
+    private val nonce = CallPage.newNonce()
+    private var jsErrorAt = ""
     private val pictures = context.resources.openRawResource(R.raw.call_video).use { it.readBytes().decodeToString() }
 
     init {
@@ -170,13 +174,16 @@ class CallBrowser private constructor(private val context: Context, account: Str
         put(first)
         val cookies = JSONObject(login).run { keys().asSequence().map { it to getString(it) }.toList() }
         val jar = CookieManager.getInstance().apply { setAcceptCookie(true) }
-        var left = cookies.size
-        for ((name, value) in cookies) jar.setCookie(CallPage.HOME, "$name=$value; Domain=.facebook.com; Path=/; Secure") {
+        val hosts = listOf(CallPage.HOME, "https://web.facebook.com/")
+        var left = cookies.size * hosts.size
+        if (left == 0) return fail("The call could not be started")
+        for (host in hosts) for ((name, value) in cookies) jar.setCookie(host, "$name=$value; Domain=.facebook.com; Path=/; Secure") {
             if (--left > 0 || closed) return@setCookie
+            jar.flush()
             if (incoming) {
                 ear?.loadDataWithBaseURL(CallPage.HOME, CallPage.listens(self, peer), "text/html", "utf-8", null)
                 first.loadUrl(CallPage.rings(peer))
-            } else first.loadDataWithBaseURL(CallPage.HOME, CallPage.begins(peer, video), "text/html", "utf-8", null)
+            } else first.loadDataWithBaseURL(CallPage.HOME, CallPage.begins(peer, video, nonce = nonce), "text/html", "utf-8", null)
         }
         main.postDelayed(look, LOOKING)
     }
@@ -192,17 +199,15 @@ class CallBrowser private constructor(private val context: Context, account: Str
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = false
-            // A phone is sent to the Messenger app instead.
-            userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chrome(userAgentString)}.0.0.0 Safari/537.36"
+            // Match the Go engine's exact browser identity so Facebook never treats the call session as a different browser.
+            userAgentString = Engine.browser()
             setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = incoming
         }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         webViewClient = Client()
         webChromeClient = Chrome()
     }
-
-    private fun chrome(agent: String): String = Regex("Chrome/(\\d+)").find(agent)?.groupValues?.get(1) ?: "141"
 
     private fun put(window: WebView) {
         (window.parent as? ViewGroup)?.removeView(window)
@@ -238,12 +243,25 @@ class CallBrowser private constructor(private val context: Context, account: Str
         override fun onCloseWindow(window: WebView) {
             if (window === call) fail("Call ended")
         }
+
+        override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+            if (consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                val where = at(call ?: rang)
+                if (where != jsErrorAt) {
+                    jsErrorAt = where
+                    val kind = consoleMessage.message().orEmpty().substringBefore(':').filter { it.isLetter() || it == ' ' }.trim().take(32)
+                    note("js error ($kind) on $where")
+                }
+            }
+            return false
+        }
     }
 
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = !isFacebook(request.url)
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            if (!incoming && view === call) view.evaluateJavascript(CallPage.seedE2ee(nonce), null)
             if (view === call) watch()
             if (view === rang) view.evaluateJavascript(CallPage.HEARS, null)
             val path = url?.let(Uri::parse)?.path.orEmpty()
@@ -328,7 +346,7 @@ class CallBrowser private constructor(private val context: Context, account: Str
         ear = null
     }
 
-    private fun isFacebook(address: Uri): Boolean = address.scheme == "https" && address.host.orEmpty().let { it == "facebook.com" || it.endsWith(".facebook.com") }
+    private fun isFacebook(address: Uri): Boolean = address.scheme == "https" && CallPage.isAllowedHost(address.host.orEmpty())
 
     companion object {
         private const val LOOKING = 400L

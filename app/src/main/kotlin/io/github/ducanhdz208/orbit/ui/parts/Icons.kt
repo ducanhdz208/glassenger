@@ -73,6 +73,11 @@ object Icons {
     val Call = icon("call") {
         solid("M7.3 3.6L9.7 7.9a1.6 1.6 0 0 1 -0.35 1.95L8 11a11.6 11.6 0 0 0 5 5l1.15 -1.35a1.6 1.6 0 0 1 1.95 -0.35l4.3 2.4a1.5 1.5 0 0 1 0.7 1.75A3.9 3.9 0 0 1 17.3 21.2C9.6 20.9 3.1 14.4 2.8 6.7A3.9 3.9 0 0 1 5.55 2.9a1.5 1.5 0 0 1 1.75 0.7z")
     }
+    val Reply = icon("reply") { line("M9 7L4 12L9 17M4.5 12H14.5a5.5 5.5 0 0 1 5.5 5.5V19", 2.2f) }
+    val Copy = icon("copy") { line("M9 9H18.5A1.5 1.5 0 0 1 20 10.5V18.5A1.5 1.5 0 0 1 18.5 20H10.5A1.5 1.5 0 0 1 9 18.5V9zM5.5 15H5A1.5 1.5 0 0 1 3.5 13.5V5.5A1.5 1.5 0 0 1 5 4H13A1.5 1.5 0 0 1 14.5 5.5V6", 2f) }
+    val Share = icon("forward") { line("M15 7L20 12L15 17M19.5 12H9.5a5.5 5.5 0 0 0 -5.5 5.5V19", 2.2f) }
+    val Unsend = icon("unsend") { line("M4 12a8 8 0 1 0 2.3 -5.6L4 8.7M4 4.5V8.8H8.3", 2.1f) }
+    val Trash = icon("delete") { line("M4.5 7H19.5M9.5 4.2H14.5M7 7L7.8 19a1.6 1.6 0 0 0 1.6 1.5H14.6a1.6 1.6 0 0 0 1.6 -1.5L17 7M10.2 10.8V16.5M13.8 10.8V16.5", 2f) }
 }
 
 /** [label] is what a screen reader says; null when the words beside the icon say it already. */

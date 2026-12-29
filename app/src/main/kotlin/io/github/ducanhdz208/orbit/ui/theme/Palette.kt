@@ -40,11 +40,11 @@ class Palette(
     val glass: Color,
     val glow: List<Color>, // the lights behind a page: top left, top right, bottom
     val mono: Boolean = false, // without the colours of the chats
+    /** What others say in a chat. */
+    val bubble: Color = plainBubble(dark),
 ) {
     /** The same colour where nothing may shine through: sheets, and what a glass thumb on a card sees. */
     val cardSolid: Color = card.copy(alpha = 1f)
-    /** What others say in a chat. */
-    val bubble: Color = if (dark) Color(0xFF29292C) else Color(0xFFEDEDF1)
     val sheet: Color = if (dark) cardSolid else ground
 
     /** What the ground looks like at the top of a page, on the whole. */
@@ -55,6 +55,8 @@ class Palette(
     val markBrush: Brush = if (mark.size == 1) SolidColor(mark[0]) else Brush.linearGradient(mark)
     val barBrush: Brush = if (mark.size == 1) SolidColor(mark[0]) else Brush.verticalGradient(mark.reversed())
 }
+
+fun plainBubble(dark: Boolean): Color = if (dark) Color(0xFF29292C) else Color(0xFFEDEDF1)
 
 val LocalPalette = staticCompositionLocalOf { paletteOf(Look.entries.first(), dark = false) }
 

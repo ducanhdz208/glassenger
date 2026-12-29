@@ -83,6 +83,7 @@ type Engine struct {
 	readsSince time.Time
 	unwatch    context.CancelFunc // ends the listening for who is there
 	present    map[int64]bool     // who is there now
+	typists    map[int64]int64    // chat -> sender currently typing
 
 	unlocking sync.Mutex // one PIN at a time: Messenger counts the tries
 	asking    sync.Mutex // for the people above the chats, one round at a time
@@ -146,7 +147,7 @@ func (e *Engine) Start(cookieJSON string) error {
 func (e *Engine) Stop() {
 	e.lock.Lock()
 	stop, client, secret := e.stop, e.client, e.secret
-	e.stop, e.client, e.secret, e.live, e.unwatch = nil, nil, nil, nil, nil
+	e.stop, e.client, e.secret, e.live, e.unwatch, e.typists = nil, nil, nil, nil, nil, nil
 	e.lock.Unlock()
 	if stop == nil {
 		return
@@ -160,6 +161,22 @@ func (e *Engine) Stop() {
 	e.setState(func(s *status) { *s = status{State: StateOff, History: s.History} })
 }
 
+// ForceReconnect nudges live sockets after Android Doze or a network switch without re-fetching cookies.
+func (e *Engine) ForceReconnect() {
+	e.lock.Lock()
+	client, secret, state := e.client, e.secret, e.now.State
+	e.lock.Unlock()
+	if state == StateLogin || state == StateCheck || state == StateOff {
+		return
+	}
+	if client != nil {
+		go e.guard("reconnect", func() { client.ForceReconnect() })
+	}
+	if secret != nil && !secret.IsConnected() {
+		go e.guard("secret reconnect", func() { _ = secret.Connect() })
+	}
+}
+
 // tries is how often an unreachable network is asked again. Answers from Facebook are never
 // questioned: asking again and again after a refusal is what gets accounts locked.
 const tries = 6
@@ -168,6 +185,7 @@ func (e *Engine) connect(ctx context.Context, jar *cookies.Cookies) {
 	for attempt := 0; ; attempt++ {
 		client := messagix.NewClient(jar, e.log.With().Str("part", "messenger").Logger(),
 			&messagix.Config{ClientSettings: exhttp.SensibleClientSettings})
+		client.GetHTTP().HTTP.CheckRedirect = wrapFacebookRedirect(client.GetHTTP().HTTP.CheckRedirect, jar)
 		me, first, err := client.LoadMessagesPage(ctx)
 		if ctx.Err() != nil {
 			return

@@ -90,7 +90,7 @@ func (a *applier) keys(news *table.LSTable) {
 
 type thread struct {
 	key, activity, readTo, muted   int64
-	parent                         int64
+	parent, themeColor             int64
 	kind                           table.ThreadType
 	name, picture, snippet, folder string
 	spare                          string // another address of the picture
@@ -110,11 +110,12 @@ func (a *applier) thread(t thread) {
 	}
 	if known.IsWhatsApp() && !t.kind.IsWhatsApp() {
 		// The same people had this chat before it was encrypted. It lends its picture and its past, and nothing else.
-		a.run(`UPDATE orbit_chats SET open_id = ?, picture = CASE WHEN picture = '' THEN ? ELSE picture END WHERE id = ?`, t.key, picture, id)
+		a.run(`UPDATE orbit_chats SET open_id = ?, picture = CASE WHEN picture = '' THEN ? ELSE picture END,
+			theme_color = CASE WHEN ? <> 0 THEN ? ELSE theme_color END WHERE id = ?`, t.key, picture, t.themeColor, t.themeColor, id)
 		return
 	}
 	a.run(`
-		INSERT INTO orbit_chats (id, fb_key, type, name, picture, detour, snippet, activity, read_to, folder, muted, emoji, parent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_chats (id, fb_key, type, name, picture, detour, snippet, activity, read_to, folder, muted, emoji, parent, theme_color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			open_id = CASE WHEN excluded.type IN (15, 16) AND type NOT IN (0, 15, 16) THEN id ELSE open_id END,
 			fb_key = excluded.fb_key,
@@ -122,24 +123,25 @@ func (a *applier) thread(t thread) {
 			detour = CASE WHEN excluded.detour = '' THEN detour ELSE excluded.detour END,
 			type = CASE WHEN excluded.type = 0 THEN type ELSE excluded.type END,
 			name = excluded.name, folder = excluded.folder, muted = excluded.muted, emoji = excluded.emoji,
+			theme_color = CASE WHEN excluded.theme_color <> 0 THEN excluded.theme_color ELSE theme_color END,
 			picture = CASE WHEN excluded.picture = '' THEN picture ELSE excluded.picture END,
 			snippet = CASE WHEN excluded.snippet <> '' AND excluded.activity >= activity THEN excluded.snippet ELSE snippet END,
 			activity = max(activity, excluded.activity),
 			read_to = max(read_to, excluded.read_to)`,
-		id, t.key, int64(t.kind), t.name, picture, detour, t.snippet, t.activity, t.readTo, t.folder, t.muted, t.emoji, t.parent)
+		id, t.key, int64(t.kind), t.name, picture, detour, t.snippet, t.activity, t.readTo, t.folder, t.muted, t.emoji, t.parent, t.themeColor)
 }
 
 func (a *applier) chats(news *table.LSTable) {
 	for _, t := range news.LSDeleteThenInsertThread {
 		a.thread(thread{
 			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: t.ThreadPictureUrl, spare: t.ThreadPictureUrlFallback,
-			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey,
+			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey, themeColor: t.OutgoingBubbleColor,
 		})
 	}
 	for _, t := range news.LSUpdateOrInsertThread {
 		a.thread(thread{
 			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: t.ThreadPictureUrl, spare: t.ThreadPictureUrlFallback,
-			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey,
+			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey, themeColor: t.OutgoingBubbleColor,
 		})
 	}
 	for _, l := range news.LSCreateOpenToE2EEThreadLink {
@@ -223,7 +225,7 @@ func (a *applier) message(m *table.WrappedMessage) {
 	kind, text, url := describe(m)
 	stored := message{
 		Chat: chat, ID: m.MessageId, Sender: m.SenderId, TS: m.TimestampMs,
-		Kind: kind, Text: text, URL: url, OTID: m.OfflineThreadingId,
+		Kind: kind, Text: text, URL: url, OTID: m.OfflineThreadingId, ReplyID: m.ReplySourceId,
 	}
 	if len(m.XMAAttachments) > 0 && (kind == kindLink || kind == kindCall) {
 		s := describeCard(m.XMAAttachments[0])

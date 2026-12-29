@@ -14,6 +14,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +34,7 @@ import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.LocalTint
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import kotlin.random.Random
 
 @Composable
 fun lookOf(chat: String): ChatLook {
@@ -68,14 +72,50 @@ fun ChatGround(look: ChatLook, modifier: Modifier = Modifier) {
                 light(tint.from, 0.3f, 1.05f, 1.2f)
             },
         )
-        else -> Box(whole.background(Brush.verticalGradient(colorsOf(look.scene, palette.dark))))
+        else -> Box(whole.background(Brush.verticalGradient(colorsOf(look.scene, palette.dark))).drawBehind {
+            if (look.scene == Scene.HEARTS) hearts(if (palette.dark) Color(0xFFFF9EC4).copy(alpha = 0.10f) else Color(0xFFD6457F).copy(alpha = 0.10f))
+            if (look.scene == Scene.NIGHT) stars(if (palette.dark) Color.White else Color(0xFF5B5FC7))
+        })
     }
 }
 
 private fun colorsOf(scene: Scene, dark: Boolean): List<Color> = when (scene) {
     Scene.DAWN -> if (dark) listOf(Color(0xFF331724), Color(0xFF1D1335), Color(0xFF0B0D20)) else listOf(Color(0xFFFFE0CC), Color(0xFFF8D3E3), Color(0xFFD9D8FB))
     Scene.SEA -> if (dark) listOf(Color(0xFF07283A), Color(0xFF081634), Color(0xFF0A0C1C)) else listOf(Color(0xFFD9F0FF), Color(0xFFC9E0FA), Color(0xFFD6F5EF))
+    Scene.HEARTS -> if (dark) listOf(Color(0xFF35142C), Color(0xFF260E24), Color(0xFF180A1A)) else listOf(Color(0xFFFFEDF3), Color(0xFFFCE1EB), Color(0xFFF8E3F4))
+    Scene.NIGHT -> if (dark) listOf(Color(0xFF0B1030), Color(0xFF090C22), Color(0xFF05060F)) else listOf(Color(0xFFE3E6FB), Color(0xFFEAE6FA), Color(0xFFF4EFFA))
     else -> if (dark) listOf(Color(0xFF0E2B1B), Color(0xFF0A1C1C), Color(0xFF0A0F12)) else listOf(Color(0xFFE0F2E0), Color(0xFFCFEADB), Color(0xFFF1EED2))
+}
+
+/** Rows of hearts, every other one moved by half a step and all of them leaning a little. */
+private fun DrawScope.hearts(color: Color) {
+    val step = 74.dp.toPx()
+    val heart = Path().apply { // one wide and high, around the middle
+        moveTo(0f, 0.42f)
+        cubicTo(-0.62f, 0.02f, -0.5f, -0.46f, -0.22f, -0.42f)
+        cubicTo(-0.09f, -0.4f, -0.02f, -0.3f, 0f, -0.22f)
+        cubicTo(0.02f, -0.3f, 0.09f, -0.4f, 0.22f, -0.42f)
+        cubicTo(0.5f, -0.46f, 0.62f, 0.02f, 0f, 0.42f)
+        close()
+    }
+    for (row in 0..(this.size.height / step).toInt() + 1) for (column in 0..(this.size.width / step).toInt() + 1) {
+        val large = (row + column) % 2 == 0
+        val size = (if (large) 24.dp else 14.dp).toPx()
+        withTransform({
+            translate(column * step + if (row % 2 == 0) 0f else step / 2, row * step)
+            rotate(if (large) -14f else 12f, Offset.Zero)
+            scale(size, size, Offset.Zero)
+        }) { drawPath(heart, color) }
+    }
+}
+
+/** Always the same sky: a chat must not twinkle whenever it is opened. */
+private fun DrawScope.stars(color: Color) {
+    val chance = Random(7)
+    repeat(90) {
+        val at = Offset(chance.nextFloat() * size.width, chance.nextFloat() * size.height)
+        drawCircle(color.copy(alpha = 0.12f + chance.nextFloat() * 0.38f), (0.5f + chance.nextFloat()).dp.toPx(), at)
+    }
 }
 
 /** Small print between the messages: a day, a silence, a name. It can be read on any ground. */

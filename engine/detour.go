@@ -48,17 +48,28 @@ func (e *Engine) followDetour(ctx context.Context, client *messagix.Client, deto
 	if !strings.HasPrefix(detour, detourPath) { // the login goes along, so it goes nowhere else
 		return "", nil, errElsewhere
 	}
-	headers := client.GetHTTP().BuildHeaders(true, false)
-	headers.Set("accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
-	headers.Set("sec-fetch-dest", "image")
-	headers.Set("sec-fetch-mode", "no-cors")
-	headers.Set("sec-fetch-site", "same-origin")
-	headers.Set("referer", site+"/messages/")
-	answer, body, err := client.GetHTTP().MakeRequestOnceNoRedirect(ctx, site+detour, http.MethodGet, headers, nil, types.NONE)
-	if err != nil {
-		return "", nil, err
+	target := site + detour
+	for hop := 0; hop < 3; hop++ {
+		headers := client.GetHTTP().BuildHeaders(true, false)
+		headers.Set("accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+		headers.Set("sec-fetch-dest", "image")
+		headers.Set("sec-fetch-mode", "no-cors")
+		headers.Set("sec-fetch-site", "same-origin")
+		headers.Set("referer", site+"/messages/")
+		answer, body, reqErr := client.GetHTTP().MakeRequestOnceNoRedirect(ctx, target, http.MethodGet, headers, nil, types.NONE)
+		if reqErr != nil {
+			return "", nil, reqErr
+		}
+		if answer.StatusCode >= 300 && answer.StatusCode < 400 {
+			if to, parseErr := url.Parse(answer.Header.Get("Location")); parseErr == nil && isFacebookDetourRedirect(to) {
+				client.GetCookies().UpdateFromResponse(answer)
+				target = to.String()
+				continue
+			}
+		}
+		return whereTo(answer, body)
 	}
-	return whereTo(answer, body)
+	return "", nil, fmt.Errorf("%w: too many redirects", errElsewhere)
 }
 
 func whereTo(answer *http.Response, body []byte) (string, []byte, error) {

@@ -26,6 +26,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.Crossfade
 import android.app.Activity
+import io.github.ducanhdz208.orbit.ui.theme.syncedShade
 import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -194,8 +195,9 @@ private fun Pages(account: String) {
                             }
                         }
                     } else {
-                        TintedTheme(lookOf(id).tint ?: tintOf(id)) {
-                            Conversation(chatOf(id), { info = true }) { open = null }
+                        val chat = chatOf(id)
+                        TintedTheme(lookOf(id).tint ?: syncedShade(chat) ?: tintOf(id), lookOf(id).scene) {
+                            Conversation(chat, { info = true }) { open = null }
                         }
                     }
                 }
@@ -206,7 +208,7 @@ private fun Pages(account: String) {
     val about = remember { mutableStateOf(open) }.apply { if (open != null) value = open }.value
     val share by animateFloatAsState(if (info && open != null) 1f else 0f, spring(0.9f, 330f, 0.002f), label = "about")
     hero.share = share.coerceIn(0f, 1f)
-    if (about != null && (share > 0f || info && open != null)) TintedTheme(lookOf(about).tint ?: tintOf(about)) {
+    if (about != null && (share > 0f || info && open != null)) TintedTheme(lookOf(about).tint ?: syncedShade(chatOf(about)) ?: tintOf(about), lookOf(about).scene) {
         val chat = chatOf(about)
         val leave = { if (info) info = false else open = null }
         CompositionLocalProvider(LocalHero provides hero) {

@@ -18,8 +18,14 @@ object CallPage {
     enum class Phase { OPENING, CALLING, TALKING, ENDED }
 
     enum class Tap(val label: String, val asked: Boolean = false) {
-        START("(start|join) call"), END("(end|leave) call"), MUTE("mute mic.*"), UNMUTE("unmute mic.*"),
-        CAMERA_ON("turn on video"), CAMERA_OFF("turn off video"), ACCEPT("accept", true), DECLINE("decline", true),
+        START("(start|join) call|bắt đầu cuộc gọi|tham gia cuộc gọi"),
+        END("(end|leave) call|kết thúc cuộc gọi|rời khỏi cuộc gọi"),
+        MUTE("mute mic.*|tắt tiếng mic.*"),
+        UNMUTE("unmute mic.*|bật tiếng mic.*"),
+        CAMERA_ON("turn on video|bật video|bật camera"),
+        CAMERA_OFF("turn off video|tắt video|tắt camera"),
+        ACCEPT("accept|chấp nhận|trả lời", true),
+        DECLINE("decline|từ chối", true),
     }
 
     /** What the page shows. */
@@ -32,17 +38,32 @@ object CallPage {
 
     fun isAccount(id: String): Boolean = id.length in 1..24 && id.all { it in '0'..'9' }
 
+    fun newNonce(): String = java.lang.Long.toHexString(random.nextLong() or Long.MIN_VALUE)
+
+    /** Ensures Meta's E2EE call flag exists on whichever facebook.com origin (www or web) loads the room. */
+    fun seedE2ee(nonce: String): String {
+        require(nonce.isNotEmpty() && nonce.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' })
+        return "(function(){try{var o=JSON.parse(localStorage.getItem('isE2eeMandated')||'{}');o['$nonce']='true';localStorage.setItem('isE2eeMandated',JSON.stringify(o));}catch(e){localStorage.setItem('isE2eeMandated',JSON.stringify({'$nonce':'true'}));}})()"
+    }
+
+    fun isAllowedHost(host: String): Boolean {
+        val h = host.trim().lowercase().trimEnd('.')
+        return h == "facebook.com" || h.endsWith(".facebook.com") ||
+            h == "messenger.com" || h.endsWith(".messenger.com") ||
+            h == "meta.com" || h.endsWith(".meta.com")
+    }
+
     /**
      * A page of our own at Facebook's address that goes on to the call. Messenger notes that a call is encrypted before it opens
      * one, and the server refuses a call of which the page knows nothing.
      */
     fun begins(
-        peer: String, video: Boolean, call: Long = 1 + (random.nextLong() ushr 11), nonce: String = java.lang.Long.toHexString(random.nextLong() or Long.MIN_VALUE),
+        peer: String, video: Boolean, call: Long = 1 + (random.nextLong() ushr 11), nonce: String = newNonce(),
     ): String {
         require(isAccount(peer))
         val url = HOME + "groupcall/ROOM:/?call_id=$call&has_video=$video&initialize_video=$video&is_e2ee_mandated=true&nonce=$nonce" +
             "&peer_id=$peer&referrer_context=zenon_precall&thread_type=15&use_joining_context=true&users_to_ring%5B0%5D=$peer&locale=en_US"
-        return "<!DOCTYPE html><body bgcolor=black><script>localStorage.setItem('isE2eeMandated',JSON.stringify({'$nonce':'true'}));location.replace('$url')</script>"
+        return "<!DOCTYPE html><body bgcolor=black><script>${seedE2ee(nonce)};location.replace('$url')</script>"
     }
 
     /** Messenger's own page, where a call rings. It answers, and opens the call page itself in a second window. */
@@ -96,12 +117,19 @@ object CallPage {
         "r=function(x){return b.find(function(e){return e.closest('[role=dialog],[role=alertdialog]')" +
         "&&x.test((e.getAttribute('aria-label')||e.innerText||'').trim())})};"
 
-    const val LOOK = "(function(){" + BUTTONS + "return{start:!!f(/^(start|join) call$/i),end:!!f(/^(end|leave) call$/i)," +
-        "login:!!document.querySelector('input[type=password]'),redial:!!f(/^redial$/i),muted:!!f(/^unmute mic/i),camera:!!f(/^turn off video$/i),cameraReady:!!f(/^turn on video$/i),rings:!!r(/^accept$/i)," +
+    const val LOOK = "(function(){" + BUTTONS +
+        "return{start:!!f(/^((start|join) call|bắt đầu cuộc gọi|tham gia cuộc gọi)$/i)," +
+        "end:!!f(/^((end|leave) call|kết thúc cuộc gọi|rời khỏi cuộc gọi)$/i)," +
+        "login:!!document.querySelector('input[type=password]')," +
+        "redial:!!f(/^(redial|gọi lại)$/i)," +
+        "muted:!!f(/^(unmute mic.*|bật tiếng mic.*)$/i)," +
+        "camera:!!f(/^(turn off video|tắt video|tắt camera)$/i)," +
+        "cameraReady:!!f(/^(turn on video|bật video|bật camera)$/i)," +
+        "rings:!!r(/^(accept|chấp nhận|trả lời)$/i)," +
         "on:(window.orbitCalls||[]).some(function(c){return c.connectionState==='connected'})," +
         "text:document.body?document.body.innerText.slice(0,400):'',video:window.orbitVideo?orbitVideo.look():{}}})()"
 
-    fun tap(what: Tap): String = "(function(){" + BUTTONS + "var e=${if (what.asked) "r" else "f"}(/^${what.label}$/i);if(e)e.click();return !!e})()"
+    fun tap(what: Tap): String = "(function(){" + BUTTONS + "var e=${if (what.asked) "r" else "f"}(/^(${what.label})$/i);if(e)e.click();return !!e})()"
 
     /** [was] is the phase so far: a call that has begun is never opening again. */
     fun read(json: String?, was: Phase): Reading {
@@ -125,7 +153,11 @@ object CallPage {
     }
 
     private fun reason(text: String): String? = text.lines().map { it.trim() }.firstNotNullOfOrNull {
-        if (it.equals("No answer", true)) "No answer" else if (it.contains("in another call", true)) "In another call" else null
+        when {
+            it.equals("No answer", true) || it.equals("Không trả lời", true) -> "No answer"
+            it.contains("in another call", true) || it.contains("trong cuộc gọi khác", true) || it.contains("đang bận", true) -> "In another call"
+            else -> null
+        }
     }
 
     fun length(millis: Long): String {

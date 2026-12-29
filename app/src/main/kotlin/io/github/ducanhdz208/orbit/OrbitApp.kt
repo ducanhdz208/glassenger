@@ -15,6 +15,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import io.github.ducanhdz208.orbit.core.Messenger
+import io.github.ducanhdz208.orbit.core.SkinTone
 import io.github.ducanhdz208.orbit.data.Accounts
 import io.github.ducanhdz208.orbit.data.JsonStore
 import io.github.ducanhdz208.orbit.data.Looks
@@ -46,6 +47,7 @@ data class Settings(
     val autoUpdate: Boolean = true,
     val notify: Boolean = false,
     val active: Boolean = true, // seen by others as active, and sees them
+    val skinTone: SkinTone = SkinTone.LIGHT,
     val pinLater: Set<String> = emptySet(), // the accounts whose reminder in the chat list was put away
 )
 
@@ -178,6 +180,7 @@ class OrbitApp : Application() {
         ringer
         registerActivityLifecycleCallbacks(visitors)
         accounts.staying = settings.value.notify
+        if (settings.value.notify) Stay.follow(this, true)
         accounts // opens the database while the first picture is drawn
         scope.launch {
             settings.state.map { it.notify }.distinctUntilChanged().collectLatest { on -> if (on) bell.run() }

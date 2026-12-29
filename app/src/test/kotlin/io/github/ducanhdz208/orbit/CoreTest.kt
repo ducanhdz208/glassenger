@@ -384,3 +384,37 @@ class CrowdTest {
     @Test
     fun `the age of a note`() = assertEquals(listOf("now", "5m", "3h"), listOf(0L, 5L, 185L).map { Crowd.age(now - it * 60_000, now) })
 }
+
+class MentionsAndEmojiTest {
+    @Test
+    fun `active @ query detects token at cursor and ignores email addresses`() {
+        val hit = io.github.ducanhdz208.orbit.core.Mentions.active("hey @duc", 8)
+        assertEquals(io.github.ducanhdz208.orbit.core.ActiveMention(4, 8, "duc"), hit)
+        assertEquals(null, io.github.ducanhdz208.orbit.core.Mentions.active("a@b.com", 7))
+        assertEquals(io.github.ducanhdz208.orbit.core.ActiveMention(0, 1, ""), io.github.ducanhdz208.orbit.core.Mentions.active("@", 1))
+    }
+
+    @Test
+    fun `mention candidates match Vietnamese names without accents and include everyone in groups`() {
+        val members = listOf(
+            io.github.ducanhdz208.orbit.core.Member("1", "Me", me = true),
+            io.github.ducanhdz208.orbit.core.Member("2", "Nguyễn Đức Anh", nick = "Đức"),
+            io.github.ducanhdz208.orbit.core.Member("3", "Mai Phạm"),
+        )
+        val groupAll = io.github.ducanhdz208.orbit.core.Mentions.candidates(members, group = true, query = "")
+        assertEquals(listOf("everyone", "Đức", "Mai Phạm"), groupAll.map { it.name })
+        val duc = io.github.ducanhdz208.orbit.core.Mentions.candidates(members, group = true, query = "duc")
+        assertEquals(listOf("Đức"), duc.map { it.name })
+        val dm = io.github.ducanhdz208.orbit.core.Mentions.candidates(members, group = false, query = "every")
+        assertTrue(dm.isEmpty())
+    }
+
+    @Test
+    fun `light skin tone applies to hand emojis and preserves hearts`() {
+        assertEquals("👍🏻", io.github.ducanhdz208.orbit.core.Emojis.DEFAULT_LIKE)
+        assertEquals("👍🏻", io.github.ducanhdz208.orbit.core.Emojis.withTone("👍", io.github.ducanhdz208.orbit.core.SkinTone.LIGHT))
+        assertEquals("🙏🏻", io.github.ducanhdz208.orbit.core.Emojis.withTone("🙏", io.github.ducanhdz208.orbit.core.SkinTone.LIGHT))
+        assertEquals("❤️", io.github.ducanhdz208.orbit.core.Emojis.withTone("❤️", io.github.ducanhdz208.orbit.core.SkinTone.LIGHT))
+        assertEquals("👍🏻", io.github.ducanhdz208.orbit.core.Emojis.quickReactions().last())
+    }
+}

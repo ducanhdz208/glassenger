@@ -12,6 +12,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
@@ -38,6 +40,7 @@ import kotlinx.coroutines.launch
 class Stay : Service() {
 
     private var watching: Job? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,7 +50,9 @@ class Stay : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        orbit.accounts.staying = true
         orbit.accounts.follow()
+        registerNetworkWatch()
         if (watching == null) {
             begun++
             watching = orbit.scope.launch {
@@ -58,11 +63,31 @@ class Stay : Service() {
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (orbit.settings.value.notify) {
+            Watchman.nudge(this)
+            follow(this, true)
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private fun registerNetworkWatch() {
+        if (networkCallback != null) return
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (orbit.settings.value.notify) orbit.accounts.keepAlive(afterFreeze = true)
+            }
+        }
+        if (runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess) networkCallback = cb
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun watch() = orbit.accounts.seat.flatMapLatest { it.messenger.link }.map { link ->
         when (link.state) {
             Link.LOGIN -> "Signed out. Open Orbit to log in again."
             Link.CHECK -> "Facebook wants to check something. Open Orbit."
+            Link.OFFLINE -> "Reconnecting for messages…"
             Link.ERROR -> "Not connected. Open Orbit to see why."
             else -> "Waiting for messages"
         }
@@ -71,21 +96,25 @@ class Stay : Service() {
     private fun sign(words: String): Notification = NotificationCompat.Builder(this, Bell.CONNECTION).setSmallIcon(R.drawable.bell).setContentTitle(words)
         .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setOngoing(true).setSilent(true).build()
 
-    /** Notices when the phone held Orbit still: nothing can come in during that time. */
+    /** Keeps the dedicated notification engine alive continuously and recovers immediately after Doze freezes. */
     private suspend fun tick() {
         var last = SystemClock.elapsedRealtime()
         while (true) {
             delay(20_000)
             val now = SystemClock.elapsedRealtime()
-            if (now - last > 60_000) {
+            val frozen = now - last > 45_000
+            if (frozen) {
                 still++
                 longest = maxOf(longest, (now - last) / 1000)
             }
             last = now
+            if (orbit.settings.value.notify) orbit.accounts.keepAlive(afterFreeze = frozen)
         }
     }
 
     override fun onDestroy() {
+        networkCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) } }
+        networkCallback = null
         watching?.cancel()
         watching = null
     }
@@ -127,13 +156,25 @@ class Watchman : JobService() {
 
     companion object {
         private const val ID = 2
+        private const val NUDGE = 3
 
         fun follow(context: Context, on: Boolean) {
             val jobs = context.getSystemService(JobScheduler::class.java)
-            if (!on) return jobs.cancel(ID)
+            if (!on) {
+                jobs.cancel(ID)
+                jobs.cancel(NUDGE)
+                return
+            }
             if (jobs.getPendingJob(ID) != null) return
             jobs.schedule(
                 JobInfo.Builder(ID, ComponentName(context, Watchman::class.java)).setPeriodic(15 * 60_000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build(),
+            )
+        }
+
+        fun nudge(context: Context) {
+            val jobs = context.getSystemService(JobScheduler::class.java)
+            jobs.schedule(
+                JobInfo.Builder(NUDGE, ComponentName(context, Watchman::class.java)).setMinimumLatency(1_500L).setOverrideDeadline(5_000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build(),
             )
         }
     }

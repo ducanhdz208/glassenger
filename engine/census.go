@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -28,7 +29,17 @@ func (e *Engine) census() string {
 			others = append(others, fmt.Sprintf("%s: %d", what, count))
 		}
 	}
-	return fmt.Sprintf("chats shown: %d, others: %s", len(list), strings.Join(others, ", "))
+	// Whether Facebook names the colours of chats at all, and which one stands for none.
+	colours := map[int64]int{}
+	for _, chat := range list {
+		colours[chat.ThemeColor&0xffffff]++
+	}
+	var told []string
+	for colour, count := range colours {
+		told = append(told, fmt.Sprintf("%06x: %d", colour, count))
+	}
+	sort.Strings(told)
+	return fmt.Sprintf("chats shown: %d, others: %s, colors: %s", len(list), strings.Join(others, ", "), strings.Join(told, ", "))
 }
 
 // moreAtOnce asks for two more pages of the list by itself. The first page is short, and a chat that is not in it seems to be missing.

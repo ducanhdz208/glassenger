@@ -16,6 +16,7 @@ import (
 	waTypes "go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 
+	"go.mau.fi/mautrix-meta/pkg/messagix"
 	"go.mau.fi/mautrix-meta/pkg/messagix/methods"
 	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
@@ -26,14 +27,20 @@ const deviceKindBits = 0x1f << 17
 
 // Send puts a text into a chat. It appears there at once, and its state tells how the sending went.
 func (e *Engine) Send(chat, text string) error {
+	return e.SendWith(chat, text, "", "")
+}
+
+// SendWith sends a text message with an optional reply target and JSON mentions array.
+func (e *Engine) SendWith(chat, text, replyToID, mentionsJSON string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil
 	}
+	replyToID, _, _ = strings.Cut(replyToID, "#")
 	id := number(chat)
 	kind := e.kindOf(id)
 	m := e.outgoing(id, kind, time.Now().UnixMilli())
-	m.Kind, m.Text = kindText, text
+	m.Kind, m.Text, m.ReplyID, m.mentionsJSON = kindText, text, replyToID, mentionsJSON
 	e.writing.Lock()
 	err := e.store.putMessage(m, kind)
 	e.writing.Unlock()
@@ -49,7 +56,7 @@ func (e *Engine) Send(chat, text string) error {
 // Again sends a message that failed. It keeps its ID, so it can't arrive twice.
 func (e *Engine) Again(chat, id string) error {
 	m := message{Chat: number(chat), ID: id, Sender: e.store.self, State: stateSending}
-	err := e.store.db.QueryRow(`SELECT kind, text, otid, width, height FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).Scan(&m.Kind, &m.Text, &m.OTID, &m.Width, &m.Height)
+	err := e.store.db.QueryRow(`SELECT kind, text, otid, width, height, reply_id FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).Scan(&m.Kind, &m.Text, &m.OTID, &m.Width, &m.Height, &m.ReplyID)
 	if err != nil {
 		return errors.New("nothing to send again")
 	}
@@ -89,7 +96,7 @@ func (e *Engine) deliver(m message, kind table.ThreadType) {
 	if kind.IsWhatsApp() {
 		at, err = e.deliverSecret(ctx, m, kind)
 	} else {
-		newID, err = e.deliverOpen(ctx, m)
+		newID, err = e.deliverOpen(ctx, m, kind)
 		if err == nil {
 			at, _ = methods.ParseMessageID(newID)
 			if m.Kind == kindPhoto { // it is looked for under its new name now
@@ -112,13 +119,57 @@ func (e *Engine) deliver(m message, kind table.ThreadType) {
 	e.listener.Changed("messages", strconv.FormatInt(m.Chat, 10))
 }
 
-func (e *Engine) deliverOpen(ctx context.Context, m message) (string, error) {
-	client, _ := e.clients()
+func (e *Engine) waitClient(ctx context.Context, limit time.Duration) *messagix.Client {
+	deadline := time.Now().Add(limit)
+	for {
+		e.lock.Lock()
+		client, state := e.client, e.now.State
+		e.lock.Unlock()
+		if client != nil {
+			return client
+		}
+		if (state != StateConnecting && state != StateOnline) || time.Now().After(deadline) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+}
+
+func (e *Engine) waitSecret(ctx context.Context, limit time.Duration) *whatsmeow.Client {
+	deadline := time.Now().Add(limit)
+	for {
+		e.lock.Lock()
+		secret, state, trouble := e.secret, e.now.State, e.now.Trouble
+		e.lock.Unlock()
+		if secret != nil {
+			return secret
+		}
+		if (state != StateConnecting && state != StateOnline) || trouble != "" || time.Now().After(deadline) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+}
+
+func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadType) (string, error) {
+	client := e.waitClient(ctx, 12*time.Second)
 	if client == nil {
 		return "", errors.New("not connected")
 	}
 	if err := client.WaitUntilCanSendMessages(ctx, 15*time.Second); err != nil {
 		return "", err
+	}
+	syncGroup := int64(1)
+	if inCommunity(kind) {
+		syncGroup = 104
 	}
 	task := &socket.SendMessageTask{
 		ThreadId:         m.Chat,
@@ -126,8 +177,24 @@ func (e *Engine) deliverOpen(ctx context.Context, m message) (string, error) {
 		Source:           table.MESSENGER_INBOX_IN_THREAD,
 		InitiatingSource: table.FACEBOOK_INBOX,
 		SendType:         table.TEXT,
-		SyncGroup:        1,
+		SyncGroup:        syncGroup,
 		Text:             m.Text,
+	}
+	if m.ReplyID != "" {
+		var replySender int64
+		_ = e.store.db.QueryRow(`SELECT sender FROM orbit_messages WHERE chat = ? AND id = ?`, m.Chat, m.ReplyID).Scan(&replySender)
+		task.ReplyMetaData = &socket.ReplyMetaData{
+			ReplyMessageId:  m.ReplyID,
+			ReplySourceType: 1,
+			ReplyType:       0,
+			ReplySender:     replySender,
+		}
+	}
+	if m.mentionsJSON != "" {
+		openMentions, _, _ := buildMentions(m.Text, m.mentionsJSON, m.Chat)
+		if len(openMentions) > 0 {
+			task.MentionData = openMentions.ToData()
+		}
 	}
 	if m.Kind == kindPhoto {
 		picture, err := e.uploadOpen(ctx, client, m)
@@ -137,7 +204,7 @@ func (e *Engine) deliverOpen(ctx context.Context, m message) (string, error) {
 		task.SendType, task.AttachmentFBIds = table.MEDIA, []int64{picture}
 	}
 	answer, err := client.ExecuteTasks(ctx, task,
-		&socket.ThreadMarkReadTask{ThreadId: m.Chat, LastReadWatermarkTs: time.Now().UnixMilli(), SyncGroup: 1},
+		&socket.ThreadMarkReadTask{ThreadId: m.Chat, LastReadWatermarkTs: time.Now().UnixMilli(), SyncGroup: syncGroup},
 	)
 	if err != nil {
 		return "", err
@@ -152,6 +219,11 @@ func sentID(answer *table.LSTable, otid string) (string, error) {
 			return done.MessageId, nil
 		}
 	}
+	for _, inserted := range answer.LSInsertMessage {
+		if inserted.OfflineThreadingId == otid && inserted.MessageId != "" {
+			return inserted.MessageId, nil
+		}
+	}
 	for _, failed := range answer.LSMarkOptimisticMessageFailed {
 		return "", fmt.Errorf("Facebook refused the message: %s", failed.Message)
 	}
@@ -162,12 +234,20 @@ func sentID(answer *table.LSTable, otid string) (string, error) {
 }
 
 func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.ThreadType) (int64, error) {
-	_, secret := e.clients()
+	secret := e.waitSecret(ctx, 12*time.Second)
 	if secret == nil || !secret.WaitForConnection(15*time.Second) {
 		return 0, errors.New("encrypted chats are not connected")
 	}
+	wireText := m.Text
+	var mentionedJIDs []string
+	if m.mentionsJSON != "" {
+		_, waText, jids := buildMentions(m.Text, m.mentionsJSON, m.Chat)
+		wireText, mentionedJIDs = waText, jids
+	}
 	said := &waConsumerApplication.ConsumerApplication_Content{
-		Content: &waConsumerApplication.ConsumerApplication_Content_MessageText{MessageText: &waCommon.MessageText{Text: proto.String(m.Text)}},
+		Content: &waConsumerApplication.ConsumerApplication_Content_MessageText{
+			MessageText: &waCommon.MessageText{Text: proto.String(wireText), MentionedJID: mentionedJIDs},
+		},
 	}
 	if m.Kind == kindPhoto {
 		var err error
@@ -182,7 +262,20 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 			},
 		},
 	}
-	answer, err := secret.SendFBMessage(ctx, address(m.Chat, kind), content, &waMsgApplication.MessageApplication_Metadata{},
+	meta := &waMsgApplication.MessageApplication_Metadata{}
+	if m.ReplyID != "" {
+		var replySender int64
+		_ = e.store.db.QueryRow(`SELECT sender FROM orbit_messages WHERE chat = ? AND id = ?`, m.Chat, m.ReplyID).Scan(&replySender)
+		participant := ""
+		if replySender > 0 {
+			participant = waTypes.JID{User: strconv.FormatInt(replySender, 10), Server: waTypes.MessengerServer}.String()
+		}
+		meta.QuotedMessage = &waMsgApplication.MessageApplication_Metadata_QuotedMessage{
+			StanzaID:    proto.String(m.ReplyID),
+			Participant: proto.String(participant),
+		}
+	}
+	answer, err := secret.SendFBMessage(ctx, address(m.Chat, kind), content, meta,
 		whatsmeow.SendRequestExtra{ID: m.ID})
 	if err != nil {
 		return 0, err

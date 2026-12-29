@@ -47,17 +47,17 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.core.Emojis
 import io.github.ducanhdz208.orbit.core.Reaction
+import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
-
-/** The six that Messenger offers first. */
-private val usual = listOf("❤️", "😆", "😮", "😢", "😠", "👍")
 
 /** Messenger writes some emoji with and some without the sign that asks for colour. */
 fun sameEmoji(a: String, b: String): Boolean = a.replace("\uFE0F", "") == b.replace("\uFE0F", "")
@@ -74,6 +74,8 @@ private fun Beside(shown: Boolean, mine: Boolean, onClose: () -> Unit, content: 
 @Composable
 fun ReactionBar(shown: Boolean, mine: Boolean, reactions: List<Reaction>, onReact: (String) -> Unit, onClose: () -> Unit) = Beside(shown, mine, onClose) {
     val palette = LocalPalette.current
+    val settings by androidx.compose.ui.platform.LocalContext.current.orbit.settings.state.collectAsStateWithLifecycle()
+    val usual = remember(settings.skinTone) { Emojis.quickReactions(settings.skinTone) }
     val chosen = reactions.firstOrNull { it.mine }?.emoji.orEmpty()
     var all by remember { mutableStateOf(false) }
     val ground = if (palette.dark) palette.pressed else palette.ground

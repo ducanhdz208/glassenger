@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
 	"go.mau.fi/whatsmeow/store"
 	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -161,7 +162,31 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 		return e.told(news.Info, err)
 	}
 	kind, text, isMessage := describeSecret(news)
-	return !isMessage || e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Quote: quoteOf(news), Link: linkOf(news), Media: openMedia(payload.GetContent(), nil)})
+	if !isMessage {
+		return true
+	}
+	chatID := chatOf(news.Info)
+	if jids := secretMentionedJIDs(payload.GetContent()); len(jids) > 0 {
+		text = e.resolveSecretMentions(chatID, text, jids)
+	}
+	var replyID string
+	if qm := news.FBApplication.GetMetadata().GetQuotedMessage(); qm != nil {
+		replyID = qm.GetStanzaID()
+	}
+	return e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Quote: quoteOf(news), Link: linkOf(news), ReplyID: replyID, Media: openMedia(payload.GetContent(), nil)})
+}
+
+func secretMentionedJIDs(content *waConsumerApplication.ConsumerApplication_Content) []string {
+	if content == nil {
+		return nil
+	}
+	switch c := content.GetContent().(type) {
+	case *waConsumerApplication.ConsumerApplication_Content_MessageText:
+		return c.MessageText.GetMentionedJID()
+	case *waConsumerApplication.ConsumerApplication_Content_ExtendedTextMessage:
+		return c.ExtendedTextMessage.GetText().GetMentionedJID()
+	}
+	return nil
 }
 
 // describeSecret sums up an encrypted message. The last value is false for housekeeping and reactions.

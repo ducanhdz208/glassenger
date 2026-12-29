@@ -14,10 +14,12 @@ import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Member
+import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.core.Reaction
 import io.github.ducanhdz208.orbit.core.Reader
+import io.github.ducanhdz208.orbit.core.Typist
 import io.github.ducanhdz208.orbit.core.Unlocked
 import io.github.ducanhdz208.orbit.data.EngineMessenger
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -87,6 +90,7 @@ private class Pretend(private val account: String, private val page: String, pri
                 close = if (index in listOf(3, 6, 8, 2, 4, 9)) 30.0 - index else 1.0,
                 encrypted = index % 3 != 1, group = name in groups, mine = index % 4 == 2, muted = index in listOf(5, 10), pinned = index == 0,
                 sender = if (name in groups) "Linh" else "",
+                themeColor = if (index == 2) 0xFFE8A33D else 0, // as if somebody had chosen it in Messenger
                 seen = when (index) { 0 -> now + 10 * minute; 2 -> now - 12 * minute; 1, 4 -> now + 10 * minute; 6 -> now - 180 * minute; else -> 0 },
                 // Dead addresses, as Facebook gives them: the spare one, or the faces, have to step in.
                 picture = if (index in listOf(2, 3, 5)) "http://127.0.0.1:9/dead" else "", spare = if (index == 2) page else "",
@@ -165,6 +169,8 @@ private class Pretend(private val account: String, private val page: String, pri
     }
 
     override val typing = MutableStateFlow(setOf("${100200300L + 3 * 7717L}"))
+    override val typists = MutableStateFlow(mapOf("${100200300L + 3 * 7717L}" to Typist("${100200300L + 3 * 7717L}", "Dad", "")))
+    override val arrivals = MutableSharedFlow<Long>(extraBufferCapacity = 16)
     override fun login(cookies: String) { loggedIn.value = true }
     override fun wake() = Unit
     override fun visible(on: Boolean) = Unit
@@ -187,14 +193,42 @@ private class Pretend(private val account: String, private val page: String, pri
     }
     override fun rest(atOnce: Boolean) = Unit
     override fun reconnect() = Unit
+    override fun keepAlive(afterFreeze: Boolean) = Unit
 
-    override suspend fun send(chat: String, text: String) {
-        val message = Message("new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis(), text = text.trim(), state = Message.SENDING)
+    override suspend fun send(chat: String, text: String, replyTo: String, mentions: List<Mention>) {
+        val target = if (replyTo.isNotEmpty()) said.value[chat].orEmpty().firstOrNull { it.id == replyTo } else null
+        val message = Message(
+            "new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis(), text = text.trim(), state = Message.SENDING,
+            replyId = replyTo, replySender = target?.let { if (it.mine) "You" else it.sender }.orEmpty(), replyText = target?.let { it.text.ifEmpty { it.kind } }.orEmpty(),
+        )
         said.update { it + (chat to it[chat].orEmpty() + message) }
         chats.update { list -> list?.map { if (it.id == chat) it.copy(snippet = message.text, mine = true, activity = message.ts, unread = false) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
         delay(500)
         // "fail" shows what a message looks like that did not get through.
         settle(chat, message.id, if (message.text == "fail") Message.FAILED else Message.SENT)
+    }
+
+    override suspend fun edit(chat: String, message: String, text: String): String? {
+        said.update { all -> all + (chat to all[chat].orEmpty().map { if (it.id == message) it.copy(text = text.trim()) else it }) }
+        return null
+    }
+
+    override suspend fun unsend(chat: String, message: String): String? {
+        said.update { all -> all + (chat to all[chat].orEmpty().map { if (it.id == message) it.copy(kind = Message.UNSENT, text = "", url = "") else it }) }
+        return null
+    }
+
+    override suspend fun deleteForMe(chat: String, message: String): String? {
+        said.update { all -> all + (chat to all[chat].orEmpty().filterNot { it.id == message }) }
+        return null
+    }
+
+    override suspend fun forward(fromChat: String, message: String, toChat: String): String? {
+        val orig = said.value[fromChat].orEmpty().firstOrNull { it.id == message } ?: return "Message not found"
+        val copy = orig.copy(id = "fwd-${System.nanoTime()}", mine = true, sender = "Me", from = "me", ts = System.currentTimeMillis(), reactions = emptyList(), replyId = "", replySender = "", replyText = "")
+        said.update { it + (toChat to it[toChat].orEmpty() + copy) }
+        chats.update { list -> list?.map { if (it.id == toChat) it.copy(snippet = copy.text.ifEmpty { copy.kind }, mine = true, activity = copy.ts, unread = false) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
+        return null
     }
 
     override suspend fun sendPictures(chat: String, files: List<String>): String? {
