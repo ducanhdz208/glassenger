@@ -84,7 +84,7 @@ fun AccountRows(onChosen: () -> Unit = {}) {
     for (account in book.list) {
         val here = account.key == book.current.key
         Row(
-            Modifier.fillMaxWidth().selectable(here, role = Role.RadioButton) { onChosen(); if (!here) repaint { accounts.show(account.key) } }.heightIn(min = 60.dp)
+            Modifier.fillMaxWidth().selectable(here, role = Role.RadioButton) { onChosen(); if (!here) repaint(waits = 160) { accounts.show(account.key) } }.heightIn(min = 60.dp)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {

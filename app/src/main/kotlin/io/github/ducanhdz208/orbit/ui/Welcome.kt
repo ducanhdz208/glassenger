@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +24,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import io.github.ducanhdz208.orbit.login.LoginActivity
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.parts.Text
@@ -37,7 +37,7 @@ import io.github.ducanhdz208.orbit.ui.theme.ground
 fun Welcome() {
     val context = LocalContext.current
     val palette = LocalPalette.current
-    val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
+    val plain = rememberCardBackdrop(palette.ground)
     Column(
         Modifier.fillMaxSize().ground(palette).navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

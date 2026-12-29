@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.5.0 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.5.1 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -68,6 +68,25 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.5.1
+
+Tested with Kotlin tests and by hand in the debug app on an emulator, films slowed down five times. **The calls have not met the real Facebook yet.**
+
+- **Outgoing calls did not begin** on the owner's phone: a 1.5.0 log has five presses of Start, no connection, and an error of no known kind right after the first.
+  - Facebook had led the page from `www` to `web.facebook.com`. An incoming call on the same phone stayed on `www` and worked. What the page keeps for encrypted calls belongs
+    to one address, so this is the likely reason, **not proven**. Now `CallPage.home` leads it back, once, and the address says `use_www=true` (a parameter of Facebook's own).
+  - If Start still does nothing after two presses and no connection was made, `CallBrowser.dial` opens Messenger's own page of the chat and presses its call button. That page opens the
+    call by itself, the way that answering already works. Whichever way got through is tried first the next time (`shared_prefs/calls.xml`, `dials`).
+  - The log says more: known words of the page's errors (`CallPage.terms`), of its text (`hints`), and how long after the tap each step came. Never the text itself.
+- **The page opens with the call menu** (`HeadStart.kt`), not after the choice. Nothing is pressed, and the page gets no microphone, before somebody calls. About two seconds faster on the emulator.
+- **Sounds** (`Tones.kt`): two quiet beats while a call is on its way, then a small tune while it rings. Both are Orbit's own, calculated, not Messenger's.
+- **Holding a message or a chat** flashed on letting go, because the page and the lifted copy changed places a frame apart. Both now read one number while drawing (`ui/parts/Lift.kt`).
+- **Appearance** uses the bottom bar's glass pill (`Segments` on `LiquidBottomTabs`). It stuttered because a picture of the old screen lay over the moving pill: now the pill comes to rest, then the
+  screen fades (`Repainter`). Glass is only redrawn for a state it has read, never for a colour handed to it: see `rememberCardBackdrop`.
+- Message text is 16 sp instead of 17 (`Type.message`).
+- To try calls without Facebook, `trycall` also knows `eager`, `web` and `lost` (`Stand.kt`).
+- Seen in the same log and left alone: from 02:45 to 02:54 the encrypted line ended about every 66 s while the phone was idle, and came back within 2 s. Nothing got lost, but it may cost battery.
 
 ## New in 1.5.0
 
@@ -277,7 +296,7 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 
 ## Not there yet
 
-- Real-account verification of 1.5.0 above all, then of the 1.4.0 changes (camera extensions/optical lens switching, voice recording, video/file/GIF uploads & playback, message requests/archive/block/leave, lock-screen call overlay, and `keyboardios` IME popup smoothness). Note: `keyboardios` has local fix commit `ebed1f0` on `fixes-after-1.8.0` (not pushed).
+- Real-account verification of outgoing calls in 1.5.1 above all, then of the rest of 1.5.0, then of the 1.4.0 changes (camera extensions/optical lens switching, voice recording, video/file/GIF uploads & playback, message requests/archive/block/leave, lock-screen call overlay, and `keyboardios` IME popup smoothness). Note: `keyboardios` has local fix commit `ebed1f0` on `fixes-after-1.8.0` (not pushed).
 - Trying again loses the mentions of a message that failed: they are not stored.
 - Group calls and calls in chats that are not encrypted: they open Messenger.
 - Music in notes and stories.
@@ -285,7 +304,7 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 - After `Meet` the chat list does not know yet that a new chat is encrypted, so its lock and call button come with the first message.
 - `CameraSheet.kt` is only the way out when the phone has no camera app.
 
-First thing to do: ask how 1.5.0 went on the real phone, and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", and "Call:" after a call that failed.
+First thing to do: ask how calling somebody went with 1.5.1 on the real phone, and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", and "Call:" after a call that failed.
 
 ## Things that cost time once
 

@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Mark
@@ -171,7 +170,7 @@ private fun ColumnScope.Steps(onClose: () -> Unit) {
     val steps = Setup.of(phone, settings.tell.looked)
     val next = Setup.next(steps)
     val ask = rememberAsk(phone)
-    val plain = rememberCanvasBackdrop { drawRect(if (palette.dark) palette.sheet else palette.ground) }
+    val plain = rememberCardBackdrop(if (palette.dark) palette.sheet else palette.ground)
     fun go(step: Step) {
         if (step == Step.ALLOWED && !(phone.on && phone.allowed)) return ask()
         app.settings.update { it.copy(tell = it.tell.copy(looked = it.tell.looked + step)) }
@@ -287,7 +286,7 @@ private fun Trial(tell: Tell) {
     var left by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<String?>(null) }
     var silent by remember { mutableStateOf(false) }
-    val plain = rememberCanvasBackdrop { drawRect(if (palette.dark) palette.sheet else palette.ground) }
+    val plain = rememberCardBackdrop(if (palette.dark) palette.sheet else palette.ground)
     fun run() {
         if (left > 0) return
         result = null

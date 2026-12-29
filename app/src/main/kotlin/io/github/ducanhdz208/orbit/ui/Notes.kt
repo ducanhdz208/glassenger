@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
@@ -90,7 +91,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
@@ -392,7 +392,7 @@ private fun NewNote(me: Friend, shown: Boolean, onClose: () -> Unit) {
     val app = LocalContext.current.orbit
     val book by app.accounts.book.collectAsStateWithLifecycle()
     val self = remember(book.current.me) { book.current.me.asChat() }
-    val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
+    val plain = rememberCardBackdrop(palette.ground)
     val words = remember { TextFieldState(app.unshared[app.accounts.seat.value.key].orEmpty()) }
     val focus = remember { FocusRequester() }
     val usual = me.usual.ifEmpty { "FRIENDS" }
@@ -442,7 +442,7 @@ private fun NewNote(me: Friend, shown: Boolean, onClose: () -> Unit) {
             if (words.text.length > 40) "${Crowd.NOTE - words.text.length} characters left" else "Who sees it", Modifier.padding(top = 18.dp, bottom = 8.dp), Type.footnote, palette.secondary,
         )
         Segments(
-            listOf("PUBLIC", "FRIENDS", "CONTACTS") + listOf("CUSTOM").filter { it == usual }, chosen.ifEmpty { usual }, ::audience, Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).padding(bottom = 14.dp),
+            listOf("PUBLIC", "FRIENDS", "CONTACTS") + listOf("CUSTOM").filter { it == usual }, chosen.ifEmpty { usual }, ::audience, Modifier.padding(horizontal = 24.dp).widthIn(max = 380.dp).padding(bottom = 14.dp), on = palette.ground,
         ) { chosen = it }
     }
 }

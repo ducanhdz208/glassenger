@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import io.github.ducanhdz208.orbit.call.CallActivity
 import io.github.ducanhdz208.orbit.call.callElsewhere
 import kotlinx.coroutines.delay
@@ -77,7 +78,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
@@ -362,7 +362,7 @@ private fun Thumb(chat: Chat, photo: Message, modifier: Modifier, onOpen: (Strin
 fun Naming(chat: Chat, member: Member?, onClose: () -> Unit) {
     val app = LocalContext.current.orbit
     val palette = LocalPalette.current
-    val card = rememberCanvasBackdrop { drawRect(palette.sheet) }
+    val card = rememberCardBackdrop(palette.sheet)
     // Stays who it was while the sheet goes down.
     val who = remember { mutableStateOf(member) }.apply { if (member != null) value = member }.value
     SheetOver(member != null, onClose) {

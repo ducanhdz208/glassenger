@@ -301,13 +301,13 @@ internal fun Composer(
                             draft,
                             Modifier.weight(1f).focusRequester(focusRequester).onFocusChanged { onWriting(it.isFocused) }
                                 .padding(start = if (editing == null) 14.dp else 18.dp, end = 6.dp).padding(vertical = 14.dp),
-                            textStyle = Type.body.copy(color = palette.ink),
+                            textStyle = Type.message.copy(color = palette.ink),
                             cursorBrush = SolidColor(LocalTint.current.voice(palette.dark)),
                             lineLimits = TextFieldLineLimits.MultiLine(1, 6),
                             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
                             decorator = { field ->
                                 Box(contentAlignment = Alignment.CenterStart) {
-                                    if (draft.text.isEmpty()) Text(if (editing != null) "Edit message" else "Message", color = palette.secondary, maxLines = 1)
+                                    if (draft.text.isEmpty()) Text(if (editing != null) "Edit message" else "Message", style = Type.message, color = palette.secondary, maxLines = 1)
                                     field()
                                 }
                             },

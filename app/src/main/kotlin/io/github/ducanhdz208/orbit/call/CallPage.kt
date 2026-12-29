@@ -30,7 +30,14 @@ object CallPage {
         CAMERA_OFF("cameraOff", "turn off (video|camera)|turn (video|camera) off|stop video|disable (video|camera)|tắt (video|camera|máy ảnh)"),
         ACCEPT("accept", "accept|chấp nhận|trả lời", true),
         DECLINE("decline", "decline|từ chối", true),
+
+        // At the top of a chat in Messenger's own page.
+        DIAL("dial", "(start |make )?(an? )?(voice|audio) call|(bắt đầu )?(cuộc )?gọi thoại"),
+        DIAL_VIDEO("dialVideo", "(start |make )?(an? )?video call|(bắt đầu )?(cuộc )?gọi video"),
     }
+
+    /** The button on which a page hangs, or none in the page of the call itself, which has more than one. */
+    private val doors = listOf(Tap.ACCEPT, Tap.DIAL, Tap.DIAL_VIDEO)
 
     private const val REDIAL = "redial|gọi lại"
 
@@ -53,6 +60,7 @@ object CallPage {
     data class Sight(
         val door: Door? = null, val aside: Boolean = false, val live: Int = 0, val asked: Int = 0, val given: Int = 0, val refused: Int = 0, val why: String = "", val host: String = "", val lang: String = "",
         val loaded: Boolean = false, val dialogs: Int = 0, val strange: Int = 0, val signs: List<String> = emptyList(), val states: List<String> = emptyList(), val fetched: Int = 0,
+        val says: List<String> = emptyList(),
     )
 
     /** What the page shows. [known] is whether it said anything, [end] whether it has the button to hang up, and [on] whether a connection stands. */
@@ -93,11 +101,21 @@ object CallPage {
     ): String {
         require(isAccount(peer))
         val url = HOME + "groupcall/ROOM:/?call_id=$call&has_video=$video&initialize_video=$video&is_e2ee_mandated=true&nonce=$nonce" +
-            "&peer_id=$peer&referrer_context=zenon_precall&thread_type=15&use_joining_context=true&users_to_ring%5B0%5D=$peer&locale=en_US"
+            "&peer_id=$peer&referrer_context=zenon_precall&thread_type=15&use_joining_context=true&users_to_ring%5B0%5D=$peer&use_www=true&locale=en_US"
         return "<!DOCTYPE html><body bgcolor=black><script>${seedE2ee(nonce)};location.replace('$url')</script>"
     }
 
-    /** Messenger's own page, where a call rings. It answers, and opens the call page itself in a second window. */
+    /**
+     * The same call at Facebook's usual address, when it leads to the other one, or null for any other page. What the page keeps for encrypted
+     * calls belongs to one address only: at the other it is a device that nobody knows. The mark at the end is Facebook's own, for somebody
+     * who was led on already.
+     */
+    fun home(url: String): String? {
+        if (!url.startsWith(WEB + "groupcall/")) return null
+        return HOME + url.removePrefix(WEB) + if (Regex("[?&]_rdr(&|$)").containsMatchIn(url)) "" else (if ('?' in url) "&" else "?") + "_rdc=1&_rdr"
+    }
+
+    /** Messenger's own page, where a call rings. It answers, and opens the call page itself in a second window, as it does for a call from there. */
     fun rings(peer: String): String {
         require(isAccount(peer))
         return HOME + "messages/e2ee/t/$peer/?locale=en_US"
@@ -147,8 +165,11 @@ object CallPage {
         "call:${said(listOf(Tap.START, Tap.END, Tap.ACCEPT, Tap.DECLINE).joinToString("|") { it.label })}," +
         "signs:{" + (Tap.entries.map { it.key to it.label } + SIGNS.toList()).joinToString(",") { (name, label) -> "$name:${said(label)}" } + "}};"
 
-    /** [ring] is whether it is the page that rings, where only the question whether to answer counts. */
-    fun look(ring: Boolean): String = "window.orbitPage?orbitPage.look(orbitSaid,$ring):null"
+    /** [door] is the button that counts in one of Messenger's pages, a question where it is to accept, and null in the page of the call. */
+    fun look(door: Tap?): String {
+        require(door == null || door in doors)
+        return "window.orbitPage?orbitPage.look(orbitSaid,${door?.let { "'${it.key}'" }},${door?.asked == true}):null"
+    }
 
     const val CLEAR = "window.orbitPage?orbitPage.clear(orbitSaid):false"
 
@@ -178,7 +199,7 @@ object CallPage {
             if (!on) was else if (page.optBoolean("on") || was == Phase.TALKING) Phase.TALKING else Phase.CALLING,
             start = !on && was == Phase.OPENING && start, login = page.optBoolean("login"), muted = muted, rings = !on && page.optBoolean("rings"),
             camera = page.optBoolean("camera"), cameraReady = page.optBoolean("cameraReady"), theirs = video?.optBoolean("theirs") == true, mine = video?.optBoolean("mine") == true,
-            sight = sight(page), known = true, end = page.optBoolean("end"), on = page.optBoolean("on"),
+            sight = sight(page).copy(says = hints(page.optString("text"))), known = true, end = page.optBoolean("end"), on = page.optBoolean("on"),
         )
     }
 
@@ -222,7 +243,17 @@ object CallPage {
         "${sight.dialogs} questions".takeIf { sight.dialogs > 0 },
         if (sight.asked == 0) "microphone not asked for" else "microphone asked for ${sight.asked}, given ${sight.given}, refused ${sight.refused}" + if (sight.why.isEmpty()) "" else " (${sight.why})",
         "connections: ${sight.states.joinToString(", ").ifEmpty { "none" }}",
+        sight.says.takeIf { it.isNotEmpty() }?.joinToString(", ", "says: "),
     ).joinToString("; ")
+
+    /** What a page may say when a call does not go on. The log gets the names, never the words. */
+    private val HINTS = listOf(
+        "went wrong" to "went wrong|đã xảy ra lỗi", "try again" to "try again|thử lại", "unavailable" to "unavailable|not available|isn't available|không khả dụng", "connecting" to "connecting|đang kết nối",
+        "starting" to "starting|joining|đang bắt đầu|đang tham gia", "ready" to "ready to (call|join)|sẵn sàng", "browser" to "browser|trình duyệt", "microphone" to "microphone|micrô", "permission" to "permission|allow access|quyền",
+        "log in" to "log in|đăng nhập", "encryption" to "encrypt|mã hóa|mã hoá", "not allowed" to "can't call|cannot call|unable to|not allowed|không thể gọi", "ringing" to "ringing|calling|đang gọi|đổ chuông", "ended" to "call ended|cuộc gọi đã kết thúc",
+    ).map { (name, words) -> name to Regex(words, RegexOption.IGNORE_CASE) }
+
+    fun hints(text: String): List<String> = text.replace('\u2019', '\'').let { said -> HINTS.filter { it.second.containsMatchIn(said) }.map { it.first } }
 
     private val REACT = Regex("react(?:js\\.org| error).{0,40}?(\\d{2,4})", RegexOption.IGNORE_CASE)
     private val POLICY = Regex("policy violation: ?([a-z-]{3,30})", RegexOption.IGNORE_CASE)
@@ -232,8 +263,20 @@ object CallPage {
         "AbortError", "NetworkError", "ChunkLoadError", "Content Security Policy", "CORS policy", "Failed to load resource", "WebSocket", "Permissions policy violation", "WebAssembly", "Mixed Content",
     )
 
+    private val INVARIANT = Regex("invariant[^#]{0,40}#(\\d{1,8})", RegexOption.IGNORE_CASE)
+
+    /** Of a mistake of no known kind only these words are told: they are from the page's program, and none can be a name or something said. */
+    private val TERMS = listOf(
+        "call id already exists", "already exists", "e2ee", "encryption", "identity", "device", "keys", "server state", "signaling", "gateway", "join", "ring", "offer", "sdp", "ice", "media", "track", "codec", "peer", "participant",
+        "conference", "room", "thread", "window", "opener", "popup", "iframe", "origin", "cookie", "storage", "indexeddb", "worker", "sharedworker", "serviceworker", "wasm", "script", "module", "bootloader", "graphql", "mutation", "payload",
+        "socket", "network", "timeout", "timed out", "expired", "rate limit", "not supported", "unsupported", "undefined", "null", "denied", "blocked", "refused", "unauthorized", "forbidden", "invalid", "failed", "abort", "audio", "sink", "play()", "autoplay",
+    ).map { it to Regex("(?<![a-z])" + Regex.escape(it), RegexOption.IGNORE_CASE) }
+
+    fun terms(message: String): String = TERMS.filter { it.second.containsMatchIn(message) }.take(7).joinToString(" ") { it.first }
+
     /** What kind of mistake the page complains of, or null when it is of no known kind. */
     fun mishap(message: String): String? {
+        INVARIANT.find(message)?.let { return "invariant ${it.groupValues[1]}" }
         REACT.find(message)?.let { return "React ${it.groupValues[1]}" }
         POLICY.find(message)?.groupValues?.get(1)?.lowercase()?.let { return "not allowed: ${it.takeIf { name -> name in POLICIES } ?: "something else"}" }
         return MISHAPS.firstOrNull { message.contains(it, ignoreCase = true) }

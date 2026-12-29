@@ -9,6 +9,7 @@ import android.os.VibrationEffect
 import android.os.VibratorManager
 import java.util.concurrent.Executors
 import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.sin
 
 /** The sounds of a line, calculated: what one hears while it rings over there, and when somebody comes or goes. */
@@ -18,8 +19,19 @@ object Tones {
     /** A tone of [hertz] for [millis], or silence at 0 Hz. */
     data class Note(val hertz: Int, val millis: Int)
 
-    /** As the phone network has it in Vietnam and most of the world. */
-    val RINGBACK = listOf(Note(425, 1_000), Note(0, 3_000))
+    /** A key struck [at] so many milliseconds, which fades by itself. */
+    data class Stroke(val at: Int, val hertz: Int, val loud: Double)
+
+    /** While the call is on its way and no phone rings yet: two quiet beats, unlike the ringing. */
+    val WAITS = listOf(Stroke(0, 523, 0.11), Stroke(230, 523, 0.07))
+    const val WAITING = 1_700
+
+    /** While it rings over there. A small tune of Orbit's own, high enough for the speaker at the ear. */
+    val RINGBACK = listOf(
+        Stroke(0, 587, 0.24), Stroke(190, 740, 0.22), Stroke(380, 880, 0.24), Stroke(760, 740, 0.20), Stroke(950, 988, 0.24),
+        Stroke(1_330, 880, 0.18), Stroke(1_330, 587, 0.12),
+    )
+    const val RINGING = 3_600
     val BUSY = List(4) { listOf(Note(425, 350), Note(0, 350)) }.flatten()
     val COMES = listOf(Note(587, 90), Note(0, 25), Note(880, 140))
     val GOES = listOf(Note(587, 100), Note(0, 25), Note(392, 180))
@@ -39,6 +51,21 @@ object Tones {
         }
         return all
     }
+
+    /** What is struck, in a piece of [millis] that can be played over and over. The last strokes fade out before its end. */
+    fun samples(strokes: List<Stroke>, millis: Int): ShortArray {
+        val all = DoubleArray(millis * RATE / 1_000)
+        for (stroke in strokes) {
+            val from = stroke.at * RATE / 1_000
+            for (i in from until all.size) {
+                val t = (i - from) / RATE.toDouble()
+                val swell = minOf(1.0, t / 0.008) * exp(-t * 4.6) * minOf(1.0, (all.size - 1 - i) / (RATE * 0.03))
+                val turn = 2 * PI * stroke.hertz * t
+                all[i] += (sin(turn) + 0.32 * exp(-t * 5) * sin(2 * turn) + 0.10 * exp(-t * 9) * sin(3 * turn)) * swell * stroke.loud
+            }
+        }
+        return ShortArray(all.size) { (all[it].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort() }
+    }
 }
 
 /** Plays them where the call is heard, and lets the phone be felt. Works apart from the main thread: letting go of a sound can wait for the speaker. */
@@ -48,22 +75,26 @@ class LineSound(context: Context) {
     private var playing: AudioTrack? = null
     private var rings = false
 
-    fun ringback(on: Boolean) {
-        if (on == rings) return
-        rings = on
-        if (on) play(Tones.RINGBACK, again = true) else worker.execute(::hush)
+    /** From the moment that somebody calls: it is on its way, which takes some seconds. */
+    fun waits() = play(again = true) { Tones.samples(Tones.WAITS, Tones.WAITING) }
+
+    /** It rings over there. */
+    fun ringback() {
+        if (rings) return
+        rings = true
+        play(again = true) { Tones.samples(Tones.RINGBACK, Tones.RINGING) }
     }
 
     fun comes() {
         rings = false
-        play(Tones.COMES)
+        play { Tones.samples(Tones.COMES) }
         feel(longArrayOf(0, 55))
     }
 
     /** [unheard] is whether nobody answered. */
     fun goes(unheard: Boolean) {
         rings = false
-        play(if (unheard) Tones.BUSY else Tones.GOES)
+        play { Tones.samples(if (unheard) Tones.BUSY else Tones.GOES) }
         feel(if (unheard) longArrayOf(0, 90, 120, 90, 120, 90) else longArrayOf(0, 60, 90, 60))
     }
 
@@ -72,9 +103,9 @@ class LineSound(context: Context) {
         worker.shutdown()
     }
 
-    private fun play(notes: List<Tones.Note>, again: Boolean = false) = worker.execute {
+    private fun play(again: Boolean = false, sound: () -> ShortArray) = worker.execute {
+        val samples = sound()
         hush()
-        val samples = Tones.samples(notes)
         // Where there is nothing to play on, the screen still says it.
         runCatching {
             val track = AudioTrack.Builder().setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(samples.size * 2)
@@ -89,6 +120,8 @@ class LineSound(context: Context) {
 
     private fun hush() {
         playing?.runCatching {
+            setVolume(0f) // cut off in the middle it would click
+            Thread.sleep(30)
             pause()
             release()
         }

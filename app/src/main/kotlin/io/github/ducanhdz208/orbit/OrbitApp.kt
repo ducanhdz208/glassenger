@@ -3,6 +3,7 @@ package io.github.ducanhdz208.orbit
 import io.github.ducanhdz208.orbit.call.Ringer
 import io.github.ducanhdz208.orbit.call.CallBrowser
 import io.github.ducanhdz208.orbit.call.CallLine
+import io.github.ducanhdz208.orbit.call.HeadStart
 import coil3.SingletonImageLoader
 import coil3.ImageLoader
 import coil3.gif.AnimatedImageDecoder
@@ -81,13 +82,16 @@ class OrbitApp : Application() {
     val bell by lazy { Bell(this) }
     val ringer by lazy { Ringer(this) }
     val line by lazy { CallLine(this) }
+    val headStart by lazy { HeadStart(this) }
     val looks by lazy { Looks(this, scope) }
     val voices by lazy { Voices(this) }
     val settings by lazy { JsonStore(File(filesDir, "settings.json"), Settings.serializer(), Settings(), scope) }
 
+    /** Orbit changes at once. Android needs a while and draws everything anew, so it is told by [tellLight] when nothing moves any more. */
+    fun setLight(light: Light) = settings.update { it.copy(light = light) }
+
     /** Android keeps this and starts the app with it, so that nothing flashes in the wrong colour. */
-    fun setLight(light: Light) {
-        settings.update { it.copy(light = light) }
+    fun tellLight(light: Light) {
         getSystemService(UiModeManager::class.java)?.setApplicationNightMode(
             when (light) {
                 Light.PHONE -> UiModeManager.MODE_NIGHT_AUTO

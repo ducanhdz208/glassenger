@@ -178,6 +178,7 @@ class CallActivity : ComponentActivity() {
             state = state?.copy(place = place, places = several)
             nearEar()
         }.apply { begin() }
+        if (!was.incoming) sounds?.waits()
         camera = callee.video && has(Manifest.permission.CAMERA)
         line.camera(camera)
         line.answer()
@@ -195,7 +196,7 @@ class CallActivity : ComponentActivity() {
             CallService.begin(this, was.callee.name, next.since)
             sounds?.comes()
         }
-        if (now.phase == CallPage.Phase.CALLING && !intent.getBooleanExtra(INCOMING, false)) sounds?.ringback(true)
+        if (now.phase == CallPage.Phase.CALLING && !was.incoming) sounds?.ringback()
         state = next
         tell()
         if (now.theirs != was.now.theirs || now.mine != was.now.mine) {
@@ -358,12 +359,15 @@ class CallActivity : ComponentActivity() {
         /** Whether Orbit itself can call: one person, in an encrypted chat. */
         fun canCall(context: Context, chat: Chat): Boolean = !chat.group && chat.encrypted && chat.id != context.orbit.messenger.me.value.id
 
+        fun callee(context: Context, chat: Chat, video: Boolean): Callee =
+            context.orbit.accounts.seat.value.let { Callee(it.key, it.messenger.me.value.id, chat.id, chat.title, chat.picture.ifEmpty { chat.spare }, video) }
+
         fun call(context: Context, chat: Chat, video: Boolean) {
             val app = context.orbit
-            val seat = app.accounts.seat.value
-            val callee = Callee(seat.key, seat.messenger.me.value.id, chat.id, chat.title, chat.picture.ifEmpty { chat.spare }, video)
+            val callee = callee(context, chat, video)
+            app.headStart.end(after = 60_000) // the call says when it has the page; Android may ask for the microphone first
             app.scope.launch(Dispatchers.Main) {
-                val ended = CallProcess.clear(app, seat.key)
+                val ended = CallProcess.clear(app, callee.account)
                 val screen = intent(app, callee, incoming = false, answer = false)
                 // A screen that went with its process would be brought back in the place of the new one.
                 app.startActivity(if (ended) screen.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK) else screen)

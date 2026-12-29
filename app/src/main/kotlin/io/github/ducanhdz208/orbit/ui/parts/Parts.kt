@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui.parts
 
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
@@ -77,7 +78,11 @@ fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> U
 
 /** What lies behind the glass thumb of a switch or slider that sits on a card. */
 @Composable
-fun rememberCardBackdrop(color: Color = LocalPalette.current.cardSolid): Backdrop = rememberCanvasBackdrop { drawRect(color) }
+fun rememberCardBackdrop(color: Color = LocalPalette.current.cardSolid): Backdrop {
+    // Glass is only drawn anew for a state that it has read. A colour that was simply given to it would stay after a change from day to night.
+    val now = rememberUpdatedState(color)
+    return rememberCanvasBackdrop { drawRect(now.value) }
+}
 
 /** Blurs and fades what scrolls up under the status bar and the floating buttons. */
 @Composable

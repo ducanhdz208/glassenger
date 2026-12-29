@@ -8,7 +8,6 @@ import android.view.PixelCopy
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -16,46 +15,33 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
@@ -64,31 +50,19 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.fastCoerceIn
-import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.InnerShadow
-import com.kyant.backdrop.shadow.Shadow
-import com.kyant.shapes.Capsule
-import io.github.ducanhdz208.orbit.ui.glass.DampedDragAnimation
-import io.github.ducanhdz208.orbit.ui.glass.TabPlaces
-import io.github.ducanhdz208.orbit.ui.glass.inspectDragGestures
+import io.github.ducanhdz208.orbit.ui.glass.LiquidBottomTab
+import io.github.ducanhdz208.orbit.ui.glass.LiquidBottomTabs
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import kotlin.coroutines.resume
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
-import kotlin.math.abs
+import kotlinx.coroutines.withTimeoutOrNull
 
 // Nothing in Orbit is suddenly there or suddenly gone: it grows out of what was touched and goes back into it.
 
@@ -114,151 +88,37 @@ class Corner(private val right: Boolean, private val below: Boolean, private val
     }
 }
 
-/** A few words of which one holds. Tap or drag the Liquid Glass lens pill across the track. */
+/**
+ * A few words of which one holds: the bar of the tabs in small, with the same glass. [on] is the colour that it lies on. [late] waits with
+ * [onChoose] until the pill lies still, for a choice that changes the whole screen: the glass could not move through that.
+ */
 @Composable
-fun <T> Segments(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
+fun <T> Segments(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier = Modifier, on: Color = LocalPalette.current.cardSolid, late: Boolean = false, onChoose: (T) -> Unit) {
     if (all.isEmpty()) return
     val palette = LocalPalette.current
-    val density = LocalDensity.current
-    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val scope = rememberCoroutineScope()
-    val trackBackdrop = rememberLayerBackdrop()
-    val selectedIndex = all.indexOf(chosen).coerceAtLeast(0)
-    var currentIndex by remember { mutableIntStateOf(selectedIndex) }
-    val drag = remember(scope, all.size) {
-        DampedDragAnimation(
-            animationScope = scope,
-            initialValue = selectedIndex.toFloat(),
-            valueRange = 0f..(all.size - 1).coerceAtLeast(0).toFloat(),
-            visibilityThreshold = 0.001f,
-            initialScale = 1f,
-            pressedScale = 1.08f,
-        )
-    }
-    LaunchedEffect(selectedIndex, all.size) {
-        if (currentIndex != selectedIndex) currentIndex = selectedIndex
-        drag.animateToValue(selectedIndex.toFloat())
-    }
-    val moving by remember(drag) { derivedStateOf { drag.pressProgress > 0.002f } }
-
-    BoxWithConstraints(modifier.fillMaxWidth().height(44.dp).clip(Capsule()).background(palette.fill).padding(3.dp)) {
-        val count = all.size
-        val oneWidth = maxWidth / count
-        val padPx = with(density) { 3.dp.toPx() }
-
-        // Background labels captured for lens refraction.
-        Row(Modifier.fillMaxSize().layerBackdrop(trackBackdrop).selectableGroup()) {
-            for (item in all) {
-                val active = item == chosen
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().selectable(active, null, null, role = Role.RadioButton) { onChoose(item) },
-                    Alignment.Center,
-                ) {
-                    Text(name(item), style = Type.subheadStrong, color = if (active) palette.ink else palette.secondary, maxLines = 1)
-                }
+    val index by rememberUpdatedState(all.indexOf(chosen).coerceAtLeast(0))
+    val selected = remember { { index } }
+    key(all.size) {
+        LiquidBottomTabs(
+            selected, { if (!late) all.getOrNull(it)?.let(onChoose) }, rememberCardBackdrop(on), all.size, modifier.fillMaxWidth(), height = 48.dp, containerColor = palette.fill,
+            onRest = { if (late) all.getOrNull(it)?.let(onChoose) },
+        ) {
+            for (item in all) LiquidBottomTab(item == chosen, { onChoose(item) }, role = Role.RadioButton) {
+                Text(name(item), style = Type.subheadStrong, color = palette.secondary, maxLines = 1)
             }
         }
-
-        // Sliding pill: crisp capsule at rest, Liquid Glass lens while pressed/dragged.
-        val pillBase = if (palette.dark) palette.pressed else palette.ground
-        if (!moving) {
-            Box(
-                Modifier.width(oneWidth).fillMaxHeight()
-                    .graphicsLayer {
-                        val w = oneWidth.toPx()
-                        translationX = if (isLtr) drag.value * w else (count - 1 - drag.value) * w
-                    }
-                    .drawBackdrop(
-                        backdrop = trackBackdrop,
-                        shape = { Capsule() },
-                        effects = {
-                            vibrancy()
-                            blur(6.dp.toPx())
-                            lens(6.dp.toPx(), 12.dp.toPx())
-                        },
-                        highlight = { Highlight.Default.copy(alpha = 0.5f) },
-                        shadow = { Shadow(radius = 8.dp, alpha = 0.5f) },
-                        onDrawSurface = { drawRect(pillBase.copy(alpha = 0.86f)) },
-                    ),
-            )
-            // Keep active label crisp above the opaque resting pill.
-            Row(Modifier.fillMaxSize()) {
-                for (item in all) {
-                    val active = item == chosen
-                    Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) {
-                        if (active) Text(name(item), style = Type.subheadStrong, color = palette.ink, maxLines = 1)
-                    }
-                }
-            }
-        } else {
-            Box(
-                Modifier.width(oneWidth).fillMaxHeight()
-                    .graphicsLayer {
-                        val w = oneWidth.toPx()
-                        translationX = if (isLtr) drag.value * w else (count - 1 - drag.value) * w
-                    }
-                    .drawBackdrop(
-                        backdrop = trackBackdrop,
-                        shape = { Capsule() },
-                        effects = {
-                            val p = drag.pressProgress
-                            vibrancy()
-                            blur(3.dp.toPx())
-                            lens(10.dp.toPx() * p, 18.dp.toPx() * p, chromaticAberration = false)
-                        },
-                        highlight = { Highlight.Default.copy(alpha = 0.6f * drag.pressProgress) },
-                        shadow = { Shadow(alpha = 0.55f * drag.pressProgress) },
-                        innerShadow = { InnerShadow(radius = 6.dp * drag.pressProgress, alpha = 0.6f * drag.pressProgress) },
-                        layerBlock = {
-                            scaleX = drag.scaleX
-                            scaleY = drag.scaleY
-                            val velocity = drag.velocity / 10f
-                            scaleX /= 1f - (velocity * 0.65f).fastCoerceIn(-0.18f, 0.18f)
-                            scaleY *= 1f - (velocity * 0.22f).fastCoerceIn(-0.18f, 0.18f)
-                        },
-                        onDrawSurface = {
-                            val p = drag.pressProgress
-                            drawRect(pillBase.copy(alpha = lerp(0.85f, 0.28f, p)))
-                            drawRect(Color.White.copy(alpha = if (palette.dark) 0.06f * p else 0.18f * p))
-                        },
-                    ),
-            )
-        }
-
-        // Transparent gesture layer so tapping or dragging anywhere on the bar moves the lens pill smoothly.
-        Box(
-            Modifier.matchParentSize().pointerInput(drag, constraints.maxWidth, count, isLtr) {
-                val places = TabPlaces(size.width.toFloat(), padPx, count, isLtr)
-                var from = 0f
-                var slid = false
-                fun finish(index: Int) {
-                    val safe = index.coerceIn(0, count - 1)
-                    currentIndex = safe
-                    drag.animateToValue(safe.toFloat())
-                    onChoose(all[safe])
-                }
-                inspectDragGestures(
-                    onDragStart = { down ->
-                        from = down.position.x
-                        slid = false
-                        drag.press()
-                        drag.updateValue(places.tabAt(from).toFloat())
-                    },
-                    onDragEnd = { up -> finish(places.tabAt(up.position.x)) },
-                    onDragCancel = {
-                        drag.animateToValue(currentIndex.toFloat())
-                    },
-                ) { change, _ ->
-                    if (abs(change.position.x - from) > viewConfiguration.touchSlop) slid = true
-                    if (slid) drag.updateValue(places.pillAt(change.position.x))
-                }
-            },
-        )
     }
 }
 
-/** Changes how everything looks at once: the old picture fades into the new one. */
-val LocalRepaint = staticCompositionLocalOf<(() -> Unit) -> Unit> { { it() } }
+/**
+ * Changes how everything looks at once: the old picture fades into the new one. `waits` is how long the new one may take to be there, in
+ * milliseconds; when Android has made day into night it is. `after` is done when nothing moves any more.
+ */
+class Repainter(private val paint: (waits: Long, after: () -> Unit, change: () -> Unit) -> Unit) {
+    operator fun invoke(waits: Long = 0, after: () -> Unit = {}, change: () -> Unit) = paint(waits, after, change)
+}
+
+val LocalRepaint = staticCompositionLocalOf { Repainter { _, after, change -> change(); after() } }
 
 @Composable
 fun Repainting(content: @Composable () -> Unit) {
@@ -266,21 +126,24 @@ fun Repainting(content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     var old by remember { mutableStateOf<ImageBitmap?>(null) }
     val left = remember { Animatable(0f) }
+    val night by rememberUpdatedState(isSystemInDarkTheme())
     val repaint = remember(view) {
-        { change: () -> Unit ->
+        Repainter { waits, after, change ->
             scope.launch {
                 try {
                     val picture = photograph(view.context as? Activity, view.width, view.height)
                     left.snapTo(1f)
                     old = picture?.asImageBitmap()
+                    val before = night
                     change()
-                    delay(160) // Android tells about light and dark a moment later
-                    left.animateTo(0f, tween(360))
+                    if (waits > 0) withTimeoutOrNull(waits) { snapshotFlow { night }.first { it != before } }
+                    repeat(3) { withFrameNanos { } } // the new one is drawn below before the old one lets it through
+                    left.animateTo(0f, tween(280))
                 } finally {
                     old = null
+                    after()
                 }
             }
-            Unit
         }
     }
     Box(Modifier.fillMaxSize()) {

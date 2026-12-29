@@ -2,11 +2,13 @@
 
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
+import io.github.ducanhdz208.orbit.ui.theme.isDark
+import io.github.ducanhdz208.orbit.ui.parts.Lift
 import androidx.activity.compose.BackHandler
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -108,7 +110,7 @@ fun Modifier.flies(chat: String): Modifier {
 fun Root() {
     val app = LocalContext.current.orbit
     val settings by app.settings.state.collectAsStateWithLifecycle()
-    Repainting { GlowTheme(settings.look) {
+    Repainting { GlowTheme(settings.look, settings.light.isDark()) {
         // The clock and the battery have to be read on the ground of this theme, whatever the phone's own is.
         val dark = LocalPalette.current.dark
         val view = LocalView.current
@@ -152,6 +154,7 @@ private fun Pages(account: String) {
     var met by remember { mutableStateOf<Chat?>(null) }
     var held by remember { mutableStateOf<Held?>(null) }
     val hold = remember { { it: Held -> held = it } }
+    val heldLine = remember { Lift() }
     var note by remember { mutableStateOf<NotePage?>(null) }
     val notes = remember { { page: NotePage -> note = page } }
     val unlock = remember { { unlocking = true } }
@@ -219,7 +222,7 @@ private fun Pages(account: String) {
         val homeCovered = open != null && motion.currentState == open && motion.targetState == open
         CompositionLocalProvider(
             LocalFlight provides Flight(this@SharedTransitionLayout, flying, open == null, inChat = false),
-            LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey,
+            LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHeldLine provides heldLine, LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey,
         ) {
             // Keep Home mounted so returning from a chat is instant (zero recomposition), skipping GPU draw while fully covered.
             Box(
@@ -242,7 +245,7 @@ private fun Pages(account: String) {
             if (id != null) {
                 CompositionLocalProvider(
                     LocalFlight provides Flight(this@SharedTransitionLayout, flying, open == null, inChat = true),
-                    LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey,
+                    LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHeldLine provides heldLine, LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey,
                 ) {
                     saved.SaveableStateProvider(id) {
                         val chat = chatOf(id)
@@ -270,7 +273,7 @@ private fun Pages(account: String) {
         // The same button in the same place on both pages: it does not move, only what lies behind it changes.
         val ground = LocalPalette.current.ground
         LiquidButton(
-            leave, rememberCanvasBackdrop { drawRect(ground) },
+            leave, rememberCardBackdrop(ground),
             Modifier.statusBarsPadding().padding(start = 12.dp, top = 6.dp).graphicsLayer { alpha = (hero.share * 5f).coerceAtMost(1f) }.semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp,
         ) { Icon(Icons.Back, null) }
         CompositionLocalProvider(LocalUnder provides page) {
@@ -286,7 +289,7 @@ private fun Pages(account: String) {
     CompositionLocalProvider(LocalUnder provides behind) {
     held?.let { one ->
         key(one) {
-            HeldChat(one, { chat ->
+            HeldChat(one, heldLine, { chat ->
                 flying = chat.id
                 open = chat.id
             }) { held = null }

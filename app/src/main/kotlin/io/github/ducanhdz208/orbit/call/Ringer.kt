@@ -169,6 +169,7 @@ class Ringer(private val app: OrbitApp) {
     internal fun answered() {
         silence()
         hangUp()
+        app.headStart.end()
     }
 
     internal fun declined() {

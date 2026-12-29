@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -63,7 +64,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.ChatLook
@@ -222,7 +222,7 @@ private fun Closer(theme: MessengerTheme?, worn: Boolean, onClose: () -> Unit, o
             SheetOver(up, onClose) {
                 val (shown, already) = last
                 if (shown == null) return@SheetOver
-                val card = rememberCanvasBackdrop { drawRect(palette.sheet) }
+                val card = rememberCardBackdrop(palette.sheet)
                 Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 18.dp, bottom = 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
                     val shape = RoundedRectangle(28.dp)
                     SmallChat(shown, Modifier.size(190.dp, 300.dp).clip(shape).border(1.dp, palette.rule, shape), 30.dp)

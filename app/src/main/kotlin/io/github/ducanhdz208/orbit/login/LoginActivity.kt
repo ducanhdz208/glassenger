@@ -1,5 +1,7 @@
 package io.github.ducanhdz208.orbit.login
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
+import io.github.ducanhdz208.orbit.ui.theme.isDark
 import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
@@ -59,7 +61,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import io.github.ducanhdz208.orbit.core.LoginPage
 import io.github.ducanhdz208.orbit.engine.Engine
 import io.github.ducanhdz208.orbit.orbit
@@ -151,7 +152,7 @@ class LoginActivity : ComponentActivity() {
                 }
             }
 
-            GlowTheme(settings.look) {
+            GlowTheme(settings.look, settings.light.isDark()) {
                 val palette = LocalPalette.current
                 Column(Modifier.fillMaxSize().background(palette.ground).statusBarsPadding().imePadding().navigationBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -224,7 +225,7 @@ class LoginActivity : ComponentActivity() {
                                     )
                                 }
                                 if (problem.isNotEmpty()) Text(problem, style = Type.footnoteStrong, color = palette.danger, modifier = Modifier.padding(horizontal = 4.dp))
-                                val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
+                                val plain = rememberCardBackdrop(palette.ground)
                                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
                                     LiquidButton(
                                         {

@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -95,7 +96,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -235,7 +235,7 @@ private fun Choosing(
     val friends by messenger.friends.collectAsStateWithLifecycle()
     val me by messenger.me.collectAsStateWithLifecycle()
     val behind = rememberLayerBackdrop()
-    val plain = rememberCanvasBackdrop { drawRect(palette.sheet) }
+    val plain = rememberCardBackdrop(palette.sheet)
     val list = rememberLazyListState()
     val head = remember { mutableIntStateOf(0) }
     val words = remember { TextFieldState() }

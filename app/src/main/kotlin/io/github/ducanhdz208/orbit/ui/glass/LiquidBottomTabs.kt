@@ -2,7 +2,7 @@
  * From the sample components of Backdrop, https://github.com/Kyant0/AndroidLiquidGlass
  * Copyright Kyant. Licensed under the Apache License, Version 2.0
  * (assets/licenses/Apache-2.0.txt). Changed: colours from the app's palette, the pill runs to
- * a finger anywhere on the bar and not only to one that grabs it, and the bar is clearer.
+ * a finger anywhere on the bar and not only to one that grabs it, the bar is clearer, and it can be lower.
  */
 package io.github.ducanhdz208.orbit.ui.glass
 
@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -37,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
@@ -67,12 +69,17 @@ fun LiquidBottomTabs(
     backdrop: Backdrop,
     tabsCount: Int,
     modifier: Modifier = Modifier,
+    height: Dp = 64.dp,
+    containerColor: Color = LocalPalette.current.glass.copy(alpha = 0.42f),
+    onRest: (index: Int) -> Unit = {}, // the pill lies still on the tab that was chosen
     content: @Composable RowScope.() -> Unit
 ) {
     val palette = LocalPalette.current
     val isLightTheme = !palette.dark
     val accentColor = palette.ink
-    val containerColor = palette.glass.copy(alpha = 0.42f)
+    val share = height / 64.dp // the light bends as much as the bar is high
+    val told by rememberUpdatedState(onTabSelected)
+    val rests by rememberUpdatedState(onRest)
 
     val tabsBackdrop = rememberLayerBackdrop()
 
@@ -121,7 +128,9 @@ fun LiquidBottomTabs(
                 .drop(1)
                 .collectLatest { index ->
                     dampedDragAnimation.animateToValue(index.toFloat())
-                    onTabSelected(index)
+                    told(index)
+                    dampedDragAnimation.rests()
+                    rests(index)
                 }
         }
 
@@ -178,7 +187,7 @@ fun LiquidBottomTabs(
                     effects = {
                         vibrancy()
                         blur(BAR_BLUR.dp.toPx())
-                        lens(24f.dp.toPx(), 28f.dp.toPx())
+                        lens(24f.dp.toPx() * share, 28f.dp.toPx() * share)
                     },
                     layerBlock = {
                         val progress = dampedDragAnimation.pressProgress
@@ -189,7 +198,7 @@ fun LiquidBottomTabs(
                     onDrawSurface = { drawRect(containerColor) }
                 )
                 .then(interactiveHighlight.modifier)
-                .height(64f.dp)
+                .height(height)
                 .fillMaxWidth()
                 .padding(4f.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -217,8 +226,8 @@ fun LiquidBottomTabs(
                             vibrancy()
                             blur(BAR_BLUR.dp.toPx())
                             lens(
-                                24f.dp.toPx() * progress,
-                                24f.dp.toPx() * progress
+                                24f.dp.toPx() * progress * share,
+                                24f.dp.toPx() * progress * share
                             )
                         },
                         highlight = {
@@ -228,7 +237,7 @@ fun LiquidBottomTabs(
                         onDrawSurface = { drawRect(containerColor) }
                     )
                     .then(interactiveHighlight.modifier)
-                    .height(56f.dp)
+                    .height(height - 8f.dp)
                     .fillMaxWidth()
                     .padding(horizontal = 4f.dp)
                     .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
@@ -251,8 +260,8 @@ fun LiquidBottomTabs(
                     effects = {
                         val progress = dampedDragAnimation.pressProgress
                         lens(
-                            10f.dp.toPx() * progress,
-                            14f.dp.toPx() * progress,
+                            10f.dp.toPx() * progress * share,
+                            14f.dp.toPx() * progress * share,
                             chromaticAberration = true
                         )
                     },
@@ -288,7 +297,7 @@ fun LiquidBottomTabs(
                         drawRect(Color.Black.copy(alpha = 0.03f * progress))
                     }
                 )
-                .height(56f.dp)
+                .height(height - 8f.dp)
                 .fillMaxWidth(1f / tabsCount)
         )
 

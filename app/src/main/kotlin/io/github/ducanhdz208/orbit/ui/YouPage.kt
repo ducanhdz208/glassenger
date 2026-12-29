@@ -106,8 +106,13 @@ fun YouPage() {
         Section("Appearance")
         Card {
             Segments(
-                Light.entries, settings.light, { when (it) { Light.PHONE -> "Auto"; Light.LIGHT -> "Light"; Light.DARK -> "Dark" } }, Modifier.padding(12.dp),
-            ) { light -> if (light != settings.light) repaint { app.setLight(light) } }
+                Light.entries, settings.light, { when (it) { Light.PHONE -> "Auto"; Light.LIGHT -> "Light"; Light.DARK -> "Dark" } }, Modifier.padding(12.dp), late = true,
+            ) { light ->
+                // Only Android knows how light the phone is, so for that it has to be asked first.
+                if (light == settings.light) Unit
+                else if (light == Light.PHONE) repaint(waits = 700) { app.setLight(light); app.tellLight(light) }
+                else repaint(after = { app.tellLight(app.settings.value.light) }) { app.setLight(light) }
+            }
             Rule()
             AccentPicker(settings.look, ::nameOf, { look -> if (look != settings.look) repaint { app.settings.update { it.copy(look = look) } } })
         }

@@ -46,6 +46,14 @@ internal object CallProcess {
     /** Whether what is left of a call of [was] is in the way of one of [next]. Never while a call goes on. */
     fun inTheWay(was: String?, next: String, busy: Boolean): Boolean = was != null && was != next && !busy
 
+    /** Takes the process for an account, if nothing is in the way. */
+    fun claim(context: Context, next: String): Boolean {
+        val busy = context.orbit.line.running.value != null
+        if (busy || inTheWay(account, next, false)) return false
+        account = next
+        return true
+    }
+
     /** Waits for the process to end by itself, as it does once its page has said goodbye, and ends it otherwise. True when it had to. */
     suspend fun clear(context: Context, next: String): Boolean {
         val busy = context.orbit.line.running.value != null

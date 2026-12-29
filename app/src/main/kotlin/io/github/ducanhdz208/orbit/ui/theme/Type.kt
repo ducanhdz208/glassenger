@@ -37,6 +37,7 @@ object Type {
     val title3 = display(20, 25, 600)
     val headline = text(17, 22, 600)
     val body = text(17, 22)
+    val message = text(16, 21) // what is said in a chat, and what is being written there
     val subhead = text(15, 20)
     val subheadStrong = text(15, 20, 600)
     val footnote = text(13, 18, tracking = -0.004)

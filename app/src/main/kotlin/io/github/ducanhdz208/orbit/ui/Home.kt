@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import android.content.Intent
@@ -60,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.github.ducanhdz208.orbit.call.CallBar
 import io.github.ducanhdz208.orbit.call.callRoom
@@ -234,7 +234,7 @@ fun Trouble(modifier: Modifier = Modifier) {
     val messenger = context.orbit.messenger
     val link by messenger.link.collectAsStateWithLifecycle()
     val palette = LocalPalette.current
-    val plain = rememberCanvasBackdrop { drawRect(palette.cardSolid) }
+    val plain = rememberCardBackdrop(palette.cardSolid)
     val (title, text, action) = when (link.state) {
         Link.LOGIN -> Triple("Facebook signed you out", "Log in again to go on. Your chats stay on this phone.", "Log in")
         Link.CHECK -> Triple(

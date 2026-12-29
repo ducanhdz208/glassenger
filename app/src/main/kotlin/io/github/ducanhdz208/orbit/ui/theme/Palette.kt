@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui.theme
 
+import io.github.ducanhdz208.orbit.Light
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,6 +75,14 @@ class Palette(
 fun plainBubble(dark: Boolean): Color = if (dark) Color(0xFF29292C) else Color(0xFFEDEDF1)
 
 val LocalPalette = staticCompositionLocalOf { paletteOf(Look.entries.first(), dark = false) }
+
+/** Whether it is dark now, for somebody who chose this. */
+@Composable
+fun Light.isDark(): Boolean = when (this) {
+    Light.PHONE -> isSystemInDarkTheme()
+    Light.LIGHT -> false
+    Light.DARK -> true
+}
 
 @Composable
 fun GlowTheme(look: Look, dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) =

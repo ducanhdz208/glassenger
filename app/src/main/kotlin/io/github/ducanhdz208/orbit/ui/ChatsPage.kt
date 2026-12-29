@@ -1,5 +1,9 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateColorAsState
@@ -46,7 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -61,7 +64,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
@@ -100,7 +102,7 @@ fun ChatsPage(chats: List<Chat>?, onShowAside: () -> Unit, onNew: () -> Unit, on
     val settings by app.settings.state.collectAsStateWithLifecycle()
     val account = app.accounts.seat.collectAsStateWithLifecycle().value.key
     val list = rememberLazyListState()
-    val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
+    val plain = rememberCardBackdrop(palette.ground)
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     val now = rememberNow()
     val unread = remember(chats) { chats.orEmpty().count { it.unread } }
@@ -307,7 +309,7 @@ private fun Chip(label: String, on: Boolean, tap: () -> Unit) {
 @Composable
 private fun LockedCard(modifier: Modifier, onLater: () -> Unit) {
     val palette = LocalPalette.current
-    val card = rememberCanvasBackdrop { drawRect(palette.cardSolid) }
+    val card = rememberCardBackdrop(palette.cardSolid)
     val unlock = LocalUnlock.current
     Row(
         modifier.fillMaxWidth().clip(RoundedRectangle(24.dp)).background(palette.card).padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
@@ -329,17 +331,18 @@ private fun LockedCard(modifier: Modifier, onLater: () -> Unit) {
 private fun ChatRow(chat: Chat, time: String, onOpen: (Chat) -> Unit) {
     val palette = LocalPalette.current
     val hold = LocalHold.current
+    val lift = LocalHeldLine.current
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val place = remember { arrayOfNulls<Rect>(1) } // only looked up when it is held, so nothing is drawn again for it
     Box(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp).onGloballyPositioned { place[0] = it.boundsInRoot() }.clip(RoundedRectangle(22.dp)).background(if (pressed) palette.fill else Color.Transparent)
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).onGloballyPositioned { place[0] = Rect(it.positionInRoot(), it.size.toSize()) }.clip(RoundedRectangle(22.dp)).background(if (pressed) palette.fill else Color.Transparent)
             .combinedClickable(
                 touch, null, role = Role.Button, onLongClickLabel = "More",
-                onLongClick = { place[0]?.let { hold(Held(chat, time, it)) } },
+                onLongClick = { place[0]?.let { hold(Held(chat, time, it) { place[0] ?: it }) } },
             ) { onOpen(chat) }
             .padding(horizontal = 12.dp, vertical = 9.dp),
-    ) { ChatLine(chat, time, Modifier.flies(chat.id)) }
+    ) { Box(Modifier.graphicsLayer { alpha = if (lift.hides(chat.id)) 0f else 1f }) { ChatLine(chat, time, Modifier.flies(chat.id)) } }
 }
 
 /** What a line of the list says about a chat. */

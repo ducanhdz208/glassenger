@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.openInMessenger
 import io.github.ducanhdz208.orbit.ui.parts.Corner
@@ -53,12 +55,23 @@ fun CallButton(chat: Chat, page: Backdrop) {
     val palette = LocalPalette.current
     var open by remember { mutableStateOf(false) }
     val own = CallActivity.canCall(context, chat)
+    DisposableEffect(chat.id) { onDispose { if (open) context.orbit.headStart.end() } }
     Box {
         LiquidButton(
-            { if (own) open = true else callElsewhere(context, chat) }, page, Modifier.semantics { contentDescription = if (own) "Call" else "Call in Messenger" }, height = 52.dp, padding = 15.dp,
+            {
+                if (own) {
+                    open = true
+                    context.orbit.headStart.begin(chat)
+                } else callElsewhere(context, chat)
+            },
+            page, Modifier.semantics { contentDescription = if (own) "Call" else "Call in Messenger" }, height = 52.dp, padding = 15.dp,
         ) { Icon(Icons.Call, null) }
         val place = with(LocalDensity.current) { remember { Corner(right = true, below = true, gap = -(4.dp.roundToPx())) } }
-        Pop(open, { open = false }, place, TransformOrigin(0.92f, 0f)) {
+        val close = {
+            open = false
+            context.orbit.headStart.end(after = 2_000) // for a finger that missed
+        }
+        Pop(open, close, place, TransformOrigin(0.92f, 0f)) {
             Column(
                 Modifier.pane(LocalPage.current, RoundedRectangle(24.dp)).width(228.dp).padding(vertical = 6.dp),
             ) {
@@ -71,7 +84,10 @@ fun CallButton(chat: Chat, page: Backdrop) {
                 }
                 way(Icons.Call, "Voice call") { CallActivity.call(context, chat, video = false) }
                 way(Icons.Video, "Video call") { CallActivity.call(context, chat, video = true) }
-                way(Icons.Open, "Open in Messenger") { openInMessenger(context, chat) }
+                way(Icons.Open, "Open in Messenger") {
+                    context.orbit.headStart.end()
+                    openInMessenger(context, chat)
+                }
             }
         }
     }

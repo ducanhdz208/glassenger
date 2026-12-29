@@ -3,7 +3,6 @@ package io.github.ducanhdz208.orbit.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -53,7 +52,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
@@ -66,7 +67,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,11 +77,13 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Emojis
 import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.core.search
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Orb
+import io.github.ducanhdz208.orbit.ui.parts.Lift
 import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.pane
@@ -89,23 +94,28 @@ import kotlin.math.roundToInt
 import io.github.ducanhdz208.orbit.ui.parts.SmallButton
 import kotlinx.coroutines.Dispatchers
 
-/** Snapshot of the exact bubble being lifted on long-press, including its already-resolved media address. */
+/**
+ * Snapshot of the exact bubble being lifted on long-press, including its already-resolved media address. [room] is what its reactions
+ * need below it, and [place] says where the bubble on the page is now: it can move while its menu is open.
+ */
 @Immutable
 data class HeldMessage(
     val message: Message,
     val bounds: Rect,
     val shape: Shape,
     val address: String?,
+    val room: () -> Int = { 0 },
+    val place: () -> Rect = { bounds },
 )
 
 /**
  * Long-press context menu that lifts the exact message bubble in place with compositor-only motion
- * (zero per-frame recomposition): the underlying bubble stays hidden until the return spring lands.
+ * (zero per-frame recomposition): the underlying bubble reads [lift] and stays hidden until the return spring lands.
  */
 @Composable
 fun MessageMenu(
     target: HeldMessage?,
-    onHiddenKeyChanged: (String?) -> Unit = {},
+    lift: Lift,
     onReact: (Message, String) -> Unit,
     onReply: (Message) -> Unit,
     onCopy: (Message) -> Unit,
@@ -118,20 +128,18 @@ fun MessageMenu(
 ) {
     val kept = remember { mutableStateOf<HeldMessage?>(null) }.apply { if (target != null) value = target }.value
     val visible = target != null
-    val rise = remember { Animatable(0f, 0.001f) }
+    val rise = lift.rise
 
     LaunchedEffect(visible, kept?.message?.key) {
         if (visible) {
+            kept?.message?.key?.let(lift::take)
             rise.animateTo(1f, spring(0.82f, 520f, 0.001f))
         } else if (rise.value > 0f) {
-            rise.animateTo(0f, spring(0.95f, 680f, 0.001f))
+            rise.animateTo(0f, spring(1f, 680f, 0.001f))
         }
     }
 
-    val active by remember(visible, kept) { derivedStateOf { kept != null && (visible || rise.value > 0.004f) } }
-    LaunchedEffect(active, kept?.message?.key) {
-        onHiddenKeyChanged(if (active) kept?.message?.key else null)
-    }
+    val active by remember(visible, kept) { derivedStateOf { kept != null && (visible || lift.up) } }
     if (!active || kept == null) return
 
     MessageMenuBody(
@@ -207,7 +215,9 @@ private fun MessageMenuBody(
             bubbleHeight > (safeBottom - safeTop) -> (safeTop + (safeBottom - safeTop - bubbleHeight) / 2).coerceAtLeast(statusTop + padPx).toFloat()
             else -> rawTop.coerceIn(safeTop.toFloat(), (safeBottom - bubbleHeight).coerceAtLeast(safeTop).toFloat())
         }
-        val dy = targetTop - rawTop
+        // Up it goes from where it was, and back to where its place is by then.
+        val from = { if (visible) rawTop else held.place().top }
+        val shift = { from() + (targetTop - from()) * progress() }
         val pivotX = if (kept.mine) 1f else 0f
 
         // Dimmed backdrop scrim (compositor-only alpha).
@@ -218,6 +228,17 @@ private fun MessageMenuBody(
                 .clickable(null, null, onClickLabel = "Close", onClick = onClose),
         )
 
+        // One would look through a shadow around emoji, or around a bubble with something smaller above it.
+        val filled = kept.about.isEmpty() && !remember(kept.text) { kept.text.isNotEmpty() && Talk.isEmojiOnly(kept.text) }
+
+        // The reactions hang below the bubble and cast no shadow.
+        val casts = remember(held) {
+            object : Shape {
+                override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
+                    held.shape.createOutline(size.copy(height = (size.height - held.room()).coerceAtLeast(1f)), layoutDirection, density)
+            }
+        }
+
         // Exact bubble pinned to its true (origin.left, origin.top) and width, lifted purely via graphicsLayer.
         Box(
             Modifier
@@ -227,13 +248,13 @@ private fun MessageMenuBody(
                 .graphicsLayer {
                     val p = progress()
                     val clamped = p.coerceIn(0f, 1f)
-                    translationY = dy * p
+                    translationY = shift() - origin.top.roundToInt()
                     val sc = 1f + 0.025f * p.coerceIn(0f, 1.12f)
                     scaleX = sc
                     scaleY = sc
                     transformOrigin = TransformOrigin(pivotX, 0.5f)
-                    shape = held.shape
-                    shadowElevation = (10.dp * clamped).toPx()
+                    shape = casts
+                    shadowElevation = if (filled) (10.dp * clamped).toPx() else 0f
                     ambientShadowColor = shadowAmbient
                     spotShadowColor = shadowSpot
                 },
@@ -252,7 +273,7 @@ private fun MessageMenuBody(
             Box(
                 Modifier.fillMaxWidth()
                     .offset {
-                        val curTop = rawTop + dy * progress()
+                        val curTop = shift()
                         IntOffset(0, (curTop.roundToInt() - reactHeight - gapPx).coerceAtLeast(minTop))
                     }
                     .padding(horizontal = 14.dp)
@@ -323,7 +344,7 @@ private fun MessageMenuBody(
         Box(
             Modifier.fillMaxWidth()
                 .offset {
-                    val curTop = rawTop + dy * progress()
+                    val curTop = shift()
                     IntOffset(0, (curTop.roundToInt() + bubbleHeight + gapPx).coerceAtMost(maxActionsTop))
                 }
                 .padding(horizontal = 14.dp)

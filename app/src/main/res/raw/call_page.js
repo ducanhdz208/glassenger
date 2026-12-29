@@ -98,8 +98,9 @@
   }
 
   window.orbitPage = {
-    // [said] has the labels, as CallPage knows them. [ring] is whether this is the page that rings: a whole chat, with buttons of older calls.
-    look: function (said, ring) {
+    // [said] has the labels, as CallPage knows them. [name] is the button that counts in a page of Messenger, a whole chat with buttons of
+    // older calls, and null in the page of the call. [asked] is whether that button is part of a question.
+    look: function (said, name, asked) {
       var all = buttons(), at = function (name, asked) { return find(all, said[name], asked); }, start = at('start'), rings = at('accept', true);
       heard.concat([].slice.call(document.querySelectorAll('audio'))).forEach(hush);
       var signs = [], strange = 0;
@@ -113,9 +114,9 @@
         muted: !!at('unmute'), camera: !!(at('cameraOff') || (window.orbitVideo && orbitVideo.active && orbitVideo.active())), cameraReady: !!(at('cameraOn') || at('cameraOff')),
         login: !!document.querySelector('input[type=password][name=pass],input[type=password]#pass'),
         on: calls.some(function (call) { return call.connectionState === 'connected'; }),
-        text: document.body && !ring ? document.body.innerText.slice(0, 400) : '',
+        text: document.body && !name ? document.body.innerText.slice(0, 400) : '',
         video: window.orbitVideo ? orbitVideo.look() : {},
-        door: door(ring ? rings : start), aside: !!aside(all, said),
+        door: door(name ? at(name, asked) : start), aside: !!aside(all, said),
         live: calls.filter(function (call) { return call.connectionState !== 'closed'; }).length, states: states(), mic: mic,
         host: location.hostname, lang: document.documentElement.lang || '', loaded: document.readyState === 'complete', fetched: fetched(),
         dialogs: document.querySelectorAll('[role=dialog],[role=alertdialog]').length, signs: signs, strange: strange

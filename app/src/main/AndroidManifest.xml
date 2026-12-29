@@ -83,6 +83,10 @@
             android:foregroundServiceType="microphone|camera"
             android:process=":call" />
         <service
+            android:name=".call.EarlyService"
+            android:exported="false"
+            android:process=":call" />
+        <service
             android:name=".call.RingService"
             android:exported="false"
             android:process=":call" />

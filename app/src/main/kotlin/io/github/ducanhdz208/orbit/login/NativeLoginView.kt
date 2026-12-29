@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.login
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.animation.AnimatedContent
@@ -70,7 +71,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import io.github.ducanhdz208.orbit.core.NativeField
 import io.github.ducanhdz208.orbit.core.NativeStep
 import io.github.ducanhdz208.orbit.core.NativeSteps
@@ -95,7 +95,7 @@ fun NativeLoginView(
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
+    val plain = rememberCardBackdrop(palette.ground)
 
     var session by remember { mutableStateOf<NativeLogin>(Engine.newNativeLogin()) }
     var step by remember(session) { mutableStateOf(NativeSteps.parse(session.start())) }

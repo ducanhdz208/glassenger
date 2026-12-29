@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,7 +49,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Unlocked
 import io.github.ducanhdz208.orbit.login.LoginActivity
@@ -74,7 +74,7 @@ fun PinPage(shown: Boolean, onClose: () -> Unit) {
     val palette = LocalPalette.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
+    val plain = rememberCardBackdrop(palette.ground)
     val focus = remember { FocusRequester() }
     val pin = remember { TextFieldState() } // not saved: the PIN is to be forgotten with the page
     var busy by remember { mutableStateOf(false) }

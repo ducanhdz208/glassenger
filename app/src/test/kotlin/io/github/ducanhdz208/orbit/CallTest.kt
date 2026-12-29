@@ -94,6 +94,38 @@ class CallTest {
     }
 
     @Test
+    fun `a call that is led to the other address comes back, and nothing else does`() {
+        val led = "https://web.facebook.com/groupcall/ROOM:/?call_id=5&nonce=ab"
+        assertEquals("https://www.facebook.com/groupcall/ROOM:/?call_id=5&nonce=ab&_rdc=1&_rdr", CallPage.home(led))
+        assertEquals("https://www.facebook.com/groupcall/ROOM:/?call_id=5&_rdc=1&_rdr", CallPage.home("https://web.facebook.com/groupcall/ROOM:/?call_id=5&_rdc=1&_rdr"))
+        assertNull(CallPage.home("https://www.facebook.com/groupcall/ROOM:/?call_id=5"))
+        assertNull("a login or a check stays where it is", CallPage.home("https://web.facebook.com/checkpoint/?next=groupcall/"))
+        assertNull(CallPage.home("https://web.facebook.com.evil.com/groupcall/ROOM:/"))
+    }
+
+    @Test
+    fun `the button of a chat is the one that calls, not an older call`() {
+        fun fits(tap: CallPage.Tap, label: String) = Regex("^(${tap.label})$", RegexOption.IGNORE_CASE).matches(label)
+        for (label in listOf("Start a voice call", "Voice call", "Audio call", "Bắt đầu cuộc gọi thoại", "Gọi thoại")) assertTrue(label, fits(CallPage.Tap.DIAL, label) && !fits(CallPage.Tap.DIAL_VIDEO, label))
+        for (label in listOf("Start a video call", "Video call", "Gọi video")) assertTrue(label, fits(CallPage.Tap.DIAL_VIDEO, label) && !fits(CallPage.Tap.DIAL, label))
+        for (label in listOf("Call back", "Missed voice call", "Audio call\n5 mins", "Call again", "End call")) assertFalse(label, fits(CallPage.Tap.DIAL, label) || fits(CallPage.Tap.DIAL_VIDEO, label))
+        assertEquals("window.orbitPage?orbitPage.look(orbitSaid,null,false):null", CallPage.look(null))
+        assertEquals("window.orbitPage?orbitPage.look(orbitSaid,'accept',true):null", CallPage.look(CallPage.Tap.ACCEPT))
+        assertEquals("window.orbitPage?orbitPage.look(orbitSaid,'dial',false):null", CallPage.look(CallPage.Tap.DIAL))
+    }
+
+    @Test
+    fun `where there is another way the button is pressed twice at most`() {
+        val opener = Opener(0, true, presses = 2)
+        val done = watch(opener, 60_000) { _, _ -> Sight(open) }
+        assertEquals(listOf(Move.CLICK, Move.FINGER, Move.GIVE_UP), done.map { it.second })
+        assertTrue(done.toString(), done.last().first < 8_000 && !opener.joined)
+        val rang = Opener(0, true, presses = 2)
+        watch(rang, 60_000) { now, _ -> if (now in 3_000..6_000) Sight(open.copy(ready = false), live = 1) else Sight(open) }
+        assertTrue("a phone may have rung, so nothing else may call", rang.joined)
+    }
+
+    @Test
     fun `a connection that stands is a call, whatever its button is called`() {
         assertEquals(Phase.TALKING, CallPage.read("""{"start":false,"end":false,"on":true}""", Phase.OPENING).phase)
         assertEquals("not while the page still asks", Phase.OPENING, CallPage.read("""{"start":true,"end":false,"on":true}""", Phase.OPENING).phase)
@@ -111,6 +143,8 @@ class CallTest {
             "on web in vi; buttons: start close and 3 others; the button is off, not taken by the scripts yet; 1 questions; microphone asked for 2, given 0, refused 2 (NotAllowedError); connections: 1 connecting, 4 closed",
             CallPage.tells(sight),
         )
+        val stuck = CallPage.read("""{"start":true,"text":"Mai Phạm\nSomething went wrong. Please try again","loaded":true,"host":"www.facebook.com"}""", Phase.OPENING).sight
+        assertTrue(CallPage.tells(stuck), CallPage.tells(stuck).endsWith("; says: went wrong, try again"))
         val strange = CallPage.read("""{"host":"mai.example.com","lang":"<b>","mic":{"asked":1,"refused":1,"why":"Mai said no"}}""", Phase.OPENING).sight
         assertEquals("on elsewhere, still loading; buttons: none known and 0 others; microphone asked for 1, given 0, refused 1 (another problem); connections: none", CallPage.tells(strange))
     }
@@ -122,6 +156,9 @@ class CallTest {
         assertEquals("not allowed: something else", CallPage.mishap("Permissions policy violation: mai is not allowed in this document."))
         assertEquals("SecurityError", CallPage.mishap("Uncaught SecurityError: Failed to read the 'localStorage' property from 'Window'"))
         assertNull(CallPage.mishap("Mai Phạm is not here"))
+        assertEquals("", CallPage.terms("Mai Phạm is not here, 0912345678"))
+        assertEquals("invariant 18600", CallPage.mishap("Uncaught Error: Minified invariant #18600; Mai"))
+        assertEquals("e2ee device failed", CallPage.terms("Mai Phạm: E2EE device keyless failed 0912345678").replace(" keys", ""))
     }
 
     private val open = Door(ready = true, taken = true, free = true, x = 0.5f, y = 1f)
@@ -216,12 +253,24 @@ class CallTest {
 
     @Test
     fun `tones begin and end in silence, or they would click`() {
-        for (notes in listOf(Tones.RINGBACK, Tones.BUSY, Tones.COMES, Tones.GOES)) {
+        for (notes in listOf(Tones.BUSY, Tones.COMES, Tones.GOES)) {
             val all = Tones.samples(notes)
             assertEquals(notes.sumOf { it.millis * Tones.RATE / 1_000 }, all.size)
             assertEquals(0 to 0, all.first().toInt() to all.last().toInt())
             assertTrue(all.maxOf { kotlin.math.abs(it.toInt()) } in 8_000..10_000)
             assertTrue("a jump", (1 until all.size).all { kotlin.math.abs(all[it] - all[it - 1]) < 4_000 })
+        }
+    }
+
+    @Test
+    fun `what is played over and over has no seam`() {
+        for ((strokes, millis) in listOf(Tones.WAITS to Tones.WAITING, Tones.RINGBACK to Tones.RINGING)) {
+            val all = Tones.samples(strokes, millis)
+            assertEquals(millis * Tones.RATE / 1_000, all.size)
+            assertEquals(0 to 0, all.first().toInt() to all.last().toInt())
+            assertTrue("a jump", (1 until all.size).all { kotlin.math.abs(all[it] - all[it - 1]) < 9_000 })
+            assertTrue("never cut at the top", all.maxOf { kotlin.math.abs(it.toInt()) } in 2_000..26_000)
+            assertTrue("quiet before it begins again", all.takeLast(all.size / 8).maxOf { kotlin.math.abs(it.toInt()) } < 900)
         }
     }
 
@@ -270,6 +319,25 @@ class CallTest {
         assertEquals("another one rings", Fate.CLOSED, ring.fate(ring.copy(peer = "300"), spent = false, taken = false))
         assertEquals("the same person, another account", Fate.CLOSED, ring.fate(ring.copy(account = "b"), spent = false, taken = false))
         assertEquals("one's own call", Fate.CLOSED, ring.fate(ring.copy(incoming = false), spent = false, taken = false))
+    }
+
+    @Test
+    fun `a line that was prepared is for the same call only, and once`() {
+        val early = Errand("a", "200", incoming = false)
+        assertEquals(Fate.USED, early.fate(early, spent = false, taken = false))
+        assertEquals("the next call", Fate.CLOSED, early.fate(early, spent = false, taken = true))
+        assertEquals("the page failed meanwhile", Fate.CLOSED, early.fate(early, spent = true, taken = false))
+        assertEquals("with pictures it is another page", Fate.CLOSED, early.fate(early.copy(video = true), spent = false, taken = false))
+        assertEquals("somebody calls first", Fate.CLOSED, early.fate(early.copy(incoming = true), spent = false, taken = false))
+    }
+
+    @Test
+    fun `a button that was there before the call is pressed at the first look`() {
+        assertEquals(Move.CLICK, Opener(10_000, true, seen = 4_000).next(Sight(open), 10_001))
+        assertEquals("one that has just come has to settle", Move.WAIT, Opener(10_000, true).next(Sight(open), 10_001))
+        val gone = Opener(10_000, true, seen = 4_000)
+        assertEquals(Move.WAIT, gone.next(Sight(open.copy(ready = false)), 10_001))
+        assertEquals("and so has one that went away", Move.WAIT, gone.next(Sight(open), 10_200))
     }
 
     @Test

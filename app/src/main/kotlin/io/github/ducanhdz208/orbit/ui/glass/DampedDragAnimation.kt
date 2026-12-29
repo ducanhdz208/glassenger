@@ -2,7 +2,7 @@
  * From the sample components of Backdrop, https://github.com/Kyant0/AndroidLiquidGlass
  * Copyright Kyant. Licensed under the Apache License, Version 2.0
  * (assets/licenses/Apache-2.0.txt). Changed: the clock and the frame wait come from Android and Compose,
- * and a new press keeps the end of the one before from letting go.
+ * a new press keeps the end of the one before from letting go, and it can be waited for.
  */
 package io.github.ducanhdz208.orbit.ui.glass
 
@@ -22,6 +22,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 class DampedDragAnimation(
@@ -113,6 +115,14 @@ class DampedDragAnimation(
             launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
             launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
             launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
+        }
+    }
+
+    /** Waits until nobody sees anything move any more, but not for ever: a finger may have come back. */
+    suspend fun rests() {
+        delay(120) // what was asked for a moment ago has to begin first
+        withTimeoutOrNull(900) {
+            snapshotFlow { pressProgress < 0.02f && abs(scaleX - initialScale) < 0.04f && abs(scaleY - initialScale) < 0.04f && abs(value - targetValue) < 0.01f }.first { it }
         }
     }
 

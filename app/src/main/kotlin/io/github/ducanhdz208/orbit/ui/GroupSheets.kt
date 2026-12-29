@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -42,7 +43,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.OrbitApp
@@ -176,7 +176,7 @@ private fun Person(member: Member, rights: Rights, onMessage: () -> Unit, onName
 @Composable
 private fun Sure(title: String, text: String, deed: String, onCancel: () -> Unit, onSure: () -> Unit) {
     val palette = LocalPalette.current
-    val card = rememberCanvasBackdrop { drawRect(palette.sheet) }
+    val card = rememberCardBackdrop(palette.sheet)
     Text(title, style = Type.headline, align = TextAlign.Center)
     Text(text, style = Type.subhead, color = palette.secondary, align = TextAlign.Center)
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
@@ -188,7 +188,7 @@ private fun Sure(title: String, text: String, deed: String, onCancel: () -> Unit
 @Composable
 private fun Rename(chat: Chat, shown: Boolean, onSave: (String) -> Unit) {
     val palette = LocalPalette.current
-    val card = rememberCanvasBackdrop { drawRect(palette.sheet) }
+    val card = rememberCardBackdrop(palette.sheet)
     // All of it is chosen, so that a new name simply takes its place.
     val words = remember { TextFieldState(chat.name, TextRange(0, chat.name.length)) }
     val focus = remember { FocusRequester() }

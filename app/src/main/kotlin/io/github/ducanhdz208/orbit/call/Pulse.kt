@@ -49,17 +49,18 @@ class Pulse(private val incoming: Boolean) {
 }
 
 /** What a line was opened for. */
-data class Errand(val account: String, val peer: String, val incoming: Boolean) {
+data class Errand(val account: String, val peer: String, val incoming: Boolean, val video: Boolean = false) {
     enum class Fate { USED, CLOSED, BUSY }
 
     /**
      * What happens to the line of this errand when one is wanted for [next]. [spent] is whether it leads nowhere any more, and [taken]
-     * whether somebody talks on it. Only a ring has its line opened beforehand; everything else needs a new one.
+     * whether somebody talks on it. A line that nobody has taken yet was opened beforehand, for a ring or by [HeadStart]. Everything else
+     * needs a new one.
      */
     fun fate(next: Errand, spent: Boolean, taken: Boolean): Fate = when {
         spent -> Fate.CLOSED
         next.incoming && taken -> Fate.BUSY // whoever rings takes no line away
-        next.incoming && next == this -> Fate.USED
+        !taken && next == this -> Fate.USED
         else -> Fate.CLOSED
     }
 }

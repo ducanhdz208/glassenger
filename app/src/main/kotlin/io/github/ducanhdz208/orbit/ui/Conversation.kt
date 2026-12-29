@@ -1,5 +1,9 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.layout.positionInRoot
+import io.github.ducanhdz208.orbit.ui.parts.Lift
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -115,7 +119,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.call.CallBar
@@ -236,7 +239,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     var cameraOpen by remember { mutableStateOf(false) }
     var playingVideo by rememberSaveable(stateSaver = VideoSource.Saver) { mutableStateOf<VideoSource?>(null) }
     var menuTarget by remember { mutableStateOf<HeldMessage?>(null) }
-    var hiddenMenuKey by remember { mutableStateOf<String?>(null) }
+    val lifted = remember { Lift() }
     var forwarding by remember { mutableStateOf<Message?>(null) }
     var replying by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
@@ -458,7 +461,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                                 today = today,
                                 heads = heads[line.message.id].orEmpty(),
                                 readers = { read },
-                                hidden = hiddenMenuKey == line.message.key,
+                                hidden = { lifted.hides(line.message.key) },
                                 onPicture = { addr, rect -> openPhoto(line.message, addr, rect) },
                                 onAgain = { app.scope.launch { messenger.again(chat.id, line.message.id) } },
                                 onReply = { msg ->
@@ -536,7 +539,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         CompositionLocalProvider(LocalUnder provides page) {
         MessageMenu(
             target = menuTarget,
-            onHiddenKeyChanged = { hiddenMenuKey = it },
+            lift = lifted,
             onReact = { msg, emoji -> hearts.react(msg, emoji) },
             onReply = { msg ->
                 editing = null
@@ -565,13 +568,19 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             },
             onClose = { menuTarget = null },
             bubble = { held ->
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    horizontalAlignment = if (held.message.mine) Alignment.End else Alignment.Start,
-                ) {
-                    InBubble {
-                        MessageBubbleContent(chat, held.message, held.shape, held.address, carry) {}
+                // As it is now: somebody may edit it or react to it meanwhile, and it has to land as what lies below.
+                val message = messages?.firstOrNull { it.key == held.message.key } ?: held.message
+                Box {
+                    Column(
+                        Modifier.above(held.room),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
+                    ) {
+                        InBubble {
+                            MessageBubbleContent(chat, message, held.shape, held.address, carry) {}
+                        }
                     }
+                    Reacted(message, hearts[message.key], held.room, Modifier.matchParentSize()) {}
                 }
             },
         )
@@ -664,7 +673,7 @@ private fun TypingBubble(chat: Chat, typist: Typist?) {
 private fun Past(state: String?, looking: Boolean) {
     val palette = LocalPalette.current
     val unlock = LocalUnlock.current
-    val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
+    val plain = rememberCardBackdrop(palette.ground)
     Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
         if (state == Link.LOCKED) {
             Icon(Icons.Lock, null, size = 24.dp, color = palette.secondary)
@@ -739,7 +748,7 @@ private fun Said(
     today: LocalDate,
     heads: List<Reader>,
     readers: () -> List<Reader>,
-    hidden: Boolean,
+    hidden: () -> Boolean,
     onPicture: (String, Rect) -> Unit,
     onAgain: () -> Unit,
     onReply: (Message) -> Unit,
@@ -810,6 +819,7 @@ private fun Said(
         )
     }
 
+    val held = { HeldMessage(message, bubbleBounds, shape, address.value, room) { bubbleBounds } }
     val touch = Modifier.finger { finger[0] = it }.combinedClickable(
         null, null,
         onLongClickLabel = "Message options",
@@ -817,7 +827,7 @@ private fun Said(
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             hearts?.react(message, if (sameEmoji(hearts.chosen(message), "❤️")) "" else "❤️", finger[0])
         }),
-        onLongClick = { onMenu(HeldMessage(message, bubbleBounds, shape, address.value)) },
+        onLongClick = { onMenu(held()) },
         onClick = {
             when {
                 failed -> onAgain()
@@ -930,14 +940,14 @@ private fun Said(
                         }
                     }
                     Box(
-                        Modifier.graphicsLayer { alpha = if (hidden) 0f else 1f },
+                        Modifier.graphicsLayer { alpha = if (hidden()) 0f else 1f },
                     ) {
                         Column(
                             Modifier.above(room).graphicsLayer { alpha = paleness.value }.then(touch),
                             Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start,
                         ) {
                             Column(
-                                Modifier.onGloballyPositioned { bubbleBounds = it.boundsInRoot() },
+                                Modifier.onGloballyPositioned { bubbleBounds = Rect(it.positionInRoot(), it.size.toSize()) }, // all of it, also what is beyond the screen
                                 Arrangement.spacedBy(2.dp),
                                 if (message.mine) Alignment.End else Alignment.Start,
                             ) {
@@ -946,7 +956,7 @@ private fun Said(
                                         chat, message, shape, address.value, carry,
                                         photoHidden = heroHidden,
                                         onPhotoBounds = { photoBounds = it },
-                                    ) { onMenu(HeldMessage(message, bubbleBounds, shape, address.value)) }
+                                    ) { onMenu(held()) }
                                 }
                             }
                         }
@@ -1158,7 +1168,7 @@ private fun Words(message: Message, shape: Shape) {
     BasicText(
         words,
         surface.padding(horizontal = 14.dp, vertical = 9.dp),
-        style = Type.body.copy(color = if (message.mine) ownWords.second else palette.ink),
+        style = Type.message.copy(color = if (message.mine) ownWords.second else palette.ink),
     )
 }
 

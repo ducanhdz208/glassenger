@@ -29,6 +29,7 @@ fun RowScope.LiquidBottomTab(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    role: Role = Role.Tab,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scale = LocalLiquidBottomTabScale.current
@@ -39,7 +40,7 @@ fun RowScope.LiquidBottomTab(
                 selected = selected,
                 interactionSource = null,
                 indication = null,
-                role = Role.Tab,
+                role = role,
                 onClick = onClick
             )
             .fillMaxHeight()

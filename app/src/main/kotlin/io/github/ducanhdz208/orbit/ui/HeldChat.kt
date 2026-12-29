@@ -1,10 +1,10 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.ui.draw.drawBehind
 import io.github.ducanhdz208.orbit.call.CallActivity
 import io.github.ducanhdz208.orbit.call.callElsewhere
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,7 +33,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -57,45 +56,63 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import io.github.ducanhdz208.orbit.ui.parts.Lift
 import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
 import io.github.ducanhdz208.orbit.ui.parts.pane
 
 private data class HoldAction(val icon: ImageVector, val name: String, val on: Boolean = false, val danger: Boolean = false, val tap: () -> Unit)
 
-/** A line of the chat list under the finger, and where it lies on the screen. */
+/** A line of the chat list under the finger, and where it lies on the screen. [now] is where it lies later: a chat that is pinned moves up. */
 @Immutable
-data class Held(val chat: Chat, val time: String, val place: Rect)
+data class Held(val chat: Chat, val time: String, val place: Rect, val now: () -> Rect = { place })
 
 val LocalHold = staticCompositionLocalOf<(Held) -> Unit> { {} }
 
+/** Which line of the chat list is held above it. */
+val LocalHeldLine = staticCompositionLocalOf { Lift() }
+
 /** The chat steps forward, everything else into the dark, and what can be done with it stands beside it. */
 @Composable
-fun HeldChat(held: Held, onOpen: (Chat) -> Unit, onGone: () -> Unit) {
+fun HeldChat(held: Held, lift: Lift, onOpen: (Chat) -> Unit, onGone: () -> Unit) {
     val context = LocalContext.current
     val app = context.orbit
     val palette = LocalPalette.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val rise = remember { Animatable(0f) }
+    val rise = lift.rise
     var leaving by remember { mutableStateOf(false) }
     var sure by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { rise.animateTo(1f, spring(0.74f, 520f)) }
+    LaunchedEffect(Unit) {
+        lift.take(held.chat.id)
+        rise.animateTo(1f, spring(0.74f, 520f))
+    }
     fun leave(then: suspend () -> Unit = {}) {
         if (leaving) return
         leaving = true
         app.scope.launch(Dispatchers.Main) { then() }
-        scope.launch { rise.animateTo(0f, spring(1f, 1100f)); onGone() }
+        scope.launch { rise.animateTo(0f, spring(1f, 1100f, 0.001f)); onGone() }
     }
     BackHandler(!leaving) { leave() }
     val chat = held.chat
     val messenger = app.messenger
     val ground = if (palette.dark) palette.cardSolid else palette.ground
+    val card = remember { RoundedRectangle(26.dp) }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = rise.value.coerceIn(0f, 1f) }.background(Color.Black.copy(alpha = if (palette.dark) 0.62f else 0.38f)).clickable(null, null, onClickLabel = "Close") { leave() })
         Box(
             Modifier.offset { IntOffset(held.place.left.roundToInt(), held.place.top.roundToInt()) }.width(with(density) { held.place.width.toDp() })
-                .graphicsLayer { val size = 1f + 0.025f * rise.value; scaleX = size; scaleY = size }
-                .shadow(14.dp, RoundedRectangle(26.dp)).clip(RoundedRectangle(26.dp)).background(ground).clickable(role = Role.Button) { leave(); onOpen(chat) }.padding(horizontal = 12.dp, vertical = 9.dp),
+                // The card under it comes and goes with it. What is only there or not would flash in the end.
+                .graphicsLayer {
+                    val there = rise.value.coerceIn(0f, 1f)
+                    val size = 1f + 0.025f * rise.value
+                    scaleX = size
+                    scaleY = size
+                    alpha = if (lift.up) 1f else 0f
+                    if (leaving) translationY = (held.now().top - held.place.top) * (1f - there)
+                    shadowElevation = 14.dp.toPx() * there
+                    shape = card
+                    clip = true
+                }.drawBehind { drawRect(ground, alpha = rise.value.coerceIn(0f, 1f)) }.clickable(role = Role.Button) { leave(); onOpen(chat) }.padding(horizontal = 12.dp, vertical = 9.dp),
         ) { ChatLine(chat, held.time) }
         val gap = with(density) { 14.dp.roundToPx() }
         val end = WindowInsets.navigationBars.getBottom(density) + gap
