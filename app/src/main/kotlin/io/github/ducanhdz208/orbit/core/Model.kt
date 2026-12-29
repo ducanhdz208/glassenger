@@ -80,10 +80,14 @@ data class Message(
     /** The picture is encrypted, and [Messenger.media] opens it. */
     val isSecret: Boolean get() = url.startsWith("orbit:")
 
+    /** Messenger takes other words for an own message only while it is young, see actions.go. */
+    fun mayEdit(now: Long): Boolean = mine && state == SENT && kind == TEXT && text.isNotBlank() && now - ts < EDIT_FOR
+
     companion object {
         const val SENT = 0
         const val SENDING = 1
         const val FAILED = 2
+        private const val EDIT_FOR = 15 * 60_000L
 
         // The names that the engine gives to what it can tell apart, see kinds.go.
         const val TEXT = "Text"
@@ -205,8 +209,8 @@ interface Messenger {
     fun keepAlive(afterFreeze: Boolean = false)
 
     suspend fun send(chat: String, text: String, replyTo: String = "", mentions: List<Mention> = emptyList())
-    /** JPEG files, which arrive in this order. Null when they are in the chat, otherwise what to tell the person. */
-    suspend fun sendPictures(chat: String, files: List<String>): String?
+    /** JPEG files, which arrive in this order, the first one as the answer to [replyTo]. Null when they are in the chat, otherwise what to tell the person. */
+    suspend fun sendPictures(chat: String, files: List<String>, replyTo: String = ""): String?
     suspend fun again(chat: String, message: String)
     suspend fun edit(chat: String, message: String, text: String): String?
     suspend fun unsend(chat: String, message: String): String?

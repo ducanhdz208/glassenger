@@ -1,9 +1,16 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	encoder "image/jpeg"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
@@ -159,5 +166,61 @@ func TestTypingWhoTracksTypist(t *testing.T) {
 	})
 	if got := e.TypingWho(fmt.Sprint(mai)); got != "" {
 		t.Fatalf("expected empty typist after stop, got %q", got)
+	}
+}
+
+func TestOnlyYoungMessagesCanBeEdited(t *testing.T) {
+	for _, kind := range []table.ThreadType{table.ONE_TO_ONE, table.ENCRYPTED_OVER_WA_ONE_TO_ONE} {
+		e := open(t)
+		old, young := time.Now().Add(-16*time.Minute).UnixMilli(), time.Now().Add(-14*time.Minute).UnixMilli()
+		_ = e.store.putMessage(message{Chat: mai, ID: "old", Sender: me, TS: old, Kind: kindText, Text: "before"}, kind)
+		_ = e.store.putMessage(message{Chat: mai, ID: "young", Sender: me, TS: young, Kind: kindText, Text: "before"}, kind)
+		if err := e.Edit(fmt.Sprint(mai), "old", "after"); err == nil || !strings.Contains(err.Error(), "15 minutes") {
+			t.Errorf("%v: %v", kind, err)
+		}
+		// It may be edited, but there is no connection: the old words come back.
+		if err := e.Edit(fmt.Sprint(mai), "young", "after"); err == nil || strings.Contains(err.Error(), "15 minutes") {
+			t.Errorf("%v: %v", kind, err)
+		}
+		for _, m := range messages(t, e, mai) {
+			if m.Text != "before" {
+				t.Errorf("%+v", m)
+			}
+		}
+	}
+}
+
+func TestReactionsGoWithAnUnsentMessage(t *testing.T) {
+	e := open(t)
+	chat := waTypes.JID{User: fmt.Sprint(mai), Server: waTypes.MessengerServer}
+	e.takeSecret(encrypted("5", me, chat, 1, words("look")))
+	e.takeSecret(encrypted("6", mai, chat, 2, reaction("5", "😮")))
+	if m := messages(t, e, mai); len(m) != 1 || len(m[0].Reactions) != 1 {
+		t.Fatalf("%+v", m)
+	}
+	_, _ = e.store.db.Exec(`UPDATE orbit_messages SET kind = ?, text = '' WHERE id = '5'`, kindUnsent)
+	if m := messages(t, e, mai); len(m) != 1 || len(m[0].Reactions) != 0 {
+		t.Errorf("%+v", m)
+	}
+}
+
+func TestTheFirstPictureCarriesTheAnswer(t *testing.T) {
+	e := open(t)
+	_ = e.store.putMessage(message{Chat: tuan, ID: "mid.q", Sender: tuan, TS: 5, Kind: kindText, Text: "show me"}, table.ONE_TO_ONE)
+	var files []string
+	for _, name := range []string{"a.jpg", "b.jpg"} {
+		file := filepath.Join(t.TempDir(), name)
+		var data bytes.Buffer
+		_ = encoder.Encode(&data, image.NewRGBA(image.Rect(0, 0, 4, 3)), nil)
+		if err := os.WriteFile(file, data.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, file)
+	}
+	if err := e.SendPictures(fmt.Sprint(tuan), strings.Join(files, "\n"), "mid.q"); err != nil {
+		t.Fatal(err)
+	}
+	if m := messages(t, e, tuan); len(m) != 3 || m[1].ReplyID != "mid.q" || m[1].ReplyText != "show me" || m[2].ReplyID != "" {
+		t.Errorf("%+v", m)
 	}
 }

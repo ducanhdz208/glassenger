@@ -138,6 +138,10 @@ func (e *Engine) messageKey(chat int64, id string, sender int64, kind table.Thre
 	return key
 }
 
+// editWindow is how long Messenger lets a message be changed. In an encrypted chat nobody refuses a later change: the phones of the
+// others just leave it out, and the new words would stand only here.
+const editWindow = 15 * time.Minute
+
 // Edit updates the text of an own sent message in Messenger and locally.
 func (e *Engine) Edit(chat, id, text string) error {
 	id, _, _ = strings.Cut(id, "#")
@@ -149,12 +153,16 @@ func (e *Engine) Edit(chat, id, text string) error {
 	var sender int64
 	var before, kindStr string
 	var state int
-	err := e.store.db.QueryRow(`SELECT sender, text, kind, state FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&sender, &before, &kindStr, &state)
+	var at int64
+	err := e.store.db.QueryRow(`SELECT sender, text, kind, state, ts FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&sender, &before, &kindStr, &state, &at)
 	if err != nil || sender != e.store.self || state != stateSent || kindStr != kindText {
 		return errors.New("This message can't be edited")
 	}
 	if before == text {
 		return nil
+	}
+	if time.Since(time.UnixMilli(at)) > editWindow {
+		return errors.New("Messages can only be edited for 15 minutes")
 	}
 	applyLocal := func(val string) error {
 		e.writing.Lock()
@@ -352,7 +360,7 @@ func (e *Engine) Forward(fromChat, id, toChat string) error {
 		if err != nil || file == "" {
 			return errors.New("Could not prepare photo to forward")
 		}
-		if err := e.SendPictures(toChat, file); err != nil {
+		if err := e.SendPictures(toChat, file, ""); err != nil {
 			return err
 		}
 		if strings.TrimSpace(text) != "" {

@@ -151,7 +151,8 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 		return e.change(news.Info, `UPDATE orbit_messages SET kind = ?, text = '', url = '' WHERE chat = ? AND id = ?`, kindUnsent, chatOf(news.Info), revoked)
 	}
 	if edit := payload.GetContent().GetEditMessage(); edit != nil {
-		return e.change(news.Info, `UPDATE orbit_messages SET text = ? WHERE chat = ? AND id = ?`, edit.GetMessage().GetText(), chatOf(news.Info), edit.GetKey().GetID())
+		// No server looks into an encrypted chat, so it is checked here that nobody changes the words of somebody else.
+		return e.change(news.Info, `UPDATE orbit_messages SET text = ? WHERE chat = ? AND id = ? AND sender = ?`, edit.GetMessage().GetText(), chatOf(news.Info), edit.GetKey().GetID(), number(news.Info.Sender.User))
 	}
 	if r := payload.GetContent().GetReactionMessage(); r != nil {
 		e.writing.Lock()

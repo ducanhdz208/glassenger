@@ -201,6 +201,16 @@ func TestEncryptedMessageOpensItsChat(t *testing.T) {
 	if m := messages(t, e, mai); len(m) != 1 || m[0].Text != "changed" || m[0].Sender != "Mai" {
 		t.Errorf("%+v", m)
 	}
+	// Nobody changes what somebody else has said.
+	if !e.takeSecret(encrypted("3", tuan, chat, 12, edit)) {
+		t.Fatal("not taken")
+	}
+	e.takeSecret(encrypted("4", me, chat, 13, words("mine")))
+	edit.GetEditMessage().Key.ID, edit.GetEditMessage().Message.Text = proto.String("4"), proto.String("forged")
+	e.takeSecret(encrypted("5", mai, chat, 14, edit))
+	if m := messages(t, e, mai); len(m) != 2 || m[1].Text != "mine" {
+		t.Errorf("%+v", m)
+	}
 }
 
 func TestEncryptedMessageIsNotAcknowledgedWhenItCannotBeStored(t *testing.T) {

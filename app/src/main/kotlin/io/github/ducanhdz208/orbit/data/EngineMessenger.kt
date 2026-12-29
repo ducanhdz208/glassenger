@@ -313,9 +313,9 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         engine.await().sendWith(chat, text, replyTo, mentionsJson)
     }
 
-    override suspend fun sendPictures(chat: String, files: List<String>): String? = withContext(Dispatchers.IO) {
+    override suspend fun sendPictures(chat: String, files: List<String>, replyTo: String): String? = withContext(Dispatchers.IO) {
         if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
-        runCatching { engine.await().sendPictures(chat, files.joinToString("\n")) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+        runCatching { engine.await().sendPictures(chat, files.joinToString("\n"), replyTo) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
     override suspend fun again(chat: String, message: String) = quietly {

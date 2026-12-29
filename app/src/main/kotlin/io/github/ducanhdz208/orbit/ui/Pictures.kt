@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
@@ -76,14 +77,14 @@ fun ChosenPictures(chosen: SnapshotStateList<Uri>, shown: Boolean) {
 }
 
 /** Makes the pictures ready and sends them, then the words. Goes on when the chat is left. */
-fun sendPictures(context: Context, chat: String, chosen: List<Uri>, words: String) {
+fun sendPictures(context: Context, chat: String, chosen: List<Uri>, words: String, replyTo: String = "", mentions: List<Mention> = emptyList()) {
     val app = context.orbit
     val messenger = app.messenger
     app.scope.launch {
         val files = withContext(Dispatchers.IO) { chosen.mapIndexedNotNull { index, uri -> runCatching { ready(context, uri, index) }.onFailure { app.note("A picture could not be opened: ${it.javaClass.simpleName}") }.getOrNull() } }
-        val problem = if (files.isEmpty()) null else messenger.sendPictures(chat, files.map { it.path })
+        val problem = if (files.isEmpty()) null else messenger.sendPictures(chat, files.map { it.path }, replyTo)
         withContext(Dispatchers.IO) { files.forEach { it.delete() } }
-        if (words.isNotBlank()) messenger.send(chat, words)
+        if (words.isNotBlank()) messenger.send(chat, words, if (files.isEmpty()) replyTo else "", mentions)
         val lost = chosen.size - files.size
         val say = problem ?: if (lost == 1) "One picture could not be opened" else if (lost > 1) "$lost pictures could not be opened" else return@launch
         withContext(Dispatchers.Main) { Toast.makeText(context.applicationContext, say, Toast.LENGTH_LONG).show() }

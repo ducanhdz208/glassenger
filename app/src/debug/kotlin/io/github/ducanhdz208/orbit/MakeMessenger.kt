@@ -231,10 +231,13 @@ private class Pretend(private val account: String, private val page: String, pri
         return null
     }
 
-    override suspend fun sendPictures(chat: String, files: List<String>): String? {
+    override suspend fun sendPictures(chat: String, files: List<String>, replyTo: String): String? {
+        val target = said.value[chat].orEmpty().firstOrNull { it.id == replyTo }
         val new = files.mapIndexed { index, file ->
             val copy = File(file).copyTo(File(File(file).parentFile, "sent-${System.nanoTime()}.jpg"))
-            Message("new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis() + index, Message.PHOTO, url = "file://$copy", state = Message.SENDING)
+            Message("new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis() + index, Message.PHOTO, url = "file://$copy", state = Message.SENDING).let {
+                if (index > 0 || target == null) it else it.copy(replyId = target.id, replySender = if (target.mine) "You" else target.sender, replyText = target.text.ifEmpty { target.kind })
+            }
         }
         said.update { it + (chat to it[chat].orEmpty() + new) }
         scope.launch { for (message in new) { delay(900); settle(chat, message.id, Message.SENT) } }

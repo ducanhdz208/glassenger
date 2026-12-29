@@ -15,9 +15,9 @@ Orbit is not made by Meta, and Meta does not support apps like it: an account ma
 - You log in on Facebook's own page, once. Orbit keeps the session, encrypted with a key of the phone, and never sees the password.
 - There is no server of Orbit's own.
 
-It reads, sends and receives text in normal and encrypted chats with reactions, and shows photos, stickers and
-who is active, and the notes of friends and your own. Other kinds of messages appear by name. Calls to one person in an
-encrypted chat run on Facebook's own call page, below a screen of Orbit's; others open the official Messenger app. Muting and the emoji of a chat are shared with Messenger; colors, backgrounds
+It reads, sends and receives text and photos in normal and encrypted chats, with replies, mentions, reactions, editing,
+unsending and forwarding. It shows stickers, who is active and who is typing, and the notes of friends and your own. Other kinds of messages appear by name. Calls to one person in an
+encrypted chat run on Facebook's own call page, below a screen of Orbit's; others open the official Messenger app. Muting and the emoji of a chat are shared with Messenger, and its color is taken from there; themes, backgrounds
 and pins are kept on the phone.
 
 Notifications are off until you switch them on. There is no server that could wake the phone, so Orbit then stays connected in

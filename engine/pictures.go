@@ -49,8 +49,9 @@ func (e *Engine) keepPicture(file string, data []byte) error {
 }
 
 // SendPictures puts JPEG files, one per line, into a chat. They appear there at once and go out one after the other, so that they
-// arrive in this order.
-func (e *Engine) SendPictures(chat, files string) error {
+// arrive in this order. The first one carries the answer to another message, if there is one.
+func (e *Engine) SendPictures(chat, files, replyToID string) error {
+	replyToID, _, _ = strings.Cut(replyToID, "#")
 	id := number(chat)
 	kind := e.kindOf(id)
 	var ready []message
@@ -66,6 +67,9 @@ func (e *Engine) SendPictures(chat, files string) error {
 		}
 		m := e.outgoing(id, kind, now+int64(i))
 		m.Kind, m.URL, m.Width, m.Height = kindPhoto, secretURL+m.ID, int64(shape.Width), int64(shape.Height)
+		if i == 0 {
+			m.ReplyID = replyToID
+		}
 		if err = e.keepPicture(e.pictureFile(chat, m.ID), data); err != nil {
 			return errors.New("there is no room for the picture")
 		}

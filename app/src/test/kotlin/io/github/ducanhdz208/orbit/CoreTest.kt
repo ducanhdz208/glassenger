@@ -418,3 +418,16 @@ class MentionsAndEmojiTest {
         assertEquals("👍🏻", io.github.ducanhdz208.orbit.core.Emojis.quickReactions().last())
     }
 }
+
+class EditTest {
+    private val now = 100 * 60 * 60_000L
+    private val young = Message("1", mine = true, ts = now - 14 * 60_000, text = "hi")
+
+    @Test
+    fun `only own words that are young can be edited`() {
+        assertTrue(young.mayEdit(now))
+        for (not in listOf(young.copy(ts = now - 15 * 60_000), young.copy(mine = false), young.copy(kind = Message.PHOTO), young.copy(text = ""), young.copy(state = Message.SENDING))) {
+            assertEquals("$not", false, not.mayEdit(now))
+        }
+    }
+}

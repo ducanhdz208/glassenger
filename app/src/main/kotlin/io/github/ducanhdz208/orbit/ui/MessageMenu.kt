@@ -11,11 +11,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -112,7 +111,7 @@ fun MessageMenu(
     val canReact = kept.state == Message.SENT && kept.kind != Message.UNSENT
     val canCopy = kept.text.isNotBlank() && kept.kind != Message.UNSENT
     val canForward = kept.state == Message.SENT && kept.kind in listOf(Message.TEXT, Message.PHOTO, Message.LINK) && (kept.text.isNotBlank() || kept.url.isNotEmpty() || kept.link.isNotEmpty())
-    val canEdit = kept.mine && kept.state == Message.SENT && kept.kind == Message.TEXT && kept.text.isNotBlank()
+    val canEdit = kept.mayEdit(remember(kept.id, visible) { System.currentTimeMillis() })
     val canUnsend = kept.mine && kept.state == Message.SENT && kept.kind != Message.UNSENT
     val chosen = kept.reactions.firstOrNull { it.mine }?.emoji.orEmpty()
     val quick = remember(settings.skinTone) { Emojis.quickReactions(settings.skinTone) }
@@ -128,6 +127,7 @@ fun MessageMenu(
             Modifier.align(Alignment.BottomCenter)
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
+                .imePadding() // above the keyboard, which stays: the chat behind must not jump
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 14.dp)
                 .graphicsLayer {
@@ -213,9 +213,8 @@ fun MessageMenu(
                     .shadow(18.dp, RoundedRectangle(28.dp))
                     .clip(RoundedRectangle(28.dp))
                     .background(surface)
-                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 8.dp, vertical = 10.dp),
-                Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                Arrangement.spacedBy(2.dp),
                 Alignment.CenterVertically,
             ) {
                 if (canReact) ActionTile(Icons.Reply, "Reply") { onClose(); onReply(kept) }
@@ -230,11 +229,11 @@ fun MessageMenu(
 }
 
 @Composable
-private fun ActionTile(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
+private fun RowScope.ActionTile(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {
     val palette = LocalPalette.current
     val tint = if (danger) palette.danger else palette.ink
     Column(
-        Modifier.width(68.dp).clip(RoundedRectangle(18.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
+        Modifier.weight(1f).clip(RoundedRectangle(18.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 6.dp),
         Arrangement.spacedBy(6.dp),
         Alignment.CenterHorizontally,
     ) {

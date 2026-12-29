@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.1.0 (29 December 2026) — **uncommitted work-in-progress toward 1.2.0** (see "In progress for 1.2.0" below). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.2.0 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -63,57 +63,39 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Reactions, nicknames, read receipts, cards for links, posting and answering notes | demo |
 | Calls, voice and video, both ways, one person in an encrypted chat (0.11.0) | demo; Facebook's page opens, no real call was made yet |
 | Sending pictures, up to ten (0.12.0), from a photo panel in the place of the keyboard that pulls up to the whole screen (`PhotoPanel.kt`, 1.0.0) | demo; no upload to Facebook was tried yet |
+| Replies, mentions, editing, unsending, forwarding, themes, swiping through photos (1.2.0) | tests and demo |
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
-## In progress for 1.2.0 (uncommitted in working tree)
+## New in 1.2.0
 
-All changes below are implemented, built (`app/libs/engine.aar` rebuilt), and unit-tested (Go + Kotlin); **not yet committed/released**.
+Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real account yet.
 
-### Done in working tree
-1. **Anti-kickout redirect cookie fix (`engine/redirect.go`, `engine/engine.go`, `engine/detour.go`)**: Go's `net/http` strips `Cookie` on cross-subdomain redirects (`www.facebook.com` → `web.facebook.com` on Vietnam/Asian mobile networks), causing instant false logouts (`ErrTokenInvalidatedRedirect`). Wrapped `CheckRedirect` preserves & updates cookies across HTTPS `*.facebook.com` redirects *after* mautrix-meta's refusal/checkpoint/login.php checks run. `detour.go` also follows sibling `*.facebook.com` media fallback redirects.
-2. **Send reliability (`engine/send.go`)**: `deliverOpen`/`deliverSecret` now wait up to 12s for `client`/`secret` while `StateConnecting`/`StateOnline` instead of failing immediately right after waking; `sentID` accepts `LSInsertMessage` fallback confirmation; community chats use `SyncGroup = 104`; `EngineMessenger` nudges `connect()` if sending while `OFF`/`OFFLINE`.
-3. **Replies, mentions, edit, unsend, delete-for-me, forward, typist, Messenger theme color (`engine/actions.go`, `engine/store.go`, `engine/apply.go`, `engine/secret.go`, `engine/presence.go`, `engine/engine.go`, `app/libs/engine.aar`)**:
-   - SQLite columns added via `laterColumns`: `orbit_chats.theme_color`, `orbit_messages.reply_id`, `reply_sender`, `reply_text`.
-   - `SendWith(chat, text, replyToID, mentionsJSON)` (open UTF-16 `MentionData` + `ReplyMetaData`, E2EE `@id@msgr` + `MentionedJID` + `QuotedMessage`), incoming E2EE mention resolution, `Edit`, `Unsend` (2 sides), `DeleteForMe` (1 side), `Forward`, `TypingWho`, `ForceReconnect`.
-   - `go vet . && go test -race .` passing (`redirect_test.go`, `actions_test.go`); `engine.aar` rebuilt.
-4. **Always-on notification stability (`notify/Stay.kt`, `notify/Bell.kt`, `data/Accounts.kt`, `data/EngineMessenger.kt`, `OrbitApp.kt`)**:
-   - `EngineMessenger.rest()` never hangs up while `accounts.staying == true`.
-   - `Stay` runs a continuous 20s watchdog, detects Doze freezes (>45s) and network transitions via `ConnectivityManager`, calls `accounts.keepAlive(afterFreeze)` (never retrying `LOGIN`/`CHECK`), and schedules `Watchman.nudge` on `onTaskRemoved`.
-   - `Bell` observes `messenger.arrivals` in addition to `chats` so E2EE or identical-snippet messages never get dropped by `StateFlow` conflation.
-5. **Calling fixes (`call/CallPage.kt`, `call/CallBrowser.kt`, `CallTest.kt`)**:
-   - `CallBrowser` now uses `Engine.browser()` UA, enables third-party cookies, sets cookies for both `www.facebook.com` and `web.facebook.com`, flushes cookies before load, and re-seeds `localStorage.isE2eeMandated` on `onPageStarted` (fixes Vietnam `www` → `web` origin switch losing the E2EE flag).
-   - `CallPage` recognizes both English and Vietnamese call labels (`bắt đầu cuộc gọi`, `kết thúc cuộc gọi`, `chấp nhận`, `từ chối`, `Không trả lời`, `trong cuộc gọi khác`, etc.) and allows `*.facebook.com` / `*.messenger.com` / `*.meta.com`.
-6. **Chat interactions (`ui/Conversation.kt`, `ui/MessageMenu.kt`, `core/Mentions.kt`, `ui/parts/Icons.kt`)**:
-   - Double-tap message = toggle ❤️ reaction with heart-pop spring burst (replaces Copy).
-   - Long-press message = `MessageMenu` overlay with reaction bar above + bottom action bar: Reply, Copy, Forward (`ForwardSheet` with search), Edit (composer Edit mode), Unsend (2 sides), Delete for me (1 side).
-   - Inward swipe-to-reply (right on theirs, left on mine) + clickable quoted reply chip + Reply/Edit composer banner.
-   - `@` mention autocomplete picker above composer (Vietnamese accent-insensitive search + `@everyone` in groups) + bolded `@mentions`.
-   - Animated 3-dot `TypingBubble` at bottom of chat with typist's avatar & group name.
-   - Outgoing bubbles now render with vertical gradient (`ownBubbleBrush` in `ui/theme/Tint.kt`).
-7. **Swipe photo viewer & light skin-tone emojis (`ui/Viewer.kt`, `ui/QuickEmoji.kt`, `ui/Reactions.kt`, `core/Emojis.kt`, `OrbitApp.kt`)**:
-   - `PhotoGalleryViewer` with `HorizontalPager` swipe left/right between all chat photos, pinch/double-tap zoom, counter badge, and on-demand encrypted photo decryption.
-   - Default `SkinTone.LIGHT` (`👍🏻`, `🙏🏻`, `👏🏻`, etc.) across `LIKE`, quick reactions, and `EmojiGrid` with an inline skin-tone selector.
-
-### Remaining before 1.2.0 release
-1. **Hook `PhotoGalleryViewer` in `ui/InfoPage.kt`** (currently still calls single-photo `Viewer(picture)` for the Photos grid — pass `info.photos` to `PhotoGalleryViewer`).
-2. **Messenger-like chat themes (`ui/theme/Tint.kt`, `core/ChatLook.kt`, `ui/ChatGround.kt`, `ui/InfoPage.kt`, `ui/Root.kt`)**:
-   - Sync `Chat.themeColor` (already loaded from Messenger into `Chat.themeColor`) as default chat color/gradient when no local override is set.
-   - Add Messenger-style curated chat themes in `InfoPage` (Classic Messenger Blue, Berry/Love patterned dark plum + soft blush pink bubbles, Dusk Gradient, Ocean, Matcha, Sunset, Midnight) while preserving OG Orbit Liquid Glass / Orbit field / flying orb aesthetics.
-   - Verify WCAG contrast in `TintTest.kt`.
-3. **Final verification & release 1.2.0**:
-   - Run `(cd engine && go vet . && go test -race .)` and `./gradlew :app:testDebugUnitTest :app:assembleDemo`.
-   - Visual smoke check on `lockin_api36` emulator (demo APK).
-   - Bump `versionCode = 25`, `versionName = "1.2.0"` in `app/build.gradle.kts`, update `HANDOFF.md`, and run `scripts/release.sh 1.2.0 1.1.0 <notes> "Orbit 1.2.0: …"`.
+- **Staying logged in** (`redirect.go`): Go drops the cookies when Facebook leads from `www.` to `web.facebook.com`, as it does on
+  Vietnamese mobile networks. That looked like a logout. They are kept now, after mautrix-meta's own checks for login and checkpoint.
+- **Sending** (`send.go`): waits up to 12 seconds for a connection that is just waking up. Community chats use sync group 104.
+- **Replies, mentions, editing, unsending, deleting for oneself, forwarding, who is typing** (`actions.go`, `MessageMenu.kt`,
+  `Mentions.kt`): double tap for a heart, long press for the menu, swipe inwards to reply, `@` for people.
+  - Editing is for 15 minutes, as in Messenger. In an encrypted chat no server refuses a later edit, so Orbit has to (`editWindow`).
+  - The words of an edit have a field of their own (`rewriting` in `Conversation.kt`), apart from the draft.
+  - An edit that comes in for an encrypted message only counts if it is from the one who wrote it (`takeSecret`).
+  - With several pictures, the first one carries the reply.
+- **Notifications** (`Stay.kt`, `Bell.kt`, `Steady.kt`): the connection is watched all the time and begun anew after Doze or another
+  network, less and less often, and never after Facebook refused.
+- **Calls** (`CallPage.kt`, `CallBrowser.kt`): Vietnamese labels, cookies for `www.` and `web.facebook.com`.
+- **Photos** (`Viewer.kt`): swipe between all photos of a chat, from the chat and from its info page.
+- **Looks** (`Tint.kt`, `ChatLook.kt`, `InfoPage.kt`): the colour that a chat has in Messenger comes first, and eight themes of
+  colour and background. Light skin tone by default, which can be changed below the emoji.
 
 ## Not there yet
 
 - Sending videos, files, voice messages and GIFs (a GIF goes out as a still picture); playing videos and voice messages in the app.
-- Replying to a message, editing and unsending, forwarding.
+- An encrypted message can be unsent here by anybody in the chat, since `takeSecret` does not look at who asks. Edits are checked.
+- Trying again loses the mentions of a message that failed: they are not stored.
 - Group calls and calls in chats that are not encrypted: they open Messenger.
 - Music in notes, stories, message requests, making groups.
 - A bar in the app that leads back to a running call. Now only its notification, or the call button of a chat, does.
 
-First thing to do: ask the user how calls and sending pictures went on the real account, and read the technical log (You →
+First thing to do: ask the user how calls, sending pictures, and editing and unsending went on the real account, and read the technical log (You →
 Copy technical log; lines with "Call:" are about calls).
 
 ## Things that cost time once
@@ -134,6 +116,7 @@ Copy technical log; lines with "Call:" are about calls).
 - `flying` in `Root.kt` must be null once the orb has landed, or it flies between the tabs.
 - Pages above a chat lie outside `SharedTransitionLayout`, or the flying orb is drawn over them.
 - `combinedClickable` already vibrates on a long press.
+- What opens at the bottom of a chat needs `imePadding`: the keyboard is usually up, and the menu of a message once opened behind it.
 - The photo panel needs READ_MEDIA_IMAGES. Without it, or with only some photos allowed, the phone's own picker is there as well.
 
 ## Rules

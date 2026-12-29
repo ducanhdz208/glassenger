@@ -470,7 +470,9 @@ func (s *archive) messages(chat int64, limit int) ([]Message, error) {
 	}
 	all, err := s.reactions(chat)
 	for i := range list {
-		list[i].Reactions = all[list[i].ID]
+		if list[i].Kind != kindUnsent { // they went with the words
+			list[i].Reactions = all[list[i].ID]
+		}
 	}
 	return list, err
 }

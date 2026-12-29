@@ -65,7 +65,7 @@ func TestAPictureStandsInTheChatBeforeItIsSent(t *testing.T) {
 		_ = e.store.putMessage(message{Chat: chat, ID: "first", Sender: chat, TS: 5, Kind: kindText, Text: "hi"}, kind)
 	}
 	for _, chat := range []string{"200", "300"} {
-		if err := e.SendPictures(chat, file+"\n"+file); err != nil {
+		if err := e.SendPictures(chat, file+"\n"+file, ""); err != nil {
 			t.Fatal(err)
 		}
 		list := messages(t, e, number(chat))
@@ -88,7 +88,7 @@ func TestAPictureStandsInTheChatBeforeItIsSent(t *testing.T) {
 	if last := messages(t, e, tuan)[2]; last.State != stateFailed || e.Again("300", last.ID) != nil {
 		t.Errorf("%+v", last)
 	}
-	if e.SendPictures("300", "/nowhere") == nil {
+	if e.SendPictures("300", "/nowhere", "") == nil {
 		t.Error("there is no such picture")
 	}
 }

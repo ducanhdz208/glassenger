@@ -204,6 +204,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     var forwarding by remember { mutableStateOf<Message?>(null) }
     var replying by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
+    val rewriting = remember { TextFieldState() } // apart from the draft, which would otherwise go out as a new message
     val composerFocus = remember { FocusRequester() }
     val look = lookOf(chat.id)
     val busy = look.scene != Scene.PLAIN
@@ -262,7 +263,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             replying = null
             pickedMentions.clear()
             if (pictures.isEmpty()) scope.launch { messenger.send(chat.id, text, replyId, mentions) }
-            else sendPictures(app, chat.id, pictures.toList(), text)
+            else sendPictures(app, chat.id, pictures.toList(), text, replyId, mentions)
             pictures.clear()
             if (panel.open) panel.close()
         }
@@ -357,7 +358,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             chat = chat,
             page = page,
             panel = panel,
-            draft = draft,
+            draft = if (editing != null) rewriting else draft,
             focusRequester = composerFocus,
             pictures = pictures,
             mentionMembers = mentionMembers,
@@ -365,13 +366,17 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             replying = replying,
             editing = editing,
             onClearReply = { replying = null },
-            onCancelEdit = { editing = null; draft.clearText() },
+            onCancelEdit = { editing = null },
             onPhotos = openPhotos,
             onWriting = { writing = it },
             emoji = look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } },
             modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).above { maxOf(lift(), bars.getBottom(density)) }.padding(horizontal = 12.dp).padding(bottom = 8.dp)
                 .onSizeChanged { bottom = it.height },
-            onEmoji = { emoji -> scope.launch { messenger.send(chat.id, emoji) } },
+            onEmoji = { emoji ->
+                val replyId = replying?.id.orEmpty()
+                replying = null
+                scope.launch { messenger.send(chat.id, emoji, replyId) }
+            },
             onSend = send,
         )
         PhotoPanelView(panel, pictures, { gallery = Gallery(listOf(PhotoItem(it.toString())), 0) }, { send("") }, Modifier.align(Alignment.BottomCenter))
@@ -395,7 +400,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             onEdit = { msg ->
                 replying = null
                 editing = msg
-                draft.setTextAndPlaceCursorAtEnd(msg.text)
+                rewriting.setTextAndPlaceCursorAtEnd(msg.text)
                 runCatching { composerFocus.requestFocus() }
                 keyboard?.show()
             },
