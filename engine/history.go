@@ -241,6 +241,70 @@ func (e *Engine) readTo(chat, to int64, end bool) error {
 	return err
 }
 
+// recentSecret fetches the latest messages of an encrypted chat from the backup to fill any gap
+// missed while offline or after a failed decrypt, without resetting an older archive_to cursor.
+func (e *Engine) recentSecret(ctx context.Context, client *messagix.Client, chat int64, kind table.ThreadType, count int) error {
+	e.reading.Lock()
+	defer e.reading.Unlock()
+	device := e.historyDevice()
+	if device == nil || device.ID == "" {
+		return nil
+	}
+	from := time.Now().Add(time.Minute).UnixMilli()
+	page, err := client.GetSecureHistoryClient().FetchMessages(ctx, device, strconv.FormatInt(chat, 10), true, from, count)
+	switch {
+	case errors.Is(err, securehistory.ErrArchiveThreadNotFound), errors.Is(err, securehistory.ErrArchiveRangeRejected):
+		return nil
+	case errors.Is(err, securehistory.ErrArchiveDeleted), errors.Is(err, securehistory.ErrArchiveBackupMismatch):
+		_ = e.keepHistoryDevice(nil)
+		_ = e.store.setNote("backup", HistoryLocked)
+		e.setState(func(s *status) { s.History = HistoryLocked })
+		return nil
+	case err != nil:
+		e.log.Err(err).Msg("Could not catch up an encrypted chat")
+		return err
+	}
+	if page.Epochs != nil && len(page.Epochs.Edges) > 0 {
+		if device, err = device.WithEpochs(page.Epochs); err != nil {
+			return err
+		} else if err = e.keepHistoryDevice(device); err != nil {
+			return err
+		}
+	}
+	group := kind == table.ENCRYPTED_OVER_WA_GROUP
+	found := page.Decrypt(ctx, device, strconv.FormatInt(chat, 10), e.store.self, group)
+	e.writing.Lock()
+	wrote := 0
+	for _, old := range found {
+		if m, ok := fromArchive(old, chat); ok {
+			if len(m.mentioned) > 0 {
+				m.Text = e.resolveSecretMentions(chat, m.Text, m.mentioned)
+			}
+			if err = e.store.putMessage(m, kind); errors.Is(err, errNotTheirs) {
+				err = nil
+			} else if err != nil {
+				break
+			} else {
+				wrote++
+			}
+		}
+	}
+	// Only initialize archive_to if pagination has never started; never overwrite an older cursor.
+	if err == nil && page.Range != nil {
+		more := page.Range.HasMoreBefore != nil && *page.Range.HasMoreBefore && page.Range.Before < from
+		_, _ = e.store.db.Exec(`UPDATE orbit_chats SET archive_to = ?, archive_end = ? WHERE id = ? AND archive_to = 0 AND archive_end = 0`, page.Range.Before, !more, chat)
+	}
+	e.writing.Unlock()
+	if err != nil {
+		return err
+	}
+	if wrote > 0 {
+		e.listener.Changed("messages", strconv.FormatInt(chat, 10))
+		e.listener.Changed("chats", "")
+	}
+	return nil
+}
+
 // fromArchive turns an entry of the backup into a message, with its last edit. Entries that are none say false.
 func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool) {
 	if old == nil || old.Message == nil {
@@ -256,8 +320,12 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 		return message{}, false
 	}
 	words := said(content)
+	var replyID string
+	if qm := content.FBApplication.GetMetadata().GetQuotedMessage(); qm != nil {
+		replyID = qm.GetStanzaID()
+	}
 	m := message{
-		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text, Link: linkOf(content), Past: true,
+		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text, Link: linkOf(content), ReplyID: replyID, Past: true,
 		Media: openMedia(words, old.Attachments), aside: answeredSecret(content), mentioned: secretMentionedJIDs(words),
 	}
 	reacted := make(map[int64]int64)
@@ -477,6 +545,12 @@ func (e *Engine) NoPicture(chat, why string) {
 		}
 		e.askFor(ctx, client, id)
 		e.listener.Changed("people", "")
+		e.lock.Lock()
+		reading := e.reads
+		e.lock.Unlock()
+		if reading != 0 {
+			e.listener.Changed("messages", strconv.FormatInt(reading, 10))
+		}
 	})
 }
 

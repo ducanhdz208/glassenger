@@ -66,6 +66,22 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Replies, mentions, editing, unsending, forwarding, themes, swiping through photos (1.2.0) | tests and demo |
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
+## Progress after 1.3.0 (in progress toward 1.4.0)
+
+### Phase 1 — Engine fixes (done, committed, Go tests + AAR rebuilt)
+- **Reply photo preview metadata** (`engine/store.go`, `engine/apply.go`, `engine/media.go`, `engine/history.go`, `engine/reply_test.go`):
+  - Added `reply_url` column in `orbit_messages`, plus `ReplyURL` and `ReplyKind` JSON fields on exported `Message`.
+  - Joined `rm.url` / `rm.kind` in `said()` with fallback to `m.reply_url` (for replies whose parent message isn't stored yet), rewriting detour/expired URLs to `orbit:<replyId>` or `orbit:<id>#reply`.
+  - Extended `Engine.Media` and `renewed` to handle the `#reply` suffix cleanly alongside `#story`.
+  - Fixed `fromArchive()` in `engine/history.go` to preserve `ReplyID` from `Metadata.QuotedMessage.StanzaID`.
+- **Catch up missing messages on chat open** (`engine/unread.go`, `engine/history.go`, `engine/engine.go`):
+  - Added `catchUp(chat)` triggered from `Engine.Seen(chat)` (throttled to 45s unless `activity > newest`).
+  - Open chats call `CreateThreadTask{SyncGroup: 1}` once to pull the latest messages.
+  - Encrypted chats (when backup is open) call `recentSecret()` to fetch/upsert the latest 25 messages without overwriting an existing older `archive_to` / `archive_end` cursor.
+  - Community chats continue using `nowReading` -> `openCommunity`.
+- **Group member avatar refresh** (`engine/history.go`):
+  - `NoPicture` now also emits `messages` for the currently open chat (`e.reads`) so newly fetched member avatars show immediately in the conversation.
+
 ## New in 1.3.0
 
 Seven areas were begun at once and stopped halfway. What is listed here is merged, passes the tests of both sides and was seen in the made-up

@@ -25,7 +25,10 @@ import (
 // and the phone fetches and opens a picture when it is looked at, and everything else when it is tapped: see files.go.
 
 // secretURL marks a picture that the app has to ask Media for.
-const secretURL = "orbit:"
+const (
+	secretURL = "orbit:"
+	replyMark = "#reply"
+)
 
 // The kinds of media, as Facebook calls them when it is asked for a new address.
 const (
@@ -179,8 +182,13 @@ func (e *Engine) Media(chat, id string) (string, error) {
 	}
 	if m == nil {
 		var address string
-		of, story := strings.CutSuffix(id, thumbMark)
-		if e.store.db.QueryRow(`SELECT CASE WHEN ? THEN thumb ELSE url END FROM orbit_messages WHERE chat = ? AND id = ?`, story, number(chat), of).Scan(&address) != nil || address == "" || strings.HasPrefix(address, secretURL) {
+		of, col := id, "url"
+		if base, story := strings.CutSuffix(id, thumbMark); story {
+			of, col = base, "thumb"
+		} else if base, reply := strings.CutSuffix(id, replyMark); reply {
+			of, col = base, "reply_url"
+		}
+		if e.store.db.QueryRow(`SELECT `+col+` FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), of).Scan(&address) != nil || address == "" || strings.HasPrefix(address, secretURL) {
 			return "", errors.New("this picture is not known")
 		}
 		m = &media{Detour: address}
@@ -239,10 +247,11 @@ func (e *Engine) download(ctx context.Context, chat, id string, m *media) ([]byt
 	}
 	if m.Detour != "" {
 		if expired(m.Detour, time.Now()) {
-			of, story := strings.CutSuffix(id, thumbMark)
-			what := "url"
-			if story {
-				what = "thumb"
+			of, what := id, "url"
+			if base, story := strings.CutSuffix(id, thumbMark); story {
+				of, what = base, "thumb"
+			} else if base, reply := strings.CutSuffix(id, replyMark); reply {
+				of, what = base, "reply_url"
 			}
 			fresh, err := e.renewed(ctx, client, chat, of, what)
 			if err != nil {

@@ -259,6 +259,10 @@ func (a *applier) message(m *table.WrappedMessage, past bool) {
 	}
 	if m.ReplySourceTypeV2 <= table.ReplySourceTypeMessage || m.ReplySourceTypeV2 != table.ReplySourceTypeForward && strings.HasPrefix(m.ReplySourceId, "mid.") {
 		stored.ReplyID = m.ReplySourceId
+		if stored.about == "" {
+			real, detour := sorted(m.ReplyMediaUrl, m.ReplyMediaUrlFallback)
+			stored.ReplyURL = firstOf(real, detour)
+		}
 	}
 	if stored.about != "" {
 		stored.Link = stored.link

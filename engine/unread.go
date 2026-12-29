@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"database/sql"
 	"strconv"
 	"time"
@@ -9,6 +10,7 @@ import (
 	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
+	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
@@ -111,6 +113,7 @@ func (e *Engine) Seen(chat string) {
 	id := number(chat)
 	go e.guard("faces", func() { e.fetchFaces(id) })
 	go e.guard("cards", func() { e.lookAgain(id) })
+	go e.guard("catch up", func() { e.catchUp(id) })
 	e.nowReading(id)
 	kind, fbKey := e.store.chatType(id)
 	var readTo, toldTo, news, latest, answered int64
@@ -169,6 +172,48 @@ func (e *Engine) toldFacebook(chat, upTo int64) {
 	e.writing.Lock()
 	defer e.writing.Unlock()
 	_, _ = e.store.db.Exec(`UPDATE orbit_chats SET told_to = max(told_to, ?) WHERE id = ?`, upTo, chat)
+}
+
+const catchUpEvery = 45 * time.Second
+
+// catchUp pulls the latest messages of a chat when it is opened so gaps missed while offline or after a failed decrypt are healed.
+func (e *Engine) catchUp(chat int64) {
+	if chat == 0 {
+		return
+	}
+	kind, _ := e.store.chatType(chat)
+	if inCommunity(kind) {
+		return // already polled by nowReading -> openCommunity
+	}
+	var activity, newest int64
+	if e.store.db.QueryRow(`SELECT c.activity, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) FROM orbit_chats c WHERE c.id = ?`, chat).Scan(&activity, &newest) != nil {
+		return
+	}
+	behind := activity > newest
+	if !behind {
+		if last, ok := e.caughtUp.Load(chat); ok && time.Since(last.(time.Time)) < catchUpEvery {
+			return
+		}
+	}
+	client, _ := e.clients()
+	if client == nil {
+		return
+	}
+	e.caughtUp.Store(chat, time.Now())
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
+	defer cancel()
+	if kind.IsWhatsApp() {
+		if e.historyState() == HistoryOpen {
+			_ = e.recentSecret(ctx, client, chat, kind, 25)
+		}
+		return
+	}
+	news, err := client.ExecuteTasks(ctx, &socket.CreateThreadTask{ThreadFBID: chat, SyncGroup: 1})
+	if err != nil {
+		e.log.Err(err).Msg("Could not catch up a chat")
+		return
+	}
+	e.take(news)
 }
 
 // ---- What was read on another device ----

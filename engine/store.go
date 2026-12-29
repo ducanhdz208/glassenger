@@ -124,6 +124,7 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_messages", "reply_id", "TEXT NOT NULL DEFAULT ''"},
 	{"orbit_messages", "reply_sender", "TEXT NOT NULL DEFAULT ''"},
 	{"orbit_messages", "reply_text", "TEXT NOT NULL DEFAULT ''"},
+	{"orbit_messages", "reply_url", "TEXT NOT NULL DEFAULT ''"},
 	{"orbit_chats", "muted_mentions", "INTEGER NOT NULL DEFAULT 0"}, // until when, as with muted
 	{"orbit_chats", "theme", "INTEGER NOT NULL DEFAULT 0"},          // see themes.go
 	{"orbit_chats", "theme_by", "INTEGER NOT NULL DEFAULT 0"},       // who told it
@@ -218,6 +219,7 @@ type message struct {
 	ReplyID     string
 	ReplySender string
 	ReplyText   string
+	ReplyURL    string
 	State       int
 	Width       int64
 	Height      int64
@@ -265,7 +267,7 @@ func put(tx *sql.Tx, self int64, m message) error {
 		}
 	}
 	_, err = tx.Exec(`
-		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height, quote, link, reply_id, reply_sender, reply_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height, quote, link, reply_id, reply_sender, reply_text, reply_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (chat, id) DO UPDATE SET
 			ts = excluded.ts, kind = excluded.kind, text = excluded.text,
 			url = CASE WHEN excluded.kind = 'Text' THEN excluded.url WHEN excluded.url = '' THEN url ELSE excluded.url END,
@@ -274,8 +276,9 @@ func put(tx *sql.Tx, self int64, m message) error {
 			reply_id = CASE WHEN excluded.reply_id = '' THEN reply_id ELSE excluded.reply_id END,
 			reply_sender = CASE WHEN excluded.reply_sender = '' THEN reply_sender ELSE excluded.reply_sender END,
 			reply_text = CASE WHEN excluded.reply_text = '' THEN reply_text ELSE excluded.reply_text END,
+			reply_url = CASE WHEN excluded.reply_url = '' THEN reply_url ELSE excluded.reply_url END,
 			state = excluded.state, width = excluded.width, height = excluded.height`,
-		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State, m.Width, m.Height, m.quote, m.Link, m.ReplyID, m.ReplySender, m.ReplyText)
+		m.Chat, m.ID, m.Sender, m.TS, m.Kind, m.Text, m.URL, m.OTID, m.State, m.Width, m.Height, m.quote, m.Link, m.ReplyID, m.ReplySender, m.ReplyText, m.ReplyURL)
 	if err != nil {
 		return err
 	}
@@ -427,6 +430,8 @@ type Message struct {
 	ReplyID     string     `json:"replyId,omitempty"`
 	ReplySender string     `json:"replySender,omitempty"`
 	ReplyText   string     `json:"replyText,omitempty"`
+	ReplyURL    string     `json:"replyUrl,omitempty"`
+	ReplyKind   string     `json:"replyKind,omitempty"`
 	Reactions   []Reaction `json:"reactions,omitempty"`
 	Named       bool       `json:"named,omitempty"` // the person was mentioned, see telling.go
 	details
@@ -552,6 +557,9 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 				m.reply_id,
 				coalesce(nullif(m.reply_sender, ''), CASE WHEN rm.sender = ?1 THEN 'You' ELSE coalesce(nullif(rn.nick, ''), nullif(rp.first, ''), rp.name, '') END, ''),
 				coalesce(nullif(m.reply_text, ''), nullif(rm.text, ''), rm.kind, ''),
+				coalesce(nullif(rm.url, ''), m.reply_url, ''),
+				coalesce(rm.kind, ''),
+				CASE WHEN rm.url IS NOT NULL AND rm.url <> '' THEN 1 ELSE 0 END,
 				CASE WHEN m.sender = ?1 THEN m.otid ELSE '' END,
 				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
 			FROM orbit_messages m
@@ -570,7 +578,8 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 	for rows.Next() {
 		var m Message
 		var sender int64
-		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.About, &m.Thumb, &m.Link, &m.ReplyID, &m.ReplySender, &m.ReplyText, &m.Tag, &m.Sender, &m.Face); err != nil {
+		var fromParent int
+		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.About, &m.Thumb, &m.Link, &m.ReplyID, &m.ReplySender, &m.ReplyText, &m.ReplyURL, &m.ReplyKind, &fromParent, &m.Tag, &m.Sender, &m.Face); err != nil {
 			return nil, err
 		}
 		m.Mine = sender == s.self
@@ -580,6 +589,13 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 		}
 		if strings.HasPrefix(m.Thumb, detourPath) {
 			m.Thumb = secretURL + m.ID + thumbMark
+		}
+		if strings.HasPrefix(m.ReplyURL, detourPath) || expired(m.ReplyURL, now) {
+			if fromParent == 1 && m.ReplyID != "" {
+				m.ReplyURL = secretURL + m.ReplyID
+			} else {
+				m.ReplyURL = secretURL + m.ID + replyMark
+			}
 		}
 		if m.Quote != "" && m.About == "" { // stored before there was anything else to answer
 			m.About = aboutNote

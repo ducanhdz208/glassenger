@@ -97,6 +97,7 @@ type Engine struct {
 
 	pictures  string   // the folder of opened pictures
 	visited   sync.Map // when a community chat was last asked for
+	caughtUp  sync.Map // when a chat was last checked for missed messages
 	seenAgain sync.Map // the chats whose empty cards were looked at again
 	lost      sync.Map // whose picture did not load
 	cards     sync.Map // what the journal knows about the makings of cards
