@@ -121,6 +121,14 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
   - Supports 3D perspective `rotateY` flip transition (double-tap viewfinder or tap flip button), pinch-to-zoom, animated lens transitions, tap-to-focus ring, flash (`Auto` / `On` / `Off`), and instant review (`Retake` / `Add` / `Send`).
   - Added `Camera`, `Flash`, and `FlashOff` icons and a camera button beside `PictureButton` in `Composer.kt`.
 
+### Phase 5a — Liquid Glass Segments & root-overlay photo viewer (done, committed, unit tests + demo APK built)
+- **Liquid Glass `Segments`** (`ui/parts/Motion.kt`):
+  - Rebuilt with `rememberLayerBackdrop()`, `DampedDragAnimation`, and `drawBackdrop` lens refraction modeled after `LiquidBottomTabs.kt` (tap or drag smoothly across segments, press swell + velocity squash, keeps `selectableGroup()` / `Role.RadioButton` accessibility).
+- **Root-overlay hero photo viewer** (`Viewer.kt`, `Root.kt`, `Conversation.kt`, `InfoPage.kt`):
+  - Replaced `Dialog` with a root-level overlay hosted in `Root.kt` via `LocalGallery`.
+  - Animates from/to the tapped bubble or thumbnail `boundsInRoot()` (`Gallery.origin`).
+  - Added vertical drag-to-dismiss when zoomed out (translates photo, scales `1f -> 0.82f`, fades scrim, dismisses past `110dp` or `|velocity| > 900`, otherwise springs back) without interfering with `HorizontalPager`.
+
 ## New in 1.3.0
 
 Seven areas were begun at once and stopped halfway. What is listed here is merged, passes the tests of both sides and was seen in the made-up
@@ -153,11 +161,10 @@ chats, unless it says otherwise. **None of it has met the real Facebook yet.**
 
 | What | State |
 |---|---|
-| Photos that fly out of their bubble and back, like the avatars; drag to dismiss | not begun. `Viewer.kt` is a Dialog and has to become an overlay in the root |
-| Liquid Glass and motion for Auto / Light / Dark (`Segments` in `ui/parts/Parts.kt`) | not begun. Take the lens of `ui/glass/LiquidBottomTabs.kt` |
 | Sending voice, video, files, GIFs; playing videos; saving and sharing | engine done and tested (`outgoing.go`, `SendMedia`, `File`), no interface |
 | Requests, archive, delete, mark unread, block, groups, new chats, search in messages, own typing | engine written, on the local branch `work/manage`, NOT merged or reviewed: `manage.go`, `people.go`, `requests.go`, `search.go`, `typing.go`. "Mark as unread" has to raise `news` |
 | A clock shared by all rows of the chat list, joining bursts of news in `EngineMessenger` | not begun |
+| Release bump (`versionCode`/`versionName`) & `scripts/release.sh` | not run yet; all changes on `main` (unpushed after `e992760`) |
 
 ## New in 1.2.0
 

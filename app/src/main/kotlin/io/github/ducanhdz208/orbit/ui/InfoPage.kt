@@ -63,7 +63,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -111,7 +114,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
     val theme = themeOf(chat)
     val key = remember(chat.id) { app.looks.key(app.accounts.seat.value.key, chat.id) }
     val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsState(ChatInfo())
-    var open by remember { mutableStateOf<Gallery?>(null) }
+    val showGallery = LocalGallery.current
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) app.scope.launch { app.looks.usePhoto(key, uri) } }
 
     // Neither back nor a tap may be held up by a page that is already on its way out.
@@ -206,7 +209,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
                 item("photos") { Head("Photos") }
                 items(info.photos.chunked(3), { row -> "photos ${row.first().id}" }) { row ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 3.dp), Arrangement.spacedBy(3.dp)) {
-                        for (photo in row) Thumb(chat, photo, Modifier.weight(1f)) { address -> open = galleryOf(chat.id, info.photos, photo, address) }
+                        for (photo in row) Thumb(chat, photo, Modifier.weight(1f)) { address, rect -> showGallery(galleryOf(chat.id, info.photos, photo, address, rect)) }
                         repeat(3 - row.size) { Box(Modifier.weight(1f)) }
                     }
                 }
@@ -216,7 +219,6 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
         Box(Modifier.fillMaxWidth().height(topRoom() + 40.dp).background(Brush.verticalGradient(0.55f to palette.ground, 1f to palette.ground.copy(alpha = 0f))))
         // The button back belongs to the page behind and stays where it is, see Root.
     }
-    PhotoGalleryViewer(open) { open = null }
 }
 
 @Composable
@@ -282,12 +284,14 @@ private fun Person(member: Member, onName: () -> Unit) {
 }
 
 @Composable
-private fun Thumb(chat: Chat, photo: Message, modifier: Modifier, onOpen: (String) -> Unit) {
+private fun Thumb(chat: Chat, photo: Message, modifier: Modifier, onOpen: (String, Rect) -> Unit) {
     val address = rememberAddress(chat, photo)
     val shown = address.value
+    var bounds by remember { mutableStateOf(Rect.Zero) }
     Box(
         modifier.aspectRatio(1f).clip(RoundedRectangle(8.dp)).background(LocalPalette.current.fill)
-            .clickable(role = Role.Image) { if (!shown.isNullOrEmpty()) onOpen(shown) else if (shown != null) address.again() },
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .clickable(role = Role.Image) { if (!shown.isNullOrEmpty()) onOpen(shown, bounds) else if (shown != null) address.again() },
     ) {
         if (!shown.isNullOrEmpty()) AsyncImage(rememberPicture(shown), "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }

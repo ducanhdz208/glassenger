@@ -1,24 +1,20 @@
 package io.github.ducanhdz208.orbit.ui
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,21 +37,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.util.lerp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Size
@@ -67,6 +63,7 @@ import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 private const val CLOSEST = 6f
 
@@ -80,78 +77,166 @@ data class PhotoItem(
 )
 
 @Immutable
-data class Gallery(val items: List<PhotoItem>, val start: Int = 0)
+data class Gallery(val items: List<PhotoItem>, val start: Int = 0, val origin: Rect? = null)
 
 /** All [photos] of a chat, beginning with the one that was tapped, which is already open at [address]. */
-fun galleryOf(chat: String, photos: List<Message>, tapped: Message, address: String): Gallery {
+fun galleryOf(chat: String, photos: List<Message>, tapped: Message, address: String, origin: Rect? = null): Gallery {
     val all = photos.filter { it.kind == Message.PHOTO && it.url.isNotEmpty() }
     val start = all.indexOfFirst { it.id == tapped.id }
-    if (start < 0) return Gallery(listOf(PhotoItem(address)))
-    return Gallery(all.map { if (it.id == tapped.id) PhotoItem(address, chat, it.id) else PhotoItem(it.url, chat, it.id, it.isSecret) }, start)
+    if (start < 0) return Gallery(listOf(PhotoItem(address)), 0, origin)
+    return Gallery(
+        all.map { if (it.id == tapped.id) PhotoItem(address, chat, it.id) else PhotoItem(it.url, chat, it.id, it.isSecret) },
+        start,
+        origin,
+    )
 }
 
-/** Swipeable full-screen photo gallery: swipe left/right between photos, pinch or double-tap to zoom. */
+/** Root-level full-screen photo gallery overlay: hero flies from [Gallery.origin], swipe left/right between photos, pinch or double-tap to zoom, drag vertically to dismiss. */
 @Composable
 fun PhotoGalleryViewer(gallery: Gallery?, onClose: () -> Unit) {
-    val state = remember { MutableTransitionState(false) }
-    state.targetState = gallery != null && gallery.items.isNotEmpty()
     val kept = remember { mutableStateOf(gallery) }.apply { if (gallery != null && gallery.items.isNotEmpty()) value = gallery }.value
-    if (kept != null && (state.currentState || state.targetState)) WholeGallery(kept, state, onClose)
+    val visible = gallery != null && gallery.items.isNotEmpty()
+    val progress = remember { Animatable(0f) }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            progress.animateTo(1f, spring(0.84f, 400f))
+        } else {
+            progress.animateTo(0f, tween(190))
+        }
+    }
+    if (kept == null || (!visible && progress.value <= 0.01f)) return
+    WholeGallery(kept, visible, progress.value, onClose)
 }
 
 @Composable
-private fun WholeGallery(gallery: Gallery, state: MutableTransitionState<Boolean>, onClose: () -> Unit) {
+private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: Float, onClose: () -> Unit) {
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val initial = gallery.start.coerceIn(0, (gallery.items.size - 1).coerceAtLeast(0))
     val pager = rememberPagerState(initialPage = initial, pageCount = { gallery.items.size })
     var pageZoom by remember { mutableFloatStateOf(1f) }
-    LaunchedEffect(pager.currentPage) { pageZoom = 1f }
+    val dragY = remember(gallery) { Animatable(0f) }
+    val dismissDistPx = with(density) { 110.dp.toPx() }
+    val fadeRangePx = with(density) { 260.dp.toPx() }
 
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        (LocalView.current.parent as? DialogWindowProvider)?.window?.apply { setDimAmount(0f); setWindowAnimations(0) }
-        AnimatedVisibility(
-            state,
-            enter = fadeIn(tween(200)) + scaleIn(spring(0.84f, 420f), 0.86f),
-            exit = fadeOut(tween(180)) + scaleOut(tween(200), 0.9f),
-        ) {
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
-                HorizontalPager(
-                    state = pager,
-                    modifier = Modifier.fillMaxSize(),
-                    userScrollEnabled = pageZoom <= 1.02f,
-                    beyondViewportPageCount = 1,
-                ) { page ->
-                    val item = gallery.items[page]
-                    ZoomablePhotoPage(
-                        item = item,
-                        active = page == pager.currentPage,
-                        onZoomChanged = { if (page == pager.currentPage) pageZoom = it },
-                        onTap = onClose,
-                    )
+    LaunchedEffect(pager.currentPage) { pageZoom = 1f }
+    BackHandler(visible, onClose)
+
+    val dragProgress = (abs(dragY.value) / fadeRangePx).coerceIn(0f, 1f)
+    val backdropAlpha = (openProgress * (1f - dragProgress * 0.72f)).coerceIn(0f, 1f)
+    val dragScale = lerp(1f, 0.82f, dragProgress)
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val screenW = with(density) { maxWidth.toPx() }
+        val screenH = with(density) { maxHeight.toPx() }
+        val origin = gallery.origin
+        val hasHero = origin != null && origin.width > 0f && origin.height > 0f && pager.currentPage == initial
+        val startScale = if (hasHero) (origin.width / screenW).coerceIn(0.12f, 1f) else 0.86f
+        val startTx = if (hasHero) origin.center.x - screenW / 2f else 0f
+        val startTy = if (hasHero) origin.center.y - screenH / 2f else 0f
+
+        val heroScale = lerp(startScale, 1f, openProgress.coerceIn(0f, 1.08f))
+        val heroTx = lerp(startTx, 0f, openProgress.coerceIn(0f, 1f))
+        val heroTy = lerp(startTy, 0f, openProgress.coerceIn(0f, 1f))
+
+        // Black scrim
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = backdropAlpha)))
+
+        // Swipeable pages with hero transition + vertical drag-to-dismiss when zoomed out.
+        Box(
+            Modifier.fillMaxSize()
+                .graphicsLayer {
+                    val s = heroScale * dragScale
+                    scaleX = s
+                    scaleY = s
+                    translationX = heroTx
+                    translationY = heroTy + dragY.value
+                    alpha = if (hasHero) (openProgress * 2.2f).coerceIn(0f, 1f) else openProgress.coerceIn(0f, 1f)
                 }
-                // Top bar with close button and photo counter when viewing multiple photos.
-                Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-                    Arrangement.SpaceBetween,
-                    Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                            .clickable(role = Role.Button, onClick = onClose)
-                            .semantics { contentDescription = "Close" },
-                        Alignment.Center,
-                    ) {
-                        Icon(Icons.Cross, null, size = 16.dp, color = Color.White)
-                    }
-                    if (gallery.items.size > 1) {
-                        Box(
-                            Modifier.clip(Capsule()).background(Color.Black.copy(alpha = 0.52f)).padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text("${pager.currentPage + 1} / ${gallery.items.size}", style = Type.footnoteStrong, color = Color.White)
+                .pointerInput(gallery, pageZoom) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (pageZoom > 1.02f) return@awaitEachGesture
+                        val touchSlop = viewConfiguration.touchSlop
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        var lockedVertical = false
+                        var decided = false
+                        var totalX = 0f
+                        var totalY = 0f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.count { it.pressed } > 1) break
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (lockedVertical) {
+                                    val vy = tracker.calculateVelocity().y
+                                    if (abs(dragY.value) > dismissDistPx || abs(vy) > 900f) {
+                                        onClose()
+                                    } else {
+                                        scope.launch { dragY.animateTo(0f, spring(0.82f, 460f)) }
+                                    }
+                                }
+                                break
+                            }
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            val delta = change.position - change.previousPosition
+                            totalX += delta.x
+                            totalY += delta.y
+                            if (!decided && (abs(totalX) > touchSlop || abs(totalY) > touchSlop)) {
+                                decided = true
+                                lockedVertical = abs(totalY) > abs(totalX) * 1.25f
+                            }
+                            if (lockedVertical) {
+                                scope.launch { dragY.snapTo(dragY.value + delta.y) }
+                                change.consume()
+                            }
                         }
                     }
-                    Box(Modifier.size(40.dp))
+                },
+        ) {
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = pageZoom <= 1.02f && abs(dragY.value) < 6f,
+                beyondViewportPageCount = 1,
+            ) { page ->
+                val item = gallery.items[page]
+                ZoomablePhotoPage(
+                    item = item,
+                    active = page == pager.currentPage,
+                    onZoomChanged = { if (page == pager.currentPage) pageZoom = it },
+                    onTap = onClose,
+                )
+            }
+        }
+
+        // Top chrome fades cleanly during open/close and drag-to-dismiss.
+        Row(
+            Modifier.fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .graphicsLayer { alpha = (openProgress * (1f - dragProgress * 2.5f)).coerceIn(0f, 1f) },
+            Arrangement.SpaceBetween,
+            Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(role = Role.Button, onClick = onClose)
+                    .semantics { contentDescription = "Close" },
+                Alignment.Center,
+            ) {
+                Icon(Icons.Cross, null, size = 16.dp, color = Color.White)
+            }
+            if (gallery.items.size > 1) {
+                Box(
+                    Modifier.clip(Capsule()).background(Color.Black.copy(alpha = 0.52f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text("${pager.currentPage + 1} / ${gallery.items.size}", style = Type.footnoteStrong, color = Color.White)
                 }
             }
+            Box(Modifier.size(40.dp))
         }
     }
 }
@@ -204,7 +289,7 @@ private fun ZoomablePhotoPage(
                     },
                 )
             }
-            // One finger turns the page as long as the picture has its own size. Two fingers, or one on a larger picture, belong to the picture.
+            // One finger turns the page or drags to dismiss when zoomed out. Two fingers, or one on a zoomed photo, pan/zoom the photo.
             .pointerInput(item) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -217,7 +302,6 @@ private fun ZoomablePhotoPage(
                             val before = scale
                             scale = (scale * event.calculateZoom()).coerceIn(1f, CLOSEST)
                             if (middle != Offset.Unspecified) {
-                                // What lies between the fingers stays there.
                                 val from = middle - Offset(size.width / 2f, size.height / 2f)
                                 shift = held(from - (from - shift) * (scale / before) + event.calculatePan(), scale, size)
                             }

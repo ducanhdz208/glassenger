@@ -85,6 +85,9 @@ val LocalFlight = staticCompositionLocalOf<Flight?> { null }
 /** Opens the page that asks for the PIN. */
 val LocalUnlock = staticCompositionLocalOf<() -> Unit> { {} }
 
+/** Opens the root-level photo gallery overlay. */
+val LocalGallery = staticCompositionLocalOf<(Gallery) -> Unit> { {} }
+
 @Composable
 fun Modifier.flies(chat: String): Modifier {
     val flight = LocalFlight.current
@@ -142,6 +145,8 @@ private fun Pages(account: String) {
     var note by remember { mutableStateOf<NotePage?>(null) }
     val notes = remember { { page: NotePage -> note = page } }
     val unlock = remember { { unlocking = true } }
+    var openGallery by remember { mutableStateOf<Gallery?>(null) }
+    val showGallery = remember { { g: Gallery -> openGallery = g } }
 
     val wanted by app.wanted.collectAsStateWithLifecycle()
     LaunchedEffect(wanted) {
@@ -190,7 +195,7 @@ private fun Pages(account: String) {
             },
         ) { id ->
             CompositionLocalProvider(
-                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying, open == null), LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHero provides hero,
+                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying, open == null), LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHero provides hero, LocalGallery provides showGallery,
             ) {
                 saved.SaveableStateProvider(id ?: "home") {
                     if (id == null) {
@@ -218,7 +223,7 @@ private fun Pages(account: String) {
     if (about != null && (share > 0f || info && open != null)) DressedTheme(rememberDress(chatOf(about), gently = info), whole = false) {
         val chat = chatOf(about)
         val leave = { if (info) info = false else open = null }
-        CompositionLocalProvider(LocalHero provides hero) {
+        CompositionLocalProvider(LocalHero provides hero, LocalGallery provides showGallery) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = (hero.share * 1.5f).coerceAtMost(1f) }) { InfoPage(chat, info, leave) { naming = it } }
         }
         Travelling(hero, chat)
@@ -243,6 +248,7 @@ private fun Pages(account: String) {
         open = id
     }
     AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)) + slideInVertically(spring(0.9f, 420f)) { it / 6 }, exit = fadeOut(tween(200)) + slideOutVertically(spring(1f, 600f)) { it / 6 }) { PinPage(unlocking) { unlocking = false } }
+    PhotoGalleryViewer(openGallery) { openGallery = null }
     }
 }
 

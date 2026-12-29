@@ -197,7 +197,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val heads = remember(messages, readers) { Talk.heads(messages.orEmpty(), readers) }
     var beginning by remember { mutableStateOf<String?>(null) }
     var bottom by remember { mutableIntStateOf(0) }
-    var gallery by remember { mutableStateOf<Gallery?>(null) }
+    val showGallery = LocalGallery.current
     var cameraOpen by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<Pair<Message, Rect>?>(null) }
     var menuShape by remember { mutableStateOf<Shape>(RoundedCornerShape(20.dp)) }
@@ -277,7 +277,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val carry = remember(chat) { Carry(app, chat) { now } }
     DisposableEffect(chat.id) { onDispose { app.voices.stop() } }
 
-    val openPhoto = { clicked: Message, resolved: String -> gallery = galleryOf(chat.id, messages.orEmpty(), clicked, resolved) }
+    val openPhoto = { clicked: Message, resolved: String, origin: Rect -> showGallery(galleryOf(chat.id, messages.orEmpty(), clicked, resolved, origin)) }
 
     val scrollToMessage: (String) -> Unit = { targetId ->
         val offset = if (isOtherTyping) 1 else 0
@@ -345,7 +345,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                                 heads = heads[line.message.id].orEmpty(),
                                 readers = readers,
                                 hidden = menuTarget?.first?.id == line.message.id,
-                                onPicture = { addr -> openPhoto(line.message, addr) },
+                                onPicture = { addr, rect -> openPhoto(line.message, addr, rect) },
                                 onAgain = { scope.launch { messenger.again(chat.id, line.message.id) } },
                                 onReply = { msg ->
                                     editing = null
@@ -403,7 +403,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             },
             onSend = send,
         )
-        PhotoPanelView(panel, pictures, { gallery = Gallery(listOf(PhotoItem(it.toString())), 0) }, { send("") }, Modifier.align(Alignment.BottomCenter))
+        PhotoPanelView(panel, pictures, { showGallery(Gallery(listOf(PhotoItem(it.toString())), 0)) }, { send("") }, Modifier.align(Alignment.BottomCenter))
         MessageMenu(
             target = menuTarget,
             onReact = { msg, emoji -> hearts.react(msg, emoji) },
@@ -448,7 +448,6 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             onClose = { cameraOpen = false },
         )
     } }
-    PhotoGalleryViewer(gallery) { gallery = null }
 }
 
 /** Messenger-style animated 3-dot typing indicator bubble beside the typist's avatar. */
@@ -563,7 +562,7 @@ private fun Said(
     heads: List<Reader>,
     readers: List<Reader>,
     hidden: Boolean,
-    onPicture: (String) -> Unit,
+    onPicture: (String, Rect) -> Unit,
     onAgain: () -> Unit,
     onReply: (Message) -> Unit,
     onMenu: (Message, Rect, Shape) -> Unit,
@@ -637,7 +636,7 @@ private fun Said(
                 message.carries -> carry.tap(message)
                 message.kind == Message.VIDEO && !address.value.isNullOrEmpty() -> openInMessenger(context, chat) // only its picture is here
                 message.link.isNotEmpty() && message.about.isEmpty() -> openLink(context, message.link)
-                message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else { timeShown = true; onPicture(it) } }
+                message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else { timeShown = true; onPicture(it, bubbleBounds) } }
                 message.kind == Message.CALL -> timeShown = !timeShown
                 message.kind != Message.TEXT && message.kind != Message.UNSENT -> openInMessenger(context, chat)
                 else -> timeShown = !timeShown
