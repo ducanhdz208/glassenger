@@ -61,7 +61,7 @@ fun Welcome() {
             { LoginActivity.open(context) }, plain,
             Modifier.widthIn(max = 480.dp).fillMaxWidth(), height = 54.dp, lit = true,
         ) { Text("Log in with Facebook", style = Type.headline, color = palette.onAccent) }
-        Text("You type your password on Facebook's own page", Modifier.padding(top = 12.dp), Type.footnote, palette.secondary)
+        Text("Sign in directly or through Facebook's page", Modifier.padding(top = 12.dp), Type.footnote, palette.secondary)
     }
 }
 

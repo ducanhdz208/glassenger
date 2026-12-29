@@ -296,6 +296,35 @@ class LoginPageTest {
         assertEquals("width=1024, initial-scale=1.00, minimum-scale=0.25, maximum-scale=3.0, user-scalable=yes", LoginPage.desktopViewport(1200))
         assertEquals("width=1024, initial-scale=0.35, minimum-scale=0.25, maximum-scale=3.0, user-scalable=yes", LoginPage.desktopViewport(0))
     }
+
+    @Test
+    fun `native login step parses fields, defaults select values, and preserves password whitespace`() {
+        val raw = """
+            {"kind":"input","stepId":"mfa","instructions":"Choose a method","canCancel":true,"fields":[
+              {"id":"mfatype","name":"Method","type":"select","default":"SMS","options":[{"value":"TOTP","label":"Authenticator"},{"value":"SMS","label":"Text message"}]}
+            ]}
+        """.trimIndent()
+        val step = io.github.ducanhdz208.orbit.core.NativeSteps.parse(raw)
+        assertEquals("input", step.kind)
+        assertTrue(step.canCancel)
+        assertEquals(mapOf("mfatype" to "SMS"), io.github.ducanhdz208.orbit.core.NativeSteps.initialValues(step))
+        assertTrue(io.github.ducanhdz208.orbit.core.NativeSteps.canSubmit(step, mapOf("mfatype" to "SMS")))
+        assertFalse(io.github.ducanhdz208.orbit.core.NativeSteps.canSubmit(step, mapOf("mfatype" to "")))
+
+        val creds = io.github.ducanhdz208.orbit.core.NativeStep(
+            kind = "input",
+            fields = listOf(
+                io.github.ducanhdz208.orbit.core.NativeField("username", "Email", "username"),
+                io.github.ducanhdz208.orbit.core.NativeField("password", "Password", "password"),
+            ),
+        )
+        val encoded = io.github.ducanhdz208.orbit.core.NativeSteps.encodeInput(
+            creds.fields,
+            mapOf("username" to " user@example.com ", "password" to " pass "),
+        )
+        assertEquals("""{"username":"user@example.com","password":" pass "}""", encoded)
+        assertEquals("error", io.github.ducanhdz208.orbit.core.NativeSteps.parse("not json").kind)
+    }
 }
 
 class PresenceTest {

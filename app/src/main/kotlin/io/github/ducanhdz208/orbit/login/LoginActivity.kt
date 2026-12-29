@@ -20,12 +20,11 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +44,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,7 +59,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import io.github.ducanhdz208.orbit.core.LoginPage
 import io.github.ducanhdz208.orbit.engine.Engine
@@ -74,93 +73,141 @@ import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
+private enum class LoginMode { NATIVE, BROWSER, COOKIES }
+
 /**
- * Facebook's own login page, once. The password goes from the person to Facebook; Orbit reads nothing of the page
- * and only takes the cookies that prove the login. It is the only web page in the app.
+ * Signs in to Facebook natively via Messenger's Bloks flow, with Facebook's web page and browser cookie import kept
+ * available as fallbacks if Meta asks for a web security check.
  */
 class LoginActivity : ComponentActivity() {
 
-    private lateinit var page: WebView
+    private var page: WebView? = null
     private var done = false
     private var seen = ""
     private var jsErrorAt = ""
 
     @SuppressLint("SetJavaScriptEnabled")
+    private fun ensureBrowser(): WebView = page ?: WebView(this).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.userAgentString = Engine.browser()
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
+        settings.setSupportZoom(true)
+        settings.builtInZoomControls = true
+        settings.displayZoomControls = false
+        settings.javaScriptCanOpenWindowsAutomatically = true
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+        webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                if (consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    val at = LoginPage.plain(url.orEmpty())
+                    if (at != jsErrorAt) {
+                        jsErrorAt = at
+                        val kind = consoleMessage.message().orEmpty().substringBefore(':').filter { it.isLetter() || it == ' ' }.trim().take(32)
+                        orbit.note("Login page: js error ($kind) on $at")
+                    }
+                }
+                return false
+            }
+        }
+        webViewClient = Guide()
+        page = this
+        CookieManager.getInstance().removeAllCookies { loadUrl(START) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        page = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.userAgentString = Engine.browser()
-            settings.allowFileAccess = false
-            settings.allowContentAccess = false
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            settings.setSupportZoom(true)
-            settings.builtInZoomControls = true
-            settings.displayZoomControls = false
-            settings.javaScriptCanOpenWindowsAutomatically = true
-            CookieManager.getInstance().setAcceptCookie(true)
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-            webChromeClient = object : WebChromeClient() {
-                override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-                    if (consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                        val at = LoginPage.plain(page.url.orEmpty())
-                        if (at != jsErrorAt) {
-                            jsErrorAt = at
-                            val kind = consoleMessage.message().orEmpty().substringBefore(':').filter { it.isLetter() || it == ' ' }.trim().take(32)
-                            orbit.note("Login page: js error ($kind) on $at")
-                        }
-                    }
-                    return false
-                }
-            }
-            webViewClient = Guide()
-        }
         setContent {
             val settings by orbit.settings.state.collectAsStateWithLifecycle()
-            var pasting by remember { mutableStateOf(false) }
+            var mode by remember { mutableStateOf(LoginMode.NATIVE) }
             val input = rememberTextFieldState()
             var problem by remember { mutableStateOf("") }
-            BackHandler(pasting) { pasting = false }
+
+            BackHandler(mode != LoginMode.NATIVE) {
+                when (mode) {
+                    LoginMode.COOKIES -> mode = LoginMode.BROWSER
+                    LoginMode.BROWSER -> {
+                        val web = page
+                        if (web != null && web.canGoBack()) web.goBack() else mode = LoginMode.NATIVE
+                    }
+                    LoginMode.NATIVE -> Unit
+                }
+            }
+
+            LaunchedEffect(mode) {
+                if (mode != LoginMode.BROWSER) return@LaunchedEffect
+                while (isActive && !done) {
+                    delay(700)
+                    page?.url?.let(::look)
+                }
+            }
+
             GlowTheme(settings.look) {
                 val palette = LocalPalette.current
                 Column(Modifier.fillMaxSize().background(palette.ground).statusBarsPadding().imePadding().navigationBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
-                                if (pasting) pasting = false else finish()
-                            }.semantics { contentDescription = if (pasting) "Back" else "Close" },
+                                when (mode) {
+                                    LoginMode.NATIVE -> finish()
+                                    LoginMode.BROWSER -> mode = LoginMode.NATIVE
+                                    LoginMode.COOKIES -> mode = LoginMode.BROWSER
+                                }
+                            }.semantics { contentDescription = if (mode == LoginMode.NATIVE) "Close" else "Back" },
                             Alignment.Center,
-                        ) { Icon(if (pasting) Icons.Back else Icons.Cross, null, size = 18.dp) }
+                        ) { Icon(if (mode == LoginMode.NATIVE) Icons.Cross else Icons.Back, null, size = 18.dp) }
                         Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                            Text(if (pasting) "Use browser cookies" else "Log in with Facebook", style = Type.headline)
                             Text(
-                                if (pasting) "Paste Cookie header, JSON, or Copy as cURL from facebook.com"
-                                else "This page is Facebook's own. It closes by itself.",
-                                style = Type.footnote, color = palette.secondary,
+                                when (mode) {
+                                    LoginMode.NATIVE -> "Log in with Facebook"
+                                    LoginMode.BROWSER -> "Facebook web login"
+                                    LoginMode.COOKIES -> "Use browser cookies"
+                                },
+                                style = Type.headline,
+                            )
+                            Text(
+                                when (mode) {
+                                    LoginMode.NATIVE -> "Sent directly to Meta. Your password isn't saved."
+                                    LoginMode.BROWSER -> "This page is Facebook's own. It closes by itself."
+                                    LoginMode.COOKIES -> "Paste Cookie header, JSON, or Copy as cURL"
+                                },
+                                style = Type.footnote,
+                                color = palette.secondary,
                             )
                         }
-                        if (!pasting) Box(
-                            Modifier.clip(CircleShape).clickable(role = Role.Button) { problem = ""; pasting = true }.heightIn(min = 44.dp).padding(horizontal = 12.dp),
-                            Alignment.Center,
-                        ) { Text("Cookies", style = Type.subheadStrong, color = palette.control) }
+                        when (mode) {
+                            LoginMode.NATIVE -> TopAction("Browser") { mode = LoginMode.BROWSER }
+                            LoginMode.BROWSER -> TopAction("Cookies") { problem = ""; mode = LoginMode.COOKIES }
+                            LoginMode.COOKIES -> Unit
+                        }
                     }
-                    Box(Modifier.fillMaxWidth().weight(1f)) {
-                        AndroidView({ page }, Modifier.fillMaxSize())
-                        androidx.compose.animation.AnimatedVisibility(
-                            pasting,
-                            Modifier.fillMaxSize(),
-                            enter = fadeIn(tween(180)) + slideInVertically(spring(0.9f, 420f)) { it / 12 },
-                            exit = fadeOut(tween(140)) + slideOutVertically(spring(1f, 600f)) { it / 12 },
-                        ) {
-                            Column(Modifier.fillMaxSize().background(palette.ground).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+
+                    AnimatedContent(
+                        mode,
+                        Modifier.fillMaxWidth().weight(1f),
+                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                        label = "login-mode",
+                    ) { shown ->
+                        when (shown) {
+                            LoginMode.NATIVE -> NativeLoginView(
+                                onOpenBrowser = { mode = LoginMode.BROWSER },
+                                onLoggedIn = ::completeRaw,
+                                onNote = orbit::note,
+                            )
+                            LoginMode.BROWSER -> {
+                                val web = remember { ensureBrowser() }
+                                AndroidView({ (web.parent as? ViewGroup)?.removeView(web); web }, Modifier.fillMaxSize())
+                            }
+                            LoginMode.COOKIES -> Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(12.dp)) {
                                 Card(Modifier.fillMaxWidth()) {
                                     BasicTextField(
                                         input,
@@ -170,10 +217,7 @@ class LoginActivity : ComponentActivity() {
                                         lineLimits = TextFieldLineLimits.MultiLine(4, 14),
                                         decorator = { field ->
                                             Box {
-                                                if (input.text.isEmpty()) Text(
-                                                    "c_user=...; xs=...; datr=...",
-                                                    color = palette.secondary,
-                                                )
+                                                if (input.text.isEmpty()) Text("c_user=...; xs=...; datr=...", color = palette.secondary)
                                                 field()
                                             }
                                         },
@@ -184,7 +228,7 @@ class LoginActivity : ComponentActivity() {
                                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
                                     LiquidButton(
                                         {
-                                            val clip = getSystemService(ClipboardManager::class.java)?.primaryClip?.getItemAt(0)?.coerceToText(this@LoginActivity)?.toString().orEmpty()
+                                            val clip = getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@LoginActivity)?.toString().orEmpty()
                                             if (clip.isNotBlank()) {
                                                 input.setTextAndPlaceCursorAtEnd(clip)
                                                 problem = ""
@@ -209,7 +253,7 @@ class LoginActivity : ComponentActivity() {
                                     ) { Text("Continue", style = Type.headline, color = palette.onAccent) }
                                 }
                                 Text(
-                                    "On a computer, open facebook.com → DevTools → Network → right-click any request → Copy as cURL, then paste it here.",
+                                    "On a computer, open facebook.com → DevTools → Application → Cookies, or Copy as cURL from Network, then paste here.",
                                     style = Type.footnote, color = palette.secondary, modifier = Modifier.padding(horizontal = 4.dp),
                                 )
                             }
@@ -219,24 +263,19 @@ class LoginActivity : ComponentActivity() {
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = if (page.canGoBack()) page.goBack() else finish()
+            override fun handleOnBackPressed() = finish()
         })
-        CookieManager.getInstance().removeAllCookies { page.loadUrl(START) }
-        lifecycleScope.launch {
-            // Facebook changes its page without always telling the browser, so it is looked at from time to time as well.
-            while (isActive && !done) {
-                delay(700)
-                page.url?.let(::look)
-            }
-        }
     }
 
     override fun onDestroy() {
-        // The login lives on in the engine alone, and there encrypted.
-        CookieManager.getInstance().removeAllCookies(null)
-        WebStorage.getInstance().deleteAllData()
-        (page.parent as? ViewGroup)?.removeView(page)
-        page.destroy()
+        page?.let { web ->
+            // The login lives on in the engine alone, and there encrypted.
+            CookieManager.getInstance().removeAllCookies(null)
+            WebStorage.getInstance().deleteAllData()
+            (web.parent as? ViewGroup)?.removeView(web)
+            web.destroy()
+            page = null
+        }
         super.onDestroy()
     }
 
@@ -324,13 +363,16 @@ class LoginActivity : ComponentActivity() {
         complete(cookies)
     }
 
-    private fun complete(cookies: Map<String, String>) {
+    private fun complete(cookies: Map<String, String>) = completeRaw(
+        cookies.getValue("c_user"),
+        Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), cookies),
+    )
+
+    private fun completeRaw(userId: String, cookiesJson: String) {
         if (done) return
         done = true
-        page.stopLoading()
-        orbit.accounts.login(
-            cookies.getValue("c_user"), Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), cookies), intent.getBooleanExtra(ADDING, false),
-        )
+        page?.stopLoading()
+        orbit.accounts.login(userId, cookiesJson, intent.getBooleanExtra(ADDING, false))
         finish()
     }
 
@@ -345,3 +387,9 @@ class LoginActivity : ComponentActivity() {
         private val NEEDED = listOf("c_user", "xs", "datr")
     }
 }
+
+@androidx.compose.runtime.Composable
+private fun TopAction(label: String, onClick: () -> Unit) = Box(
+    Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onClick).heightIn(min = 44.dp).padding(horizontal = 12.dp),
+    Alignment.Center,
+) { Text(label, style = Type.subheadStrong, color = LocalPalette.current.control) }

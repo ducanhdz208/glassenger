@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.0.4 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.1.0 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -24,7 +24,7 @@ itself from the GitHub releases of this repository. Licence AGPL-3.0, because of
 Files in the engine: `store.go` tables, chat list, one-time repairs (`askAgain`) · `apply.go` news from Facebook · `kinds.go`, `shares.go`
 what a message is · `send.go`, `pictures.go` sending · `media.go`, `detour.go` fetching pictures · `history.go` encrypted backup with
 PIN · `groups.go`, `communities.go` · `here.go` who is active · `notes.go`, `answer.go` · `readers.go`, `react.go` · `calls.go` ringing ·
-`close.go` who one talks to most · `census.go` counts for the technical log.
+`native_login.go` native Messenger Bloks sign-in · `close.go` who one talks to most · `census.go` counts for the technical log.
 
 ## Build and test
 
@@ -79,7 +79,8 @@ Copy technical log; lines with "Call:" are about calls).
 ## Things that cost time once
 
 - `go.mod` needs the same `replace` for `imroc/req/v3` as mautrix-meta has.
-- Login page and engine must use the same user agent (`Engine.browser()`). Because Facebook serves desktop CSS while its modern Meta auth/2FA pages send `width=device-width`, `LoginActivity` rewrites `<meta name="viewport">` to a fit-to-width 1024px desktop viewport (`fitDesktop`) so 2FA pages and modals stay centered on screen. `m.facebook.com/login/` crashes inside Android WebView (`getElementsByTagName` TypeError); `LoginActivity` also includes a **Cookies** import fallback.
+- Native sign-in (`native_login.go`, `NativeLoginView.kt`, 1.1.0) uses `mautrix-meta`'s `MessengerLiteAndroid` Bloks flow directly (including automatic passkey "Try another way", 2FA method picker, codes, approval polling, and image CAPTCHA), keeping Browser + Cookies as fallbacks. Credentials are never logged or stored.
+- Browser login page and engine must use the same user agent (`Engine.browser()`). Because Facebook serves desktop CSS while its modern Meta auth/2FA pages send `width=device-width`, `LoginActivity` rewrites `<meta name="viewport">` to a fit-to-width 1024px desktop viewport (`fitDesktop`). `m.facebook.com/login/` crashes inside Android WebView (`getElementsByTagName` TypeError).
 - Facebook often gives pictures as a relative path `/messaging/lightspeed/media_fallback/…`, which needs the cookies: `detour.go`.
 - The picture address of a chat between two people is often dead; the person's own comes first.
 - A chat that was moved to encryption keeps its number. The old one must not overwrite the new one (`apply.go`, `moved`).
