@@ -420,8 +420,12 @@ func secretContent(m message, up, poster whatsmeow.UploadResponse, posterWidth, 
 		content.Content = &waConsumerApplication.ConsumerApplication_Content_DocumentMessage{DocumentMessage: document}
 	default:
 		picture := &waConsumerApplication.ConsumerApplication_ImageMessage{Caption: words}
+		extra := &waMediaTransport.ImageTransport_Ancillary{Width: width, Height: height}
+		if max(m.Width, m.Height) > 1600 {
+			extra.HdType = waMediaTransport.ImageTransport_Ancillary_HQ_4K.Enum()
+		}
 		err = picture.Set(&waMediaTransport.ImageTransport{
-			Integral: &waMediaTransport.ImageTransport_Integral{Transport: transport}, Ancillary: &waMediaTransport.ImageTransport_Ancillary{Width: width, Height: height},
+			Integral: &waMediaTransport.ImageTransport_Integral{Transport: transport}, Ancillary: extra,
 		})
 		content.Content = &waConsumerApplication.ConsumerApplication_Content_ImageMessage{ImageMessage: picture}
 	}

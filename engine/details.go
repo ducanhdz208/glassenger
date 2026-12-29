@@ -108,15 +108,15 @@ func kindOfBlob(blob *table.LSInsertBlobAttachment) string {
 func pictureOfBlob(blob *table.LSInsertBlobAttachment) string {
 	switch kindOfBlob(blob) {
 	case kindPhoto:
-		return anyAddress(blob.PreviewUrl, blob.PreviewUrlFallback, blob.PlayableUrl, blob.PlayableUrlFallback)
+		return anyAddress(blob.PlayableUrl, blob.PlayableUrlFallback, blob.PreviewUrlLarge, blob.PreviewUrl, blob.PreviewUrlFallback)
 	case kindGIF:
 		mime := strings.ToLower(firstOf(blob.PlayableUrlMimeType, blob.AttachmentMimeType))
 		if playable := anyAddress(blob.PlayableUrl, blob.PlayableUrlFallback); playable != "" && (mime == "" || strings.HasPrefix(mime, "image/")) {
 			return playable
 		}
-		return anyAddress(blob.PreviewUrl, blob.PreviewUrlFallback, blob.PlayableUrl, blob.PlayableUrlFallback)
+		return anyAddress(blob.PreviewUrlLarge, blob.PreviewUrl, blob.PreviewUrlFallback, blob.PlayableUrl, blob.PlayableUrlFallback)
 	case kindVideo:
-		return anyAddress(blob.PreviewUrl, blob.PreviewUrlFallback)
+		return anyAddress(blob.PreviewUrlLarge, blob.PreviewUrl, blob.PreviewUrlFallback)
 	}
 	return ""
 }
@@ -124,7 +124,7 @@ func pictureOfBlob(blob *table.LSInsertBlobAttachment) string {
 func detailsOfBlob(blob *table.LSInsertBlobAttachment) details {
 	d := details{
 		Duration: blob.PlayableDurationMs, Size: blob.Filesize, Mime: firstOf(blob.PlayableUrlMimeType, blob.AttachmentMimeType),
-		Play: anyAddress(blob.PlayableUrl, blob.PlayableUrlFallback),
+		Play: anyAddress(blob.PlayableUrl, blob.PlayableUrlFallback, blob.PreviewUrlLarge),
 	}
 	switch kindOfBlob(blob) {
 	case kindFile:

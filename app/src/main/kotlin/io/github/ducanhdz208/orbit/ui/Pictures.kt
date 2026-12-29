@@ -56,7 +56,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 const val MOST_PICTURES = 10
-private const val LONGEST = 2048
+private const val LONGEST = 4096
 
 /** What was chosen and not sent yet. While the photos are open, they show it themselves. */
 @Composable
@@ -197,5 +197,5 @@ private fun ready(context: Context, uri: Uri, index: Int): File {
     }
     // A JPEG can't be seen through, and what was clear would turn black.
     val solid = if (!opened.hasAlpha()) opened else Bitmap.createBitmap(opened.width, opened.height, Bitmap.Config.ARGB_8888).also { Canvas(it).run { drawColor(Color.WHITE); drawBitmap(opened, 0f, 0f, null) } }
-    return File(context.cacheDir, "outgoing-${System.nanoTime()}-$index.jpg").also { file -> file.outputStream().use { solid.compress(Bitmap.CompressFormat.JPEG, 88, it) } }
+    return File(context.cacheDir, "outgoing-${System.nanoTime()}-$index.jpg").also { file -> file.outputStream().use { solid.compress(Bitmap.CompressFormat.JPEG, 95, it) } }
 }

@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -126,7 +127,7 @@ fun HeldChat(held: Held, onOpen: (Chat) -> Unit, onGone: () -> Unit) {
                         transformOrigin = TransformOrigin(0.5f, if (y == below) 0f else 1f)
                     }
                 }
-            }.shadow(18.dp, RoundedRectangle(30.dp)).clip(RoundedRectangle(30.dp)).background(ground).padding(horizontal = 10.dp, vertical = 12.dp),
+            }.shadow(10.dp, RoundedRectangle(30.dp)).clip(RoundedRectangle(30.dp)).background(ground).border(0.75.dp, palette.rule, RoundedRectangle(30.dp)).padding(horizontal = 10.dp, vertical = 12.dp),
             Arrangement.spacedBy(10.dp),
         ) {
             for (row in rows) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

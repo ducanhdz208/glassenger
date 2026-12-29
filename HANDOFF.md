@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.4.2 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.4.3 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -67,6 +67,21 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.4.3
+
+Fixes and UI fluidity pass from real-device testing on 1.4.2 (applying `ibelick/ui-skills` compositor-only motion & crisp surface rules without redesigning layouts):
+- **True in-place long-press message lift** (`MessageMenu.kt`, `Conversation.kt`):
+  - Passed `HeldMessage(message, bounds, shape, address)` with exact bubble-only bounds (excluding reaction-pill spacing) and already-resolved media address (no `"Opening…"` flash on photos).
+  - Kept the underlying message hidden (`hiddenMenuKey`) through the entire lift AND return spring (zero duplicate ghost bubble on dismiss).
+  - Deferred all `rise.value` reads into `graphicsLayer`/`offset` lambdas with `derivedStateOf` active gating (zero per-frame recomposition), pinned lifted bubble to exact `(origin.left, origin.top, origin.width)`, clipped elevation shadow to `held.shape`, normalized reaction bar hearts via `colorEmoji()`, and replaced heavy shadows with subtle crisp `0.75.dp` borders + soft elevation (including `HeldChat.kt`).
+- **Highest-quality sent & viewed photos** (`engine/details.go`, `engine/files.go`, `engine/outgoing.go`, `ui/Pictures.kt`, `ui/Viewer.kt`):
+  - `pictureOfBlob` & `detailsOfBlob` now prefer `PlayableUrl` / `PreviewUrlLarge` over small `PreviewUrl`.
+  - `fetchOpen` renews full-res `play` URLs for older stored photos when `about.Play` is empty.
+  - Sending raises max dimension to `4096px` at JPEG quality `95` and sets `ImageTransport_Ancillary_HQ_4K` HD flag for large E2EE photos.
+  - `Viewer.kt` loads with `Size.ORIGINAL` + `Precision.EXACT`, silently upgrades open-chat photos to full-res `file()` in background (and uses full-res for Save/Share), and defers all hero flight reads into `layout`/`graphicsLayer` lambdas (zero per-frame recomposition).
+- **Scroll & layout fluidity** (`Conversation.kt`): removed per-row `animateContentSize` on every `LazyColumn` message footer (replaced with `AnimatedVisibility` on tapped status only).
+- **Redrawn composer icons (`Camera`, `Picture`, `Mic`, `MicOff`)** (`Icons.kt`, `Composer.kt`, `PhotoPanel.kt`): replaced outline icons with Apple SF Symbols-style filled glyphs (`PathFillType.EvenOdd` `camera.fill` / `photo.fill` + `mic.fill`), bumped composer icon size to `24.dp`, visually verified via rendered PNG preview.
 
 ## New in 1.4.2
 

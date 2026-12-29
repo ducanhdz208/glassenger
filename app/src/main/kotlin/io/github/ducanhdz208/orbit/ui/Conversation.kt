@@ -212,8 +212,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val showGallery = LocalGallery.current
     var cameraOpen by remember { mutableStateOf(false) }
     var playingVideo by remember { mutableStateOf<Pair<Message, String>?>(null) }
-    var menuTarget by remember { mutableStateOf<Pair<Message, Rect>?>(null) }
-    var menuShape by remember { mutableStateOf<Shape>(RoundedCornerShape(20.dp)) }
+    var menuTarget by remember { mutableStateOf<HeldMessage?>(null) }
+    var hiddenMenuKey by remember { mutableStateOf<String?>(null) }
     var forwarding by remember { mutableStateOf<Message?>(null) }
     var replying by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
@@ -384,7 +384,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                                 today = today,
                                 heads = heads[line.message.id].orEmpty(),
                                 readers = readers,
-                                hidden = menuTarget?.first?.id == line.message.id,
+                                hidden = hiddenMenuKey == line.message.key,
                                 onPicture = { addr, rect -> openPhoto(line.message, addr, rect) },
                                 onAgain = { scope.launch { messenger.again(chat.id, line.message.id) } },
                                 onReply = { msg ->
@@ -393,10 +393,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                                     runCatching { composerFocus.requestFocus() }
                                     keyboard?.show()
                                 },
-                                onMenu = { msg, rect, shape ->
-                                    menuShape = shape
-                                    menuTarget = msg to rect
-                                },
+                                onMenu = { held -> menuTarget = held },
                                 onJumpReply = scrollToMessage,
                                 carry = carry,
                             )
@@ -467,6 +464,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         )
         MessageMenu(
             target = menuTarget,
+            onHiddenKeyChanged = { hiddenMenuKey = it },
             onReact = { msg, emoji -> hearts.react(msg, emoji) },
             onReply = { msg ->
                 editing = null
@@ -494,10 +492,14 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                 scope.launch { messenger.deleteForMe(chat.id, msg.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             },
             onClose = { menuTarget = null },
-            bubble = { msg ->
-                val addr = rememberAddress(chat, msg)
-                InBubble {
-                    MessageBubbleContent(chat, msg, menuShape, addr.value, carry) {}
+            bubble = { held ->
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    horizontalAlignment = if (held.message.mine) Alignment.End else Alignment.Start,
+                ) {
+                    InBubble {
+                        MessageBubbleContent(chat, held.message, held.shape, held.address, carry) {}
+                    }
                 }
             },
         )
@@ -627,7 +629,7 @@ private fun Said(
     onPicture: (String, Rect) -> Unit,
     onAgain: () -> Unit,
     onReply: (Message) -> Unit,
-    onMenu: (Message, Rect, Shape) -> Unit,
+    onMenu: (HeldMessage) -> Unit,
     onJumpReply: (String) -> Unit,
     carry: Carry,
 ) {
@@ -693,7 +695,7 @@ private fun Said(
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             hearts?.react(message, if (sameEmoji(hearts.chosen(message), "❤️")) "" else "❤️", finger[0])
         }),
-        onLongClick = { onMenu(message, bubbleBounds, shape) },
+        onLongClick = { onMenu(HeldMessage(message, bubbleBounds, shape, address.value)) },
         onClick = {
             when {
                 failed -> onAgain()
@@ -808,19 +810,24 @@ private fun Said(
                         }
                     }
                     Box(
-                        Modifier.onGloballyPositioned { bubbleBounds = it.boundsInRoot() }
-                            .graphicsLayer { alpha = if (hidden) 0f else 1f },
+                        Modifier.graphicsLayer { alpha = if (hidden) 0f else 1f },
                     ) {
                         Column(
                             Modifier.above(room).graphicsLayer { alpha = if (sending) 0.55f else 1f }.then(touch),
                             Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start,
                         ) {
-                            InBubble {
-                                MessageBubbleContent(
-                                    chat, message, shape, address.value, carry,
-                                    photoHidden = heroHidden,
-                                    onPhotoBounds = { photoBounds = it },
-                                ) { onMenu(message, bubbleBounds, shape) }
+                            Column(
+                                Modifier.onGloballyPositioned { bubbleBounds = it.boundsInRoot() },
+                                Arrangement.spacedBy(2.dp),
+                                if (message.mine) Alignment.End else Alignment.Start,
+                            ) {
+                                InBubble {
+                                    MessageBubbleContent(
+                                        chat, message, shape, address.value, carry,
+                                        photoHidden = heroHidden,
+                                        onPhotoBounds = { photoBounds = it },
+                                    ) { onMenu(HeldMessage(message, bubbleBounds, shape, address.value)) }
+                                }
                             }
                         }
                         Reacted(message, wish, room, Modifier.matchParentSize()) { asking = true }
@@ -831,12 +838,13 @@ private fun Said(
         }
         // Footer lives outside the avatar Row so read receipts and status never push the sender's avatar up.
         Column(
-            Modifier.fillMaxWidth().animateContentSize(spring(0.9f, 600f)),
+            Modifier.fillMaxWidth(),
             horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
         ) {
             if (failed) {
                 Text("Not sent. Tap it to try again.", Modifier.padding(top = 3.dp, end = 4.dp), Type.footnoteStrong, palette.danger)
-            } else if (timeShown) {
+            }
+            AnimatedVisibility(!failed && timeShown) {
                 val by = Talk.seenBy(message, readers)
                 val statusLabel = when {
                     by.isNotEmpty() -> if (chat.group) "Seen by " + by.joinToString(", ") { it.name.ifEmpty { "Somebody" } } else "Seen"

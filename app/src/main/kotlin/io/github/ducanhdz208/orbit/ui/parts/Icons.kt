@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -29,6 +30,8 @@ object Icons {
     )
 
     private fun ImageVector.Builder.solid(path: String) = addPath(addPathNodes(path), fill = ink)
+
+    private fun ImageVector.Builder.evenOdd(path: String) = addPath(addPathNodes(path), pathFillType = PathFillType.EvenOdd, fill = ink)
 
     private fun circle(x: Float, y: Float, r: Float) =
         "M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0z"
@@ -60,18 +63,25 @@ object Icons {
         solid("M12 3.2a5.8 5.8 0 0 0 -5.8 5.8v3.6l-1.5 2.9a1 1 0 0 0 0.9 1.5h12.8a1 1 0 0 0 0.9 -1.5l-1.5 -2.9V9A5.8 5.8 0 0 0 12 3.2z")
         line("M4 3.6L20.4 20.6", 2.2f)
     }
-    val Picture = icon("picture") { line("M6.6 4.2H17.4A3 3 0 0 1 20.4 7.2V16.8A3 3 0 0 1 17.4 19.8H6.6A3 3 0 0 1 3.6 16.8V7.2A3 3 0 0 1 6.6 4.2zM4 16.4L8.6 11.9a1.5 1.5 0 0 1 2.1 0L18.2 19.4M14.2 15.4L15.7 13.9a1.5 1.5 0 0 1 2.1 0L20.2 16.2", 2f); solid(circle(15.4f, 8.9f, 1.5f)) }
+    val Picture = icon("picture") {
+        evenOdd(
+            "M5.4 4.2H18.6A3.2 3.2 0 0 1 21.8 7.4V16.6A3.2 3.2 0 0 1 18.6 19.8H5.4A3.2 3.2 0 0 1 2.2 16.6V7.4A3.2 3.2 0 0 1 5.4 4.2Z " +
+                "M4.1 14.9L8.2 10.6C8.85 9.9 9.95 9.9 10.6 10.6L13.5 13.7L15.1 12.1C15.7 11.5 16.65 11.5 17.25 12.1L19.9 14.9" +
+                "V16.4A1.5 1.5 0 0 1 18.4 17.9H5.6A1.5 1.5 0 0 1 4.1 16.4Z " +
+                circle(15.6f, 8.5f, 1.55f),
+        )
+    }
     val HangUp = icon("hang up") {
         solid("M12 8.6c-3.6 0 -6.9 1 -9.4 2.9a2 2 0 0 0 -0.7 2.1l0.6 2.2a1.6 1.6 0 0 0 1.9 1.1l3 -0.7a1.6 1.6 0 0 0 1.2 -1.5v-1.9a11.5 11.5 0 0 1 6.8 0v1.9a1.6 1.6 0 0 0 1.2 1.5l3 0.7a1.6 1.6 0 0 0 1.9 -1.1l0.6 -2.2a2 2 0 0 0 -0.7 -2.1C18.9 9.6 15.6 8.6 12 8.6z")
     }
     val Mic = icon("mic") {
-        line("M12 3.4a3.1 3.1 0 0 1 3.1 3.1v4.7a3.1 3.1 0 0 1 -6.2 0V6.5a3.1 3.1 0 0 1 3.1 -3.1z", 1.95f)
-        line("M6.1 10.9a5.9 5.9 0 0 0 11.8 0M12 16.8V20.4M8.8 20.4H15.2", 1.95f)
+        solid("M12 2.6A3.6 3.6 0 0 1 15.6 6.2V11.2A3.6 3.6 0 0 1 8.4 11.2V6.2A3.6 3.6 0 0 1 12 2.6Z")
+        line("M5.5 10.9A6.5 6.5 0 0 0 18.5 10.9M12 17.4V20.6M8.8 20.6H15.2", 2.15f)
     }
     val MicOff = icon("mic off") {
-        line("M12 3.4a3.1 3.1 0 0 1 3.1 3.1v4.7a3.1 3.1 0 0 1 -6.2 0V6.5a3.1 3.1 0 0 1 3.1 -3.1z", 1.95f)
-        line("M6.1 10.9a5.9 5.9 0 0 0 11.8 0M12 16.8V20.4M8.8 20.4H15.2", 1.95f)
-        line("M4 3.8L20.2 20.2", 2.1f)
+        solid("M12 2.6A3.6 3.6 0 0 1 15.6 6.2V11.2A3.6 3.6 0 0 1 8.4 11.2V6.2A3.6 3.6 0 0 1 12 2.6Z")
+        line("M5.5 10.9A6.5 6.5 0 0 0 18.5 10.9M12 17.4V20.6M8.8 20.6H15.2", 2.15f)
+        line("M4 3.8L20.2 20.2", 2.2f)
     }
     val Speaker = icon("speaker") { solid("M4.4 9.2h3.2l4.3 -3.7a0.9 0.9 0 0 1 1.5 0.7v11.6a0.9 0.9 0 0 1 -1.5 0.7l-4.3 -3.7H4.4a1.2 1.2 0 0 1 -1.2 -1.2v-3.2a1.2 1.2 0 0 1 1.2 -1.2z"); line("M16.4 9a4.4 4.4 0 0 1 0 6M18.9 6.4a8 8 0 0 1 0 11.2", 2f) }
     val Video = icon("video") { solid("M4.8 6.4h8.4a2.4 2.4 0 0 1 2.4 2.4v6.4a2.4 2.4 0 0 1 -2.4 2.4H4.8a2.4 2.4 0 0 1 -2.4 -2.4V8.8a2.4 2.4 0 0 1 2.4 -2.4zM17.2 10.4l3.2 -2.3a0.8 0.8 0 0 1 1.3 0.7v6.4a0.8 0.8 0 0 1 -1.3 0.7l-3.2 -2.3z") }
@@ -92,9 +102,15 @@ object Icons {
     val Unsend = icon("unsend") { line("M4 12a8 8 0 1 0 2.3 -5.6L4 8.7M4 4.5V8.8H8.3", 2.1f) }
     val Trash = icon("delete") { line("M4.5 7H19.5M9.5 4.2H14.5M7 7L7.8 19a1.6 1.6 0 0 0 1.6 1.5H14.6a1.6 1.6 0 0 0 1.6 -1.5L17 7M10.2 10.8V16.5M13.8 10.8V16.5", 2f) }
     val Camera = icon("camera") {
-        line("M6.2 19.2H17.8A3 3 0 0 0 20.8 16.2V10.1A3 3 0 0 0 17.8 7.1H16.3a1.4 1.4 0 0 1 -1.15 -0.6L14.4 5.4A1.6 1.6 0 0 0 13.1 4.7H10.9A1.6 1.6 0 0 0 9.6 5.4L8.85 6.5A1.4 1.4 0 0 1 7.7 7.1H6.2A3 3 0 0 0 3.2 10.1V16.2A3 3 0 0 0 6.2 19.2z", 1.95f)
-        line(circle(12f, 13.0f, 3.25f), 1.95f)
-        solid(circle(17.1f, 10.1f, 0.9f))
+        evenOdd(
+            "M5.4 6.6H7.2C7.8 6.6 8.3 6.25 8.6 5.7L9.3 4.55C9.65 3.95 10.25 3.6 10.95 3.6H13.05" +
+                "C13.75 3.6 14.35 3.95 14.7 4.55L15.4 5.7C15.7 6.25 16.2 6.6 16.8 6.6H18.6" +
+                "A3.2 3.2 0 0 1 21.8 9.8V16.8A3.2 3.2 0 0 1 18.6 20H5.4" +
+                "A3.2 3.2 0 0 1 2.2 16.8V9.8A3.2 3.2 0 0 1 5.4 6.6Z " +
+                circle(12f, 13.1f, 4.1f) + " " +
+                circle(12f, 13.1f, 2.35f) + " " +
+                circle(18.1f, 9.7f, 0.9f),
+        )
     }
     val Flash = icon("flash") { solid("M13.2 2.4L4.8 13.4h6.1l-1 8.2 9.3 -11.4h-6.2z") }
     val FlashOff = icon("flash off") {

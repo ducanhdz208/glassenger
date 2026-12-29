@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -51,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -81,14 +85,23 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/** Snapshot of the exact bubble being lifted on long-press, including its already-resolved media address. */
+@Immutable
+data class HeldMessage(
+    val message: Message,
+    val bounds: Rect,
+    val shape: Shape,
+    val address: String?,
+)
+
 /**
- * Long-press context menu that lifts the actual message bubble out of the chat:
- * reaction bar floats above the bubble, action bar floats below it, and the bubble
- * springs smoothly from its original position into the safe vertical band.
+ * Long-press context menu that lifts the exact message bubble in place with compositor-only motion
+ * (zero per-frame recomposition): the underlying bubble stays hidden until the return spring lands.
  */
 @Composable
 fun MessageMenu(
-    target: Pair<Message, Rect>?,
+    target: HeldMessage?,
+    onHiddenKeyChanged: (String?) -> Unit = {},
     onReact: (Message, String) -> Unit,
     onReply: (Message) -> Unit,
     onCopy: (Message) -> Unit,
@@ -97,35 +110,72 @@ fun MessageMenu(
     onUnsend: (Message) -> Unit,
     onDeleteForMe: (Message) -> Unit,
     onClose: () -> Unit,
-    bubble: @Composable (Message) -> Unit,
+    bubble: @Composable (HeldMessage) -> Unit,
 ) {
-    val keptPair = remember { mutableStateOf(target) }.apply { if (target != null) value = target }.value ?: return
-    val kept = keptPair.first
-    val origin = keptPair.second
+    val kept = remember { mutableStateOf<HeldMessage?>(null) }.apply { if (target != null) value = target }.value
     val visible = target != null
+    val rise = remember { Animatable(0f, 0.001f) }
+
+    LaunchedEffect(visible, kept?.message?.key) {
+        if (visible) {
+            rise.animateTo(1f, spring(0.82f, 520f, 0.001f))
+        } else if (rise.value > 0f) {
+            rise.animateTo(0f, spring(0.95f, 680f, 0.001f))
+        }
+    }
+
+    val active by remember(visible, kept) { derivedStateOf { kept != null && (visible || rise.value > 0.004f) } }
+    LaunchedEffect(active, kept?.message?.key) {
+        onHiddenKeyChanged(if (active) kept?.message?.key else null)
+    }
+    if (!active || kept == null) return
+
+    MessageMenuBody(
+        held = kept,
+        visible = visible,
+        progress = { rise.value },
+        onReact = onReact,
+        onReply = onReply,
+        onCopy = onCopy,
+        onForward = onForward,
+        onEdit = onEdit,
+        onUnsend = onUnsend,
+        onDeleteForMe = onDeleteForMe,
+        onClose = onClose,
+        bubble = bubble,
+    )
+}
+
+@Composable
+private fun MessageMenuBody(
+    held: HeldMessage,
+    visible: Boolean,
+    progress: () -> Float,
+    onReact: (Message, String) -> Unit,
+    onReply: (Message) -> Unit,
+    onCopy: (Message) -> Unit,
+    onForward: (Message) -> Unit,
+    onEdit: (Message) -> Unit,
+    onUnsend: (Message) -> Unit,
+    onDeleteForMe: (Message) -> Unit,
+    onClose: () -> Unit,
+    bubble: @Composable (HeldMessage) -> Unit,
+) {
+    val kept = held.message
+    val origin = held.bounds
     val palette = LocalPalette.current
     val density = LocalDensity.current
     val app = LocalContext.current.orbit
     val settings by app.settings.state.collectAsStateWithLifecycle()
-    val rise = remember { Animatable(0f) }
-    var allEmoji by remember(kept.id) { mutableStateOf(false) }
-
-    LaunchedEffect(visible) {
-        if (visible) {
-            allEmoji = false
-            rise.animateTo(1f, spring(0.76f, 480f))
-        } else {
-            rise.animateTo(0f, spring(1f, 880f))
-        }
-    }
-    if (!visible && rise.value <= 0.01f) return
+    var allEmoji by remember(kept.key) { mutableStateOf(false) }
+    LaunchedEffect(visible, kept.key) { if (visible) allEmoji = false }
 
     BackHandler(visible, onClose)
     val surface = if (palette.dark) palette.cardSolid else palette.ground
     val canReact = kept.state == Message.SENT && kept.kind != Message.UNSENT
     val canCopy = kept.text.isNotBlank() && kept.kind != Message.UNSENT
     val canForward = kept.state == Message.SENT && kept.kind in listOf(Message.TEXT, Message.PHOTO, Message.LINK) && (kept.text.isNotBlank() || kept.url.isNotEmpty() || kept.link.isNotEmpty())
-    val canEdit = kept.mayEdit(remember(kept.id, visible) { System.currentTimeMillis() })
+    val canEdit = kept.mayEdit(remember(kept.key, visible) { System.currentTimeMillis() })
     val canUnsend = kept.mine && kept.state == Message.SENT && kept.kind != Message.UNSENT
     val chosen = kept.reactions.firstOrNull { it.mine }?.emoji.orEmpty()
     val quick = remember(settings.skinTone) { Emojis.quickReactions(settings.skinTone) }
@@ -133,82 +183,84 @@ fun MessageMenu(
     val statusTop = WindowInsets.statusBars.getTop(density)
     val bottomInset = maxOf(WindowInsets.ime.getBottom(density), WindowInsets.navigationBars.getBottom(density))
 
-    var reactHeight by remember(kept.id) { mutableIntStateOf(with(density) { 58.dp.roundToPx() }) }
-    var actionsHeight by remember(kept.id) { mutableIntStateOf(with(density) { 86.dp.roundToPx() }) }
-    var bubbleHeight by remember(kept.id) { mutableIntStateOf(origin.height.roundToInt().coerceAtLeast(with(density) { 40.dp.roundToPx() })) }
+    var reactHeight by remember(kept.key) { mutableIntStateOf(with(density) { 58.dp.roundToPx() }) }
+    var actionsHeight by remember(kept.key) { mutableIntStateOf(with(density) { 86.dp.roundToPx() }) }
+    var bubbleHeight by remember(kept.key) { mutableIntStateOf(origin.height.roundToInt().coerceAtLeast(with(density) { 40.dp.roundToPx() })) }
 
     val gapPx = with(density) { 12.dp.roundToPx() }
     val padPx = with(density) { 14.dp.roundToPx() }
-    val sidePadPx = with(density) { 12.dp.roundToPx() }
+    val shadowAmbient = Color.Black.copy(alpha = if (palette.dark) 0.45f else 0.16f)
+    val shadowSpot = Color.Black.copy(alpha = if (palette.dark) 0.55f else 0.22f)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenH = with(density) { maxHeight.roundToPx() }
-        val screenW = with(density) { maxWidth.roundToPx() }
         val reactSpace = if (canReact) reactHeight + gapPx else 0
         val actionsSpace = actionsHeight + gapPx
         val safeTop = statusTop + padPx + reactSpace
-        val safeBottom = screenH - bottomInset - padPx - actionsSpace
-        val maxBubbleBottom = (safeBottom).coerceAtLeast(safeTop)
-        val rawTop = origin.top.roundToInt()
+        val safeBottom = (screenH - bottomInset - padPx - actionsSpace).coerceAtLeast(safeTop)
+        val rawTop = origin.top
         val targetTop = when {
-            bubbleHeight > (maxBubbleBottom - safeTop) -> (safeTop + (maxBubbleBottom - safeTop - bubbleHeight) / 2).coerceAtLeast(statusTop + padPx)
-            else -> rawTop.coerceIn(safeTop, (maxBubbleBottom - bubbleHeight).coerceAtLeast(safeTop))
+            bubbleHeight > (safeBottom - safeTop) -> (safeTop + (safeBottom - safeTop - bubbleHeight) / 2).coerceAtLeast(statusTop + padPx).toFloat()
+            else -> rawTop.coerceIn(safeTop.toFloat(), (safeBottom - bubbleHeight).coerceAtLeast(safeTop).toFloat())
         }
-        val progress = rise.value
-        val curTop = rawTop + ((targetTop - rawTop) * progress).roundToInt()
-        val scale = 1f + 0.03f * progress.coerceIn(0f, 1.15f)
+        val dy = targetTop - rawTop
         val pivotX = if (kept.mine) 1f else 0f
 
-        // Dimmed backdrop scrim
+        // Dimmed backdrop scrim (compositor-only alpha).
         Box(
             Modifier.fillMaxSize()
-                .graphicsLayer { alpha = progress.coerceIn(0f, 1f) }
-                .background(Color.Black.copy(alpha = if (palette.dark) 0.68f else 0.44f))
+                .graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
+                .background(Color.Black.copy(alpha = if (palette.dark) 0.66f else 0.42f))
                 .clickable(null, null, onClickLabel = "Close", onClick = onClose),
         )
 
-        // Lifted bubble flying from its original bounds to the safe position
-        val leftPx = if (kept.mine) 0 else origin.left.roundToInt().coerceIn(sidePadPx, (screenW / 3).coerceAtLeast(sidePadPx))
-        val rightMarginPx = if (kept.mine) (screenW - origin.right.roundToInt()).coerceIn(sidePadPx, (screenW / 3).coerceAtLeast(sidePadPx)) else sidePadPx
+        // Exact bubble pinned to its true (origin.left, origin.top) and width, lifted purely via graphicsLayer.
         Box(
-            Modifier.fillMaxWidth()
-                .offset { IntOffset(0, curTop) }
-                .padding(start = with(density) { leftPx.toDp() }, end = with(density) { rightMarginPx.toDp() })
-                .onSizeChanged { bubbleHeight = it.height },
+            Modifier
+                .offset { IntOffset(origin.left.roundToInt(), origin.top.roundToInt()) }
+                .then(if (origin.width > 1f) Modifier.width(with(density) { origin.width.toDp() }) else Modifier)
+                .onSizeChanged { if (it.height > 0) bubbleHeight = it.height }
+                .graphicsLayer {
+                    val p = progress()
+                    val clamped = p.coerceIn(0f, 1f)
+                    translationY = dy * p
+                    val sc = 1f + 0.025f * p.coerceIn(0f, 1.12f)
+                    scaleX = sc
+                    scaleY = sc
+                    transformOrigin = TransformOrigin(pivotX, 0.5f)
+                    shape = held.shape
+                    shadowElevation = (10.dp * clamped).toPx()
+                    ambientShadowColor = shadowAmbient
+                    spotShadowColor = shadowSpot
+                },
             contentAlignment = if (kept.mine) Alignment.TopEnd else Alignment.TopStart,
         ) {
-            Box(
-                Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    transformOrigin = TransformOrigin(pivotX, 0.5f)
-                    shadowElevation = (16.dp * progress.coerceIn(0f, 1f)).toPx()
-                },
-            ) {
-                bubble(kept)
-            }
+            bubble(held)
         }
 
-        // Reaction bar directly above the lifted bubble
+        // Reaction bar directly above the lifted bubble (placement & layer driven lazily from progress).
         if (canReact) {
-            val reactY = (curTop - reactHeight - gapPx).coerceAtLeast(statusTop + with(density) { 8.dp.roundToPx() })
             val pickEmoji: (String) -> Unit = { emoji ->
                 onClose()
                 onReact(kept, if (sameEmoji(emoji, chosen)) "" else emoji)
             }
+            val minTop = statusTop + with(density) { 8.dp.roundToPx() }
             Box(
                 Modifier.fillMaxWidth()
-                    .offset { IntOffset(0, reactY) }
+                    .offset {
+                        val curTop = rawTop + dy * progress()
+                        IntOffset(0, (curTop.roundToInt() - reactHeight - gapPx).coerceAtLeast(minTop))
+                    }
                     .padding(horizontal = 14.dp)
                     .onSizeChanged { reactHeight = it.height }
                     .graphicsLayer {
-                        val v = progress.coerceIn(0f, 1.15f)
-                        alpha = (v * 1.45f).coerceIn(0f, 1f)
-                        val sc = 0.78f + 0.22f * v
+                        val v = progress().coerceIn(0f, 1.12f)
+                        alpha = (v * 1.6f).coerceIn(0f, 1f)
+                        val sc = 0.84f + 0.16f * v
                         scaleX = sc
                         scaleY = sc
-                        translationY = (1f - v) * 18.dp.toPx()
-                        transformOrigin = TransformOrigin(if (kept.mine) 0.85f else 0.15f, 1f)
+                        translationY = (1f - v) * 14.dp.toPx()
+                        transformOrigin = TransformOrigin(if (kept.mine) 0.88f else 0.12f, 1f)
                     },
                 contentAlignment = if (kept.mine) Alignment.BottomEnd else Alignment.BottomStart,
             ) {
@@ -220,14 +272,18 @@ fun MessageMenu(
                     label = "menu-emoji",
                 ) { expanded ->
                     if (expanded) {
+                        val s = RoundedRectangle(26.dp)
                         Column(
-                            Modifier.shadow(18.dp, RoundedRectangle(26.dp)).clip(RoundedRectangle(26.dp)).background(surface).width(328.dp).padding(10.dp),
+                            Modifier.shadow(8.dp, s, ambientColor = shadowAmbient, spotColor = shadowSpot)
+                                .clip(s).background(surface).border(0.75.dp, palette.rule, s).width(328.dp).padding(10.dp),
                         ) {
                             EmojiGrid(chosen.ifEmpty { quick[0] }, onChoose = pickEmoji)
                         }
                     } else {
+                        val s = Capsule()
                         Row(
-                            Modifier.shadow(16.dp, Capsule()).clip(Capsule()).background(surface).padding(horizontal = 6.dp, vertical = 5.dp),
+                            Modifier.shadow(8.dp, s, ambientColor = shadowAmbient, spotColor = shadowSpot)
+                                .clip(s).background(surface).border(0.75.dp, palette.rule, s).padding(horizontal = 6.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val list = if (chosen.isEmpty() || quick.any { sameEmoji(it, chosen) }) quick else quick.dropLast(1) + chosen
@@ -240,7 +296,7 @@ fun MessageMenu(
                                     Alignment.Center,
                                 ) {
                                     Box(Modifier.size(40.dp).clip(CircleShape).background(if (on) palette.fill else Color.Transparent), Alignment.Center) {
-                                        Text(emoji, style = Type.body.copy(fontSize = 26.sp, lineHeight = 32.sp))
+                                        Text(colorEmoji(emoji), style = Type.body.copy(fontSize = 26.sp, lineHeight = 32.sp))
                                     }
                                 }
                             }
@@ -260,30 +316,35 @@ fun MessageMenu(
             }
         }
 
-        // Action bar directly below the lifted bubble (clamped above keyboard / navigation bar)
-        val actionsY = (curTop + bubbleHeight + gapPx).coerceAtMost((screenH - bottomInset - padPx - actionsHeight).coerceAtLeast(statusTop + padPx))
+        // Action bar directly below the lifted bubble (clamped above keyboard / navigation bar).
+        val maxActionsTop = (screenH - bottomInset - padPx - actionsHeight).coerceAtLeast(statusTop + padPx)
         Box(
             Modifier.fillMaxWidth()
-                .offset { IntOffset(0, actionsY) }
+                .offset {
+                    val curTop = rawTop + dy * progress()
+                    IntOffset(0, (curTop.roundToInt() + bubbleHeight + gapPx).coerceAtMost(maxActionsTop))
+                }
                 .padding(horizontal = 14.dp)
                 .onSizeChanged { actionsHeight = it.height }
                 .graphicsLayer {
-                    val v = progress.coerceIn(0f, 1.15f)
-                    alpha = (v * 1.45f).coerceIn(0f, 1f)
-                    translationY = (1f - v) * -14.dp.toPx()
-                    val sc = 0.88f + 0.12f * v
+                    val v = progress().coerceIn(0f, 1.12f)
+                    alpha = (v * 1.6f).coerceIn(0f, 1f)
+                    translationY = (1f - v) * -12.dp.toPx()
+                    val sc = 0.9f + 0.1f * v
                     scaleX = sc
                     scaleY = sc
                     transformOrigin = TransformOrigin(0.5f, 0f)
                 },
             contentAlignment = Alignment.TopCenter,
         ) {
+            val s = RoundedRectangle(28.dp)
             Row(
                 Modifier.widthIn(max = 520.dp)
                     .fillMaxWidth()
-                    .shadow(18.dp, RoundedRectangle(28.dp))
-                    .clip(RoundedRectangle(28.dp))
+                    .shadow(8.dp, s, ambientColor = shadowAmbient, spotColor = shadowSpot)
+                    .clip(s)
                     .background(surface)
+                    .border(0.75.dp, palette.rule, s)
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 Arrangement.spacedBy(2.dp),
                 Alignment.CenterVertically,

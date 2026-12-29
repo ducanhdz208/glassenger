@@ -153,8 +153,13 @@ func (e *Engine) fetchOpen(ctx context.Context, chat, id string, about details, 
 		return errNotConnected
 	}
 	address, renewed := about.Play, false
-	if address == "" { // stored before 1.3.0; of a picture the smaller one is good enough
-		_ = e.store.db.QueryRow(`SELECT url FROM orbit_messages WHERE chat = ? AND id = ? AND kind IN ('Photo', 'GIF', 'Sticker')`, number(chat), id).Scan(&address)
+	if address == "" {
+		// Try renewing full-res PlayableUrl / PreviewUrlLarge once for older stored photos; fall back to stored preview URL if unavailable.
+		if fresh, err := e.renewed(ctx, client, chat, id, "play"); err == nil && fresh != "" {
+			address, renewed = fresh, true
+		} else {
+			_ = e.store.db.QueryRow(`SELECT url FROM orbit_messages WHERE chat = ? AND id = ? AND kind IN ('Photo', 'GIF', 'Sticker')`, number(chat), id).Scan(&address)
+		}
 	}
 	if address == "" || expired(address, time.Now()) {
 		var err error
