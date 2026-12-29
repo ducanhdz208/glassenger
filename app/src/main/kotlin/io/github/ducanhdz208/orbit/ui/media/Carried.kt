@@ -22,6 +22,7 @@ class Carry(
     private val onPlayVideo: (Message, String) -> Unit = { _, _ -> },
 ) {
     fun tap(message: Message) {
+        if (message.isGif) return
         when (message.kind) {
             Message.VOICE -> app.voices.toggle(chat.id, message) { voiceAfter(messages(), it) }
             Message.VIDEO, Message.FILE -> openCarried(message)
@@ -52,9 +53,10 @@ class Carry(
 
 @Composable
 fun Carried(carry: Carry, chat: Chat, message: Message, shape: Shape, onMenu: () -> Unit) {
-    when (message.kind) {
-        Message.VOICE -> VoiceBubble(message, shape, onMenu) { carry.tap(message) }
-        Message.VIDEO -> VideoBubble(chat, message, shape, onMenu) { carry.tap(message) }
-        Message.FILE -> FileBubble(chat, message, shape, onMenu) { carry.tap(message) }
+    when {
+        message.isGif -> GifBubble(chat, message, shape, onMenu)
+        message.kind == Message.VOICE -> VoiceBubble(message, shape, onMenu) { carry.tap(message) }
+        message.kind == Message.VIDEO -> VideoBubble(chat, message, shape, onMenu) { carry.tap(message) }
+        message.kind == Message.FILE -> FileBubble(chat, message, shape, onMenu) { carry.tap(message) }
     }
 }

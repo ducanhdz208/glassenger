@@ -97,6 +97,10 @@ func kindOfBlob(blob *table.LSInsertBlobAttachment) string {
 	case table.AttachmentTypeEphemeralImage, table.AttachmentTypeEphemeralVideo:
 		return kindOnce
 	}
+	mime := strings.ToLower(firstOf(blob.PlayableUrlMimeType, blob.AttachmentMimeType))
+	if mime == "image/gif" || mime == "image/webp" || (strings.HasPrefix(strings.ToLower(blob.Filename), "gif-") && (mime == "" || strings.HasPrefix(mime, "image/"))) {
+		return kindGIF
+	}
 	return kindFile
 }
 
@@ -106,10 +110,11 @@ func pictureOfBlob(blob *table.LSInsertBlobAttachment) string {
 	case kindPhoto:
 		return anyAddress(blob.PreviewUrl, blob.PreviewUrlFallback, blob.PlayableUrl, blob.PlayableUrlFallback)
 	case kindGIF:
-		if playable := anyAddress(blob.PlayableUrl, blob.PlayableUrlFallback); playable != "" && strings.HasPrefix(blob.PlayableUrlMimeType, "image/") {
+		mime := strings.ToLower(firstOf(blob.PlayableUrlMimeType, blob.AttachmentMimeType))
+		if playable := anyAddress(blob.PlayableUrl, blob.PlayableUrlFallback); playable != "" && (mime == "" || strings.HasPrefix(mime, "image/")) {
 			return playable
 		}
-		return anyAddress(blob.PreviewUrl, blob.PreviewUrlFallback)
+		return anyAddress(blob.PreviewUrl, blob.PreviewUrlFallback, blob.PlayableUrl, blob.PlayableUrlFallback)
 	case kindVideo:
 		return anyAddress(blob.PreviewUrl, blob.PreviewUrlFallback)
 	}

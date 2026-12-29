@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.4.1 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.4.2 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -67,6 +67,18 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.4.2
+
+Fixes from real-device testing on 1.4.1:
+- **Animated GIF / WebP support** (`engine/details.go`, `engine/media.go`, `libs.versions.toml`, `app/build.gradle.kts`, `OrbitApp.kt`, `core/Model.kt`, `ui/media/Carried.kt`, `ui/media/MediaBubbles.kt`, `Conversation.kt`):
+  - Added `coil-gif` (`AnimatedImageDecoder.Factory()`) to the singleton `ImageLoader` so animated `.gif` and `.webp` play natively in `AsyncImage`.
+  - Classified `image/gif`, `image/webp`, and `gif-*` attachments as `kindGIF` in both open chats (`details.go`) and E2EE `DocumentMessage`s (`media.go`, preserving `DocLock` -> `whatsmeow.MediaDocument` decryption key).
+  - Added `Message.isGif` + inline `GifBubble` so both new GIFs and already-stored `gif-*` `WEBP` file attachments render inline and animate (with muted looping `TextureView` playback for MP4 GIFs, and hiding duplicate filename bubbles).
+- **Smooth chat enter/exit & crisp text rendering** (`Root.kt`, `EngineMessenger.kt`, `core/Model.kt`, `Conversation.kt`, `ChatDress.kt`, `ChatGround.kt`, `Motion.kt`, `Type.kt`):
+  - Kept `Home` permanently mounted inside `SharedTransitionLayout` (skipping GPU draw via `drawWithContent` while fully covered) and switched `Modifier.flies()` to `sharedElementWithCallerManagedVisibility` so pressing Back never rebuilds `Home` from scratch, and removed `scaleIn`/`scaleOut` over `layerBackdrop` textures (which caused both stutter and fractional-scale text blur).
+  - Added a 12-chat in-memory LRU cache (`cachedMessages` / `cachedReaders`) in `EngineMessenger` so reopening chats renders bubbles on frame 0 with zero mid-transition pop-in, and disabled `animateItem` fade-ins on initial load.
+  - Removed `PixelCopy` `repaint` on chat theme load (`ChatDress.kt`), removed redundant double `CompositingStrategy.Offscreen` on `ChatGround.kt`, guarded `Repainting` with `try/finally`, added `700` weight to `TextFace` (`Type.kt`), and tightened `Whisper` shadow from `blurRadius = 7f` to `2f`.
 
 ## New in 1.4.1
 

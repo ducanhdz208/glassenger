@@ -82,7 +82,7 @@ fun ChatGround(look: ChatLook, modifier: Modifier = Modifier) {
     val palette = LocalPalette.current
     val tint = LocalTint.current
     val dress = LocalDress.current
-    val whole = modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.background(palette.ground)
+    val whole = modifier.fillMaxSize().background(palette.ground)
     when (look.scene) {
         Scene.PLAIN -> Box(whole)
         Scene.THEME -> if (dress.theme != null && dress.ground != null) ThemeGround(dress.theme, dress.ground, dress.ground === dress.theme.dark, whole) else Box(whole)

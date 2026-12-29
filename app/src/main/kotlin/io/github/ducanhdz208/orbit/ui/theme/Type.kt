@@ -21,7 +21,7 @@ private fun inter(vararg weights: Int, opticalSize: Float) = FontFamily(
     },
 )
 
-private val TextFace = inter(400, 500, 600, opticalSize = 14f)
+private val TextFace = inter(400, 500, 600, 700, opticalSize = 14f)
 private val DisplayFace = inter(500, 600, 700, opticalSize = 32f)
 
 private fun text(size: Int, leading: Int, weight: Int = 400, tracking: Double = -0.011) =

@@ -219,10 +219,23 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         }
     }
 
+    private val messageCache = object : LinkedHashMap<String, List<Message>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Message>>?) = size > 12
+    }
+    private val readerCache = object : LinkedHashMap<String, List<Reader>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Reader>>?) = size > 12
+    }
+
+    override fun cachedMessages(chat: String): List<Message>? = synchronized(messageCache) { messageCache[chat] }
+
+    override fun cachedReaders(chat: String): List<Reader> = synchronized(readerCache) { readerCache[chat].orEmpty() }
+
     override fun messages(chat: String, limit: Int): Flow<List<Message>> =
         news.filter { it == chat }.onStart { emit(chat) }.conflate()
             .transform {
-                emit(json.decodeFromString<List<Message>>(engine.await().messages(chat, limit.toLong())))
+                val list = json.decodeFromString<List<Message>>(engine.await().messages(chat, limit.toLong()))
+                synchronized(messageCache) { messageCache[chat] = list }
+                emit(list)
                 delay(60)
             }
             .distinctUntilChanged().flowOn(Dispatchers.IO)
@@ -230,7 +243,9 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override fun readers(chat: String): Flow<List<Reader>> =
         news.filter { it == chat }.onStart { emit(chat) }.conflate()
             .transform {
-                emit(json.decodeFromString<List<Reader>>(engine.await().readers(chat)))
+                val list = json.decodeFromString<List<Reader>>(engine.await().readers(chat))
+                synchronized(readerCache) { readerCache[chat] = list }
+                emit(list)
                 delay(60)
             }
             .distinctUntilChanged().flowOn(Dispatchers.IO)
@@ -511,6 +526,8 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             me.value = Me()
             friends.value = emptyList()
             themes.value = emptyMap()
+            synchronized(messageCache) { messageCache.clear() }
+            synchronized(readerCache) { readerCache.clear() }
         }
     }
 

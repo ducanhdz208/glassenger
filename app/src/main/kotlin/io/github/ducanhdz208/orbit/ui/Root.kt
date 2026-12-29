@@ -61,6 +61,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,7 +79,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Lets the orb that was tapped fly into the chat, and back. */
-class Flight(val stage: SharedTransitionScope, val scene: AnimatedVisibilityScope, val chat: String?, val home: Boolean)
+class Flight(val stage: SharedTransitionScope, val chat: String?, val home: Boolean, val inChat: Boolean)
 
 val LocalFlight = staticCompositionLocalOf<Flight?> { null }
 
@@ -96,8 +97,9 @@ fun Modifier.flies(chat: String): Modifier {
     val flight = LocalFlight.current
     if (flight == null || flight.chat != chat) return this
     // On the way home it takes its time and swings a little into its place.
-    val path = remember(flight.home) { if (flight.home) spring<Rect>(0.76f, 260f) else spring(0.86f, 420f) }
-    return with(flight.stage) { this@flies.sharedElement(rememberSharedContentState(chat), flight.scene, boundsTransform = { _, _ -> path }) }
+    val path = remember(flight.home) { if (flight.home) spring<Rect>(0.78f, 280f) else spring(0.86f, 420f) }
+    val visible = if (flight.inChat) !flight.home else flight.home
+    return with(flight.stage) { this@flies.sharedElementWithCallerManagedVisibility(rememberSharedContentState(chat), visible = visible, boundsTransform = { _, _ -> path }) }
 }
 
 @Composable
@@ -191,26 +193,35 @@ private fun Pages(account: String) {
 
     Box(Modifier.fillMaxSize()) {
     SharedTransitionLayout(Modifier.fillMaxSize().background(LocalPalette.current.ground)) {
+        val homeCovered = open != null && motion.currentState == open && motion.targetState == open
+        CompositionLocalProvider(
+            LocalFlight provides Flight(this@SharedTransitionLayout, flying, open == null, inChat = false),
+            LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey,
+        ) {
+            // Keep Home mounted so returning from a chat is instant (zero recomposition), skipping GPU draw while fully covered.
+            Box(
+                Modifier.fillMaxSize()
+                    .drawWithContent { if (!homeCovered) drawContent() }
+                    .onTouch { if (open == null) flying = null },
+            ) {
+                Home(chats, open == null && motion.currentState == null) { chat ->
+                    flying = chat.id
+                    open = chat.id
+                }
+            }
+        }
         rememberTransition(motion, "pages").AnimatedContent(
             transitionSpec = {
-                if (targetState != null) fadeIn(tween(TRAVEL)) togetherWith fadeOut(tween(TRAVEL / 3))
-                // Slower than the way in: the chat sinks back while the list rises to meet it.
-                else (fadeIn(tween(HOME)) + scaleIn(spring(0.82f, 290f), 0.94f)) togetherWith (fadeOut(tween(HOME * 2 / 3)) + scaleOut(spring(0.9f, 290f), 0.9f))
+                if (targetState != null) fadeIn(tween(TRAVEL)) togetherWith fadeOut(tween(TRAVEL / 2))
+                else fadeIn(tween(1)) togetherWith fadeOut(tween(HOME * 2 / 3))
             },
         ) { id ->
-            CompositionLocalProvider(
-                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying, open == null), LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey,
-            ) {
-                saved.SaveableStateProvider(id ?: "home") {
-                    if (id == null) {
-                        // An orb on its way home aims at its row. When a finger comes down, to move the list or to change the tab, it takes its place there at once.
-                        Box(Modifier.fillMaxSize().onTouch { if (open == null) flying = null }) {
-                            Home(chats, open == null && motion.currentState == null) { chat ->
-                                flying = chat.id
-                                open = chat.id
-                            }
-                        }
-                    } else {
+            if (id != null) {
+                CompositionLocalProvider(
+                    LocalFlight provides Flight(this@SharedTransitionLayout, flying, open == null, inChat = true),
+                    LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey,
+                ) {
+                    saved.SaveableStateProvider(id) {
                         val chat = chatOf(id)
                         ChatDress(chat, covered = info || open != id) {
                             Conversation(chat, { info = true }) { open = null }

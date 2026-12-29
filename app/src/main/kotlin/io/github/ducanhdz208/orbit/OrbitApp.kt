@@ -5,6 +5,7 @@ import io.github.ducanhdz208.orbit.call.CallBrowser
 import io.github.ducanhdz208.orbit.call.CallLine
 import coil3.SingletonImageLoader
 import coil3.ImageLoader
+import coil3.gif.AnimatedImageDecoder
 import java.time.ZoneId
 import java.time.Instant
 import android.widget.Toast
@@ -183,6 +184,7 @@ class OrbitApp : Application() {
             SingletonImageLoader.setSafe { ImageLoader.Builder(it).diskCache(null).build() }
             return
         }
+        SingletonImageLoader.setSafe { ImageLoader.Builder(it).components { add(AnimatedImageDecoder.Factory()) }.build() }
         ringer
         line
         registerActivityLifecycleCallbacks(visitors)

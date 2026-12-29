@@ -49,15 +49,19 @@ type media struct {
 	Key    []byte `json:"key,omitempty"`
 	SHA    []byte `json:"sha,omitempty"`
 	Enc    []byte `json:"enc,omitempty"`
-	Still  []byte `json:"still,omitempty"` // a small picture that came with a video
-	Poster *media `json:"poster,omitempty"`
-	Width  int64  `json:"-"`
-	Height int64  `json:"-"`
+	Still   []byte `json:"still,omitempty"` // a small picture that came with a video
+	Poster  *media `json:"poster,omitempty"`
+	DocLock bool   `json:"doc_lock,omitempty"` // sent as DocumentMessage (uses MediaDocument key) even when shown as GIF
+	Width   int64  `json:"-"`
+	Height  int64  `json:"-"`
 	details
 }
 
 // lock is what the key of a file is made for. Whoever takes another one can't open it.
 func (m *media) lock() whatsmeow.MediaType {
+	if m.DocLock {
+		return whatsmeow.MediaDocument
+	}
 	switch m.Kind {
 	case mediaVideo, mediaGIF:
 		return whatsmeow.MediaVideo
@@ -132,6 +136,17 @@ func openMedia(content *waConsumerApplication.ConsumerApplication_Content, files
 	found.Path, found.Key, found.SHA, found.Enc = whole.GetDirectPath(), whole.GetMediaKey(), whole.GetFileSHA256(), whole.GetFileEncSHA256()
 	about := transport.GetAncillary()
 	found.Object, found.Mime, found.Size = about.GetObjectID(), about.GetMimetype(), int64(about.GetFileLength())
+	if found.Kind == mediaFile {
+		lowerMime := strings.ToLower(found.Mime)
+		lowerName := strings.ToLower(found.Name)
+		if lowerMime == "image/gif" || lowerMime == "image/webp" || (strings.HasPrefix(lowerName, "gif-") && (lowerMime == "" || strings.HasPrefix(lowerMime, "image/"))) {
+			found.Kind = mediaGIF
+			found.DocLock = true
+			if found.Mime == "" {
+				found.Mime = "image/webp"
+			}
+		}
+	}
 	if found.Kind == mediaVideo || found.Kind == mediaGIF {
 		found.Still = about.GetThumbnail().GetJPEGThumbnail()
 		if small := about.GetThumbnail().GetDownloadableThumbnail(); small.GetDirectPath() != "" && len(small.GetMediaKey()) > 0 {

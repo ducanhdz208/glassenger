@@ -57,9 +57,6 @@ fun ChatDress(chat: Chat, covered: Boolean, content: @Composable () -> Unit) {
 fun rememberDress(chat: Chat, gently: Boolean) = run {
     val look = lookOf(chat.id)
     val now = Wear(themeOf(chat), chat.themeColor, look.tint, look.scene)
-    var shown by remember(chat.id) { mutableStateOf(now) }
-    val repaint = LocalRepaint.current
-    LaunchedEffect(now, gently) { if (now != shown) if (gently) repaint { shown = now } else shown = now }
     val around = LocalPalette.current
-    remember(shown, around) { dressOf(shown.theme, shown.color, shown.tint, shown.scene, around) }
+    remember(now, around) { dressOf(now.theme, now.color, now.tint, now.scene, around) }
 }

@@ -188,11 +188,20 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val today = LocalDate.now(zone)
 
     var limit by rememberSaveable { mutableIntStateOf(PAGE) }
-    val messages by remember(chat.id, limit) { messenger.messages(chat.id, limit) }.collectAsState(null)
+    val initialMessages = remember(chat.id) { messenger.cachedMessages(chat.id) }
+    val messages by remember(chat.id, limit) { messenger.messages(chat.id, limit) }.collectAsState(initialMessages)
     // The list grows from the bottom up, so the latest line comes first.
-    var shown by remember { mutableStateOf<List<Line>>(emptyList()) }
+    var shown by remember(chat.id) { mutableStateOf(initialMessages?.let { Talk.lines(it, zone, today).asReversed() }.orEmpty()) }
     messages?.let { now -> shown = remember(now, today) { Talk.lines(now, zone, today).asReversed() } }
-    val readers by remember(chat.id) { messenger.readers(chat.id) }.collectAsState(emptyList())
+    // Avoid animating 20 bubbles in mid-transition when a chat first loads; only animate subsequent arrivals.
+    var animateRows by remember(chat.id) { mutableStateOf(false) }
+    LaunchedEffect(chat.id, messages != null) {
+        if (messages != null && !animateRows) {
+            delay(260)
+            animateRows = true
+        }
+    }
+    val readers by remember(chat.id) { messenger.readers(chat.id) }.collectAsState(remember(chat.id) { messenger.cachedReaders(chat.id) })
     val info by remember(chat.id) { messenger.info(chat.id) }.collectAsState(ChatInfo())
     val typing by messenger.typing.collectAsStateWithLifecycle()
     val typists by messenger.typists.collectAsStateWithLifecycle()
@@ -363,9 +372,10 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                     }
                 }
                 items(shown, { it.key }, { it::class }) { line ->
+                    val itemAnim = if (animateRows) Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 480f), fadeOutSpec = tween(120)) else Modifier
                     when (line) {
-                        is Line.Pause -> Box(Modifier.animateItem().fillMaxWidth().padding(top = line.gap.dp), Alignment.Center) { Aside(line.label) }
-                        is Line.Said -> Box(Modifier.liftedBy(hearts, line.key).animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 480f), fadeOutSpec = tween(120))) {
+                        is Line.Pause -> Box(itemAnim.fillMaxWidth().padding(top = line.gap.dp), Alignment.Center) { Aside(line.label) }
+                        is Line.Said -> Box(Modifier.liftedBy(hearts, line.key).then(itemAnim)) {
                             Said(
                                 chat = chat,
                                 line = line,
@@ -864,7 +874,7 @@ private fun MessageBubbleContent(
     if (message.kind == Message.LINK || message.kind == Message.CALL) Shared(message, address, shape) else {
         if (message.carries) Carried(carry, chat, message, shape, onMenu)
         else if (message.url.isNotEmpty()) Photo(message, address, shape, photoHidden, onPhotoBounds)
-        if (message.text.isNotEmpty() && !(message.kind == Message.FILE && message.text == message.name)) Words(message, shape)
+        if (message.text.isNotEmpty() && !((message.kind == Message.FILE || message.isGif) && message.text == message.name)) Words(message, shape)
         else if (message.url.isEmpty() && !message.carries) Text(
             message.kind, Modifier.clip(shape).background(if (LocalBusy.current) palette.bubble else palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, LocalPalette.current.secondary,
         )
@@ -930,8 +940,8 @@ private fun Whisper(text: String, modifier: Modifier = Modifier, bold: Boolean =
     val busy = LocalBusy.current
     val style = remember(palette, busy, bold) {
         Type.caption.copy(
-            fontWeight = FontWeight(if (bold) 680 else if (busy) 500 else 400),
-            shadow = if (busy) Shadow(palette.ground.copy(alpha = 0.75f), blurRadius = 7f) else null,
+            fontWeight = if (bold) FontWeight.SemiBold else if (busy) FontWeight.Medium else FontWeight.Normal,
+            shadow = if (busy) Shadow(palette.ground.copy(alpha = 0.65f), Offset(0f, 0.5f), blurRadius = 2f) else null,
         )
     }
     Text(text, modifier, style, if (busy) palette.ink else palette.secondary, align)

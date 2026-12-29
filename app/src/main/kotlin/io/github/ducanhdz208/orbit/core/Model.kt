@@ -101,11 +101,14 @@ data class Message(
     /** The picture is encrypted, and [Messenger.media] opens it. */
     val isSecret: Boolean get() = url.startsWith("orbit:")
 
+    /** Animated GIF/WebP, including ones Messenger delivered as a file attachment. */
+    val isGif: Boolean get() = kind == GIF || (kind == FILE && (mime.equals("image/gif", true) || mime.equals("image/webp", true) || (name.startsWith("gif-", true) && (mime.isEmpty() || mime.startsWith("image/", true)))))
+
     /** It carries something that has a look of its own, see ui/media. */
-    val carries: Boolean get() = kind == VOICE || kind == VIDEO || kind == FILE
+    val carries: Boolean get() = kind == VOICE || kind == VIDEO || kind == FILE || kind == GIF
 
     /** The words, without the name of a file that stands in their place. */
-    val words: String get() = if (kind == FILE && text == name) "" else text
+    val words: String get() = if ((kind == FILE || isGif) && text == name) "" else text
 
     /** What stands above an answer to a note or a story. Whose it is follows from who answers. */
     val answered: String get() {
@@ -235,8 +238,14 @@ interface Messenger : Telling, Themes, Carrier, Manage {
 
     fun messages(chat: String, limit: Int): Flow<List<Message>>
 
+    /** Last known messages for [chat] in memory, so reopening a chat renders immediately on frame 0. */
+    fun cachedMessages(chat: String): List<Message>? = null
+
     /** Everybody else in the chat who has read anything. */
     fun readers(chat: String): Flow<List<Reader>>
+
+    /** Last known readers for [chat] in memory. */
+    fun cachedReaders(chat: String): List<Reader> = emptyList()
 
     /** The chats in which somebody is typing. */
     val typing: StateFlow<Set<String>>

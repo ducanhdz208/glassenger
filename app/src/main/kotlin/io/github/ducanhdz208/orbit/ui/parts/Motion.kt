@@ -260,13 +260,16 @@ fun Repainting(content: @Composable () -> Unit) {
     val repaint = remember(view) {
         { change: () -> Unit ->
             scope.launch {
-                val picture = photograph(view.context as? Activity, view.width, view.height)
-                left.snapTo(1f)
-                old = picture?.asImageBitmap()
-                change()
-                delay(160) // Android tells about light and dark a moment later
-                left.animateTo(0f, tween(360))
-                old = null
+                try {
+                    val picture = photograph(view.context as? Activity, view.width, view.height)
+                    left.snapTo(1f)
+                    old = picture?.asImageBitmap()
+                    change()
+                    delay(160) // Android tells about light and dark a moment later
+                    left.animateTo(0f, tween(360))
+                } finally {
+                    old = null
+                }
             }
             Unit
         }

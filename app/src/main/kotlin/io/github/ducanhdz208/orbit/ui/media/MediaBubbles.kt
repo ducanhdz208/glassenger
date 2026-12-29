@@ -1,8 +1,11 @@
 package io.github.ducanhdz208.orbit.ui.media
 
 import android.content.Intent
+import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.net.Uri
+import android.view.Surface
+import android.view.TextureView
 import android.widget.MediaController
 import android.widget.Toast
 import android.widget.VideoView
@@ -29,7 +32,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +74,136 @@ import io.github.ducanhdz208.orbit.ui.theme.ownWords
 import io.github.ducanhdz208.orbit.ui.theme.theirBubble
 import kotlinx.coroutines.launch
 import java.io.File
+
+/** An animated GIF or WebP message: animates image GIFs/WebPs via Coil AnimatedImageDecoder and loops MP4 GIFs silently via TextureView. */
+@Composable
+fun GifBubble(
+    chat: Chat,
+    message: Message,
+    shape: Shape,
+    onMenu: () -> Unit,
+) {
+    val app = LocalContext.current.orbit
+    val palette = LocalPalette.current
+    val isVideoGif = message.mime.startsWith("video/", ignoreCase = true)
+    val posterAddr = if (message.url.isNotEmpty()) rememberAddress(chat, message) else null
+    var downloaded by remember(message.id) { mutableStateOf<String?>(null) }
+    var failed by remember(message.id) { mutableStateOf(false) }
+    var tries by remember(message.id) { mutableIntStateOf(0) }
+    var ratio by remember(message.id, message.width, message.height) {
+        mutableFloatStateOf(
+            if (message.width > 0 && message.height > 0) (message.width / message.height.toFloat()).coerceIn(0.55f, 2.2f) else 1.25f,
+        )
+    }
+
+    val needsFileFetch = isVideoGif || message.url.isEmpty()
+    LaunchedEffect(chat.id, message.id, needsFileFetch, tries) {
+        if (!needsFileFetch || downloaded != null) return@LaunchedEffect
+        failed = false
+        val fetched = app.messenger.file(chat.id, message.id)
+        if (fetched.path != null) downloaded = fetched.path else failed = true
+    }
+
+    val wide = if (ratio >= 1f) 232.dp else (260.dp * ratio).coerceIn(148.dp, 224.dp)
+    val imageUrl = when {
+        isVideoGif -> posterAddr?.value
+        message.url.isNotEmpty() -> posterAddr?.value
+        downloaded != null -> "file://$downloaded"
+        else -> null
+    }
+
+    Box(
+        Modifier.width(wide)
+            .aspectRatio(ratio)
+            .clip(shape)
+            .background(palette.fill)
+            .border(0.7.dp, palette.rule, shape)
+            .combinedClickable(
+                onLongClick = onMenu,
+                onClick = {
+                    if (failed) tries++
+                    else if (posterAddr != null && posterAddr.value == "") posterAddr.again()
+                },
+            ),
+        Alignment.Center,
+    ) {
+        if (!imageUrl.isNullOrEmpty()) {
+            AsyncImage(
+                rememberPicture(imageUrl),
+                "GIF",
+                Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onSuccess = { state ->
+                    if (message.width <= 0 || message.height <= 0) {
+                        val sz = state.painter.intrinsicSize
+                        if (sz.width > 0f && sz.height > 0f) ratio = (sz.width / sz.height).coerceIn(0.55f, 2.2f)
+                    }
+                },
+            )
+        }
+        if (isVideoGif && downloaded != null) {
+            LoopingGifVideo(downloaded!!, Modifier.fillMaxSize())
+        }
+        if (imageUrl.isNullOrEmpty() && (!isVideoGif || downloaded == null)) {
+            Text(
+                if (failed || posterAddr?.value == "") "Tap to load GIF" else "Loading GIF…",
+                style = Type.footnote,
+                color = palette.secondary,
+            )
+        }
+        Box(
+            Modifier.align(Alignment.BottomStart)
+                .padding(8.dp)
+                .clip(Capsule())
+                .background(Color.Black.copy(alpha = 0.52f))
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+        ) {
+            Text("GIF", style = Type.caption, color = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun LoopingGifVideo(path: String, modifier: Modifier) {
+    val playerRef = remember(path) { mutableStateOf<MediaPlayer?>(null) }
+    DisposableEffect(path) {
+        onDispose {
+            runCatching { playerRef.value?.release() }
+            playerRef.value = null
+        }
+    }
+    AndroidView(
+        factory = { ctx ->
+            TextureView(ctx).apply {
+                isOpaque = false
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                        runCatching {
+                            val mp = MediaPlayer().apply {
+                                setDataSource(path)
+                                setSurface(Surface(st))
+                                isLooping = true
+                                setVolume(0f, 0f)
+                                setOnPreparedListener { start() }
+                                prepareAsync()
+                            }
+                            playerRef.value = mp
+                        }
+                    }
+
+                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) = Unit
+                    override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                        runCatching { playerRef.value?.release() }
+                        playerRef.value = null
+                        return true
+                    }
+                }
+            }
+        },
+        modifier = modifier,
+    )
+}
 
 /** A video message in the chat: poster thumbnail, duration pill, download progress, and tap-to-play. */
 @Composable
