@@ -92,6 +92,11 @@ dependencies {
     implementation(libs.kyant.shapes)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
+    implementation(libs.camera.core)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+    implementation(libs.camera.extensions)
     implementation(libs.profileinstaller)
 
     testImplementation("org.json:json:20250517")

@@ -1,6 +1,11 @@
 package io.github.ducanhdz208.orbit.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -90,6 +95,7 @@ internal fun Composer(
     onClearReply: () -> Unit,
     onCancelEdit: () -> Unit,
     onPhotos: () -> Unit,
+    onCamera: () -> Unit,
     onWriting: (Boolean) -> Unit,
     emoji: String,
     modifier: Modifier,
@@ -97,8 +103,12 @@ internal fun Composer(
     onSend: (String) -> Unit,
 ) {
     val palette = LocalPalette.current
-    val app = LocalContext.current.orbit
+    val context = LocalContext.current
+    val app = context.orbit
     val haptics = LocalHapticFeedback.current
+    val askCamera = rememberLauncherForActivityResult(RequestPermission()) { granted ->
+        if (granted) onCamera() else Toast.makeText(context, "Camera permission is needed to take a photo", Toast.LENGTH_SHORT).show()
+    }
     val account = app.accounts.seat.value.key
     val ready by remember(draft, pictures, editing) { derivedStateOf { draft.text.isNotBlank() || (editing == null && pictures.isNotEmpty()) } }
     val activeMention by remember(draft, editing) {
@@ -181,7 +191,18 @@ internal fun Composer(
                 }
                 if (editing == null) ChosenPictures(pictures, !panel.open)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (editing == null) Box(Modifier.align(Alignment.Bottom)) { PictureButton(panel, pictures, onPhotos) }
+                    if (editing == null) Row(Modifier.align(Alignment.Bottom), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(40.dp, 54.dp)
+                                .clickable(null, null, role = Role.Button) {
+                                    if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) onCamera()
+                                    else askCamera.launch(Manifest.permission.CAMERA)
+                                }
+                                .semantics { contentDescription = "Take photo" },
+                            Alignment.CenterEnd,
+                        ) { Icon(Icons.Camera, null, size = 23.dp, color = LocalPalette.current.control) }
+                        PictureButton(panel, pictures, onPhotos)
+                    }
                     BasicTextField(
                         draft,
                         Modifier.weight(1f).focusRequester(focusRequester).onFocusChanged { onWriting(it.isFocused) }

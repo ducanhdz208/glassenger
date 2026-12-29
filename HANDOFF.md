@@ -110,6 +110,17 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
   - Added `Step.OVERLAY` to notification setup so users can grant "Display over other apps", plus OriginOS/vendor note on `Step.CALLS` for Display on lock screen & Background pop-up.
   - When overlay permission is granted and the phone is locked or in background, `Ringer` wakes the screen briefly and launches `CallActivity` directly alongside the `CallStyle` full-screen notification.
 
+### Phase 4 — In-app multi-lens camera (done, committed, unit tests + demo APK built)
+- **Dependencies** (`gradle/libs.versions.toml`, `app/build.gradle.kts`, `AndroidManifest.xml`, `res/xml/file_paths.xml`):
+  - Added CameraX `1.7.0` (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`, `camera-extensions`).
+  - Added `FileProvider` (`${applicationId}.files`) for stock system camera capture fallback.
+- **In-app camera UI** (`CameraSheet.kt`, `Composer.kt`, `Conversation.kt`, `Icons.kt`):
+  - Discovers physical rear camera focal lengths via `Camera2CameraInfo` / `CameraManager` and exposes deduplicated optical lens pills (e.g. `0.5×`/`0.6×`, `1×`, `2×`, tele) within `[minZoomRatio..maxZoomRatio]`.
+  - Uses `CAPTURE_MODE_MAXIMIZE_QUALITY` + high-quality `Camera2Interop` ISP hints (`EDGE_MODE_HIGH_QUALITY`, `NOISE_REDUCTION_MODE_HIGH_QUALITY`, `COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY`) on `Standard`, plus a toggleable mode pill for vendor CameraX Extensions (`Auto`, `HDR`, `Night`) when available.
+  - Includes a `System` button launching the device's stock camera app directly via `TakePicture`.
+  - Supports 3D perspective `rotateY` flip transition (double-tap viewfinder or tap flip button), pinch-to-zoom, animated lens transitions, tap-to-focus ring, flash (`Auto` / `On` / `Off`), and instant review (`Retake` / `Add` / `Send`).
+  - Added `Camera`, `Flash`, and `FlashOff` icons and a camera button beside `PictureButton` in `Composer.kt`.
+
 ## New in 1.3.0
 
 Seven areas were begun at once and stopped halfway. What is listed here is merged, passes the tests of both sides and was seen in the made-up

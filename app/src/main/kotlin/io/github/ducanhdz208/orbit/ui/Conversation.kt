@@ -198,6 +198,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     var beginning by remember { mutableStateOf<String?>(null) }
     var bottom by remember { mutableIntStateOf(0) }
     var gallery by remember { mutableStateOf<Gallery?>(null) }
+    var cameraOpen by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<Pair<Message, Rect>?>(null) }
     var menuShape by remember { mutableStateOf<Shape>(RoundedCornerShape(20.dp)) }
     var forwarding by remember { mutableStateOf<Message?>(null) }
@@ -385,6 +386,12 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             onClearReply = { replying = null },
             onCancelEdit = { editing = null },
             onPhotos = openPhotos,
+            onCamera = {
+                if (panel.open) panel.close()
+                keyboard?.hide()
+                focus.clearFocus()
+                cameraOpen = true
+            },
             onWriting = { writing = it },
             emoji = look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } },
             modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).navigationBarsPadding().offset { IntOffset(0, -extraLift()) }.padding(horizontal = 12.dp).padding(bottom = 8.dp)
@@ -434,6 +441,12 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             },
         )
         ForwardSheet(chat.id, forwarding) { forwarding = null }
+        CameraSheet(
+            open = cameraOpen,
+            onAdd = { uri -> if (pictures.size < MOST_PICTURES) pictures += uri },
+            onSendNow = { uri -> sendPictures(app, chat.id, listOf(uri), "", replying?.id.orEmpty()); replying = null },
+            onClose = { cameraOpen = false },
+        )
     } }
     PhotoGalleryViewer(gallery) { gallery = null }
 }

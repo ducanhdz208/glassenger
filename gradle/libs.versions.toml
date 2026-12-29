@@ -10,6 +10,7 @@ serialization = "1.13.0"
 backdrop = "2.0.2"
 shapes = "1.2.1"
 coil = "3.7.0"
+camerax = "1.7.0"
 profileinstaller = "1.4.1"
 junit = "4.13.2"
 
@@ -29,6 +30,11 @@ kyant-shapes = { module = "io.github.kyant0:shapes", version.ref = "shapes" }
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+camera-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
+camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
+camera-extensions = { module = "androidx.camera:camera-extensions", version.ref = "camerax" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

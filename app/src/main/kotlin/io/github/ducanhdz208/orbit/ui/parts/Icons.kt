@@ -84,6 +84,15 @@ object Icons {
     val Share = icon("forward") { line("M15 7L20 12L15 17M19.5 12H9.5a5.5 5.5 0 0 0 -5.5 5.5V19", 2.2f) }
     val Unsend = icon("unsend") { line("M4 12a8 8 0 1 0 2.3 -5.6L4 8.7M4 4.5V8.8H8.3", 2.1f) }
     val Trash = icon("delete") { line("M4.5 7H19.5M9.5 4.2H14.5M7 7L7.8 19a1.6 1.6 0 0 0 1.6 1.5H14.6a1.6 1.6 0 0 0 1.6 -1.5L17 7M10.2 10.8V16.5M13.8 10.8V16.5", 2f) }
+    val Camera = icon("camera") {
+        line("M4 7.5h3.2L8.7 5h6.6l1.5 2.5H20a1.8 1.8 0 0 1 1.8 1.8v8.4a1.8 1.8 0 0 1 -1.8 1.8H4a1.8 1.8 0 0 1 -1.8 -1.8V9.3A1.8 1.8 0 0 1 4 7.5z", 2f)
+        line(circle(12f, 13.2f, 3.6f), 2f)
+    }
+    val Flash = icon("flash") { solid("M13.2 2.4L4.8 13.4h6.1l-1 8.2 9.3 -11.4h-6.2z") }
+    val FlashOff = icon("flash off") {
+        line("M13.2 2.4L9.2 7.6M16.2 11.4L19.2 10.2h-6.2l0.2 -7.8M4.8 13.4h6.1l-1 8.2 4.2 -5.2", 2f)
+        line("M4 4L20 20", 2.2f)
+    }
 }
 
 /** [label] is what a screen reader says; null when the words beside the icon say it already. */
