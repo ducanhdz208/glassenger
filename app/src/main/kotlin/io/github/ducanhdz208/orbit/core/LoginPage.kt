@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
+import java.util.Locale
 
 /** Reads addresses of Facebook's login page. */
 object LoginPage {
@@ -54,11 +55,17 @@ object LoginPage {
         return merged
     }
 
-    private val curlCookieFlag = Regex("""(?:-b|--cookie)\s+(['"])(.*?)\1""", RegexOption.DOT_MATCHES_ALL)
-    private val curlCookieHeader = Regex("""(?:-H|--header)\s+(['"])\s*cookie\s*:\s*(.*?)\1""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val cookiePrefix = Regex("""^cookie\s*:\s*""", RegexOption.IGNORE_CASE)
+    private val curlCookieFlag = Regex("""(?:-b|--cookie)\s+\$?(['"])(.*?)\1""", RegexOption.DOT_MATCHES_ALL)
+    private val curlCookieHeader = Regex("""(?:-H|--header)\s+\$?(['"])\s*cookie\s*:\s*(.*?)\1""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val cookieHeaderLine = Regex("""^\s*cookie\s*:\s*(.+)$""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
 
-    /** Parses cookies pasted as a JSON object/array, a browser DevTools cURL command, or a raw `Cookie:` header. */
+    /** Viewport meta content that forces desktop layout width (1024px) scaled cleanly to a phone of [widthDp] dp. */
+    fun desktopViewport(widthDp: Int): String {
+        val scale = if (widthDp <= 0) 0.35f else (widthDp / 1024f).coerceIn(0.25f, 1f)
+        return String.format(Locale.US, "width=1024, initial-scale=%.2f, minimum-scale=0.25, maximum-scale=3.0, user-scalable=yes", scale)
+    }
+
+    /** Parses cookies pasted as JSON, cURL, HTTP headers, DevTools table TSV, Netscape cookies.txt, or `k=v` lines. */
     fun parseCookiesInput(raw: String): Map<String, String> {
         val text = raw.trim()
         if (text.isEmpty()) return emptyMap()
@@ -79,10 +86,25 @@ object LoginPage {
                 if (parsed.isNotEmpty()) return parsed
             }
         }
-        val extracted = curlCookieFlag.find(text)?.groupValues?.get(2)
-            ?: curlCookieHeader.find(text)?.groupValues?.get(2)
-            ?: text.replaceFirst(cookiePrefix, "")
-        return cookies(extracted)
+        curlCookieFlag.find(text)?.groupValues?.get(2)?.let { return cookies(it) }
+        curlCookieHeader.find(text)?.groupValues?.get(2)?.let { return cookies(it) }
+        cookieHeaderLine.find(text)?.groupValues?.get(1)?.let { return cookies(it) }
+        if ('\t' in text) {
+            val parsed = LinkedHashMap<String, String>()
+            for (line in text.lineSequence()) {
+                val trimmed = line.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) continue
+                val cols = trimmed.split('\t')
+                val (name, value) = when {
+                    cols.size >= 7 && (cols[1].equals("TRUE", true) || cols[1].equals("FALSE", true)) -> cols[5].trim() to cols[6].trim()
+                    cols.size >= 2 -> cols[0].trim() to cols[1].trim()
+                    else -> continue
+                }
+                if (name.isNotEmpty() && value.isNotEmpty()) parsed[name] = value
+            }
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return cookies(*text.lines().toTypedArray())
     }
 
     /** The address without anything personal, for the technical log. */

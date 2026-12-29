@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.0.3 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.0.4 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -79,7 +79,7 @@ Copy technical log; lines with "Call:" are about calls).
 ## Things that cost time once
 
 - `go.mod` needs the same `replace` for `imroc/req/v3` as mautrix-meta has.
-- Login page and engine must use the same user agent (`Engine.browser()`). `m.facebook.com/login/` crashes inside Android WebView (`getElementsByTagName` TypeError), and Facebook's Passkey 2FA ("Try another way") can freeze in Android WebView; `LoginActivity` includes a **Cookies** import option (cURL / Cookie header / JSON) as a fallback.
+- Login page and engine must use the same user agent (`Engine.browser()`). Because Facebook serves desktop CSS while its modern Meta auth/2FA pages send `width=device-width`, `LoginActivity` rewrites `<meta name="viewport">` to a fit-to-width 1024px desktop viewport (`fitDesktop`) so 2FA pages and modals stay centered on screen. `m.facebook.com/login/` crashes inside Android WebView (`getElementsByTagName` TypeError); `LoginActivity` also includes a **Cookies** import fallback.
 - Facebook often gives pictures as a relative path `/messaging/lightspeed/media_fallback/…`, which needs the cookies: `detour.go`.
 - The picture address of a chat between two people is often dead; the person's own comes first.
 - A chat that was moved to encryption keeps its number. The old one must not overwrite the new one (`apply.go`, `moved`).

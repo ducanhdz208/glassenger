@@ -114,7 +114,8 @@ class LoginActivity : ComponentActivity() {
                         val at = LoginPage.plain(page.url.orEmpty())
                         if (at != jsErrorAt) {
                             jsErrorAt = at
-                            orbit.note("Login page: js error on $at")
+                            val kind = consoleMessage.message().orEmpty().substringBefore(':').filter { it.isLetter() || it == ' ' }.trim().take(32)
+                            orbit.note("Login page: js error ($kind) on $at")
                         }
                     }
                     return false
@@ -246,9 +247,20 @@ class LoginActivity : ComponentActivity() {
             return true
         }
 
-        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = look(url)
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            fitDesktop(view)
+            look(url)
+        }
 
-        override fun onPageFinished(view: WebView, url: String) = look(url)
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            fitDesktop(view)
+            look(url)
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            fitDesktop(view)
+            look(url)
+        }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) orbit.note("Login page error ${error.errorCode}: ${LoginPage.plain(request.url.toString())}")
@@ -259,6 +271,40 @@ class LoginActivity : ComponentActivity() {
             finish()
             return true
         }
+    }
+
+    /** Forces a 1024px desktop viewport scaled to fit the phone so desktop 2FA pages and modals never clip off-screen. */
+    private fun fitDesktop(view: WebView) {
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val widthDp = ((if (view.width > 0) view.width else resources.displayMetrics.widthPixels) / density).toInt()
+        val content = LoginPage.desktopViewport(widthDp)
+        view.evaluateJavascript(
+            """
+            (function(v){
+              var apply=function(){
+                var h=document.head||document.documentElement;
+                if(!h)return;
+                var ms=document.querySelectorAll('meta[name="viewport"]');
+                if(!ms.length){
+                  var n=document.createElement('meta');
+                  n.name='viewport';
+                  n.content=v;
+                  h.appendChild(n);
+                }else{
+                  for(var i=0;i<ms.length;i++){
+                    if(ms[i].getAttribute('content')!==v)ms[i].setAttribute('content',v);
+                  }
+                }
+              };
+              apply();
+              if(!window.__orbitVp&&document.head){
+                window.__orbitVp=new MutationObserver(apply);
+                window.__orbitVp.observe(document.head,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});
+              }
+            })('$content');
+            """.trimIndent(),
+            null,
+        )
     }
 
     /** The login is complete once Facebook lets somebody in and does not ask anything any more. */

@@ -251,7 +251,7 @@ class LoginPageTest {
     }
 
     @Test
-    fun `cookie input parses header, JSON object, JSON array, and curl formats`() {
+    fun `cookie input parses header, JSON object, JSON array, curl, headers block, and TSV formats`() {
         val expected = mapOf("c_user" to "123", "xs" to "a:b", "datr" to "d1")
         assertEquals(expected, LoginPage.parseCookiesInput("cookie: c_user=123; xs=a:b; datr=d1"))
         assertEquals(expected, LoginPage.parseCookiesInput("""{"c_user":"123","xs":"a:b","datr":"d1"}"""))
@@ -265,9 +265,36 @@ class LoginPageTest {
         )
         assertEquals(
             expected,
-            LoginPage.parseCookiesInput("curl 'https://www.facebook.com/' -H 'Cookie: c_user=123; xs=a:b; datr=d1'"),
+            LoginPage.parseCookiesInput("curl 'https://www.facebook.com/' -H \$'cookie: c_user=123; xs=a:b; datr=d1'"),
+        )
+        assertEquals(
+            expected,
+            LoginPage.parseCookiesInput("curl 'https://www.facebook.com/' -b \$'c_user=123; xs=a:b; datr=d1'"),
+        )
+        assertEquals(
+            expected,
+            LoginPage.parseCookiesInput("accept: text/html\ncookie: c_user=123; xs=a:b; datr=d1\nuser-agent: Mozilla/5.0"),
+        )
+        assertEquals(
+            expected,
+            LoginPage.parseCookiesInput("c_user=123\nxs=a:b\ndatr=d1"),
+        )
+        assertEquals(
+            expected,
+            LoginPage.parseCookiesInput("c_user\t123\t.facebook.com\t/\nxs\ta:b\t.facebook.com\t/\ndatr\td1\t.facebook.com\t/"),
+        )
+        assertEquals(
+            expected,
+            LoginPage.parseCookiesInput(".facebook.com\tTRUE\t/\tTRUE\t1799999999\tc_user\t123\n.facebook.com\tTRUE\t/\tTRUE\t1799999999\txs\ta:b\n.facebook.com\tTRUE\t/\tTRUE\t1799999999\tdatr\td1"),
         )
         assertEquals(emptyMap<String, String>(), LoginPage.parseCookiesInput("not cookies at all"))
+    }
+
+    @Test
+    fun `desktop viewport computes fit-to-width scale for phone screens`() {
+        assertEquals("width=1024, initial-scale=0.40, minimum-scale=0.25, maximum-scale=3.0, user-scalable=yes", LoginPage.desktopViewport(410))
+        assertEquals("width=1024, initial-scale=1.00, minimum-scale=0.25, maximum-scale=3.0, user-scalable=yes", LoginPage.desktopViewport(1200))
+        assertEquals("width=1024, initial-scale=0.35, minimum-scale=0.25, maximum-scale=3.0, user-scalable=yes", LoginPage.desktopViewport(0))
     }
 }
 
