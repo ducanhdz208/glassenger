@@ -140,6 +140,7 @@ private class Pretend(
         return lines.mapIndexed { index, (who, text) -> Message("${chat.id}-$index", who, "$who!", "", who == "Me", chat.activity - (90 - index * 7) * minute, text = text) } +
             Message("${chat.id}-i", "Linh", "Linh!", "", false, chat.activity - 88 * minute, Message.INFO, "Linh named the group ${chat.name}") +
             Message("${chat.id}-p", "Tuấn", "Tuấn!", "", false, chat.activity - 8 * minute, Message.PHOTO, url = page, width = 540, height = 900) +
+            Message("${chat.id}-rp", "Mai", "Mai!", "", false, chat.activity - 7 * minute - 30_000, text = "wait look at this", replyId = "${chat.id}-p", replySender = "Tuấn", replyText = Message.PHOTO, replyUrl = page, replyKind = Message.PHOTO) +
             Message("${chat.id}-q", "Tuấn", "Tuấn!", "", false, chat.activity - 7 * minute, text = "question 3", reactions = listOf(Reaction("😆", 2, who = "Linh, Kiên"), Reaction("❤️", who = "Mai"))) +
             Message("${chat.id}-l", "Kiên", "Kiên!", "", false, chat.activity, text = chat.snippet)
     }
@@ -252,6 +253,7 @@ private class Pretend(
         val message = Message(
             "new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis(), text = text.trim(), state = Message.SENDING,
             replyId = replyTo, replySender = target?.let { if (it.mine) "You" else it.sender }.orEmpty(), replyText = target?.let { it.text.ifEmpty { it.kind } }.orEmpty(),
+            replyUrl = target?.url.orEmpty(), replyKind = target?.kind.orEmpty(),
         )
         said.update { it + (chat to it[chat].orEmpty() + message) }
         chats.update { list -> list?.map { if (it.id == chat) it.copy(snippet = message.text, mine = true, activity = message.ts, unread = false) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
@@ -288,7 +290,7 @@ private class Pretend(
         val new = files.mapIndexed { index, file ->
             val copy = File(file).copyTo(File(File(file).parentFile, "sent-${System.nanoTime()}.jpg"))
             Message("new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis() + index, Message.PHOTO, url = "file://$copy", state = Message.SENDING).let {
-                if (index > 0 || target == null) it else it.copy(replyId = target.id, replySender = if (target.mine) "You" else target.sender, replyText = target.text.ifEmpty { target.kind })
+                if (index > 0 || target == null) it else it.copy(replyId = target.id, replySender = if (target.mine) "You" else target.sender, replyText = target.text.ifEmpty { target.kind }, replyUrl = target.url, replyKind = target.kind)
             }
         }
         said.update { it + (chat to it[chat].orEmpty() + new) }

@@ -52,7 +52,11 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Mention
@@ -145,6 +149,16 @@ internal fun Composer(
                             Alignment.CenterVertically,
                         ) {
                             Box(Modifier.width(3.dp).height(28.dp).clip(CircleShape).background(palette.accentBrush))
+                            if (!isEdit && target.url.isNotEmpty()) {
+                                val thumb = rememberAddress(chat, target)
+                                if (!thumb.value.isNullOrEmpty()) {
+                                    AsyncImage(
+                                        rememberPicture(thumb.value.orEmpty()), null,
+                                        Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(palette.fill),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                }
+                            }
                             Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
                                 Text(
                                     if (isEdit) "Editing message" else "Replying to ${if (target.mine) "yourself" else target.sender.ifEmpty { chat.short }}",

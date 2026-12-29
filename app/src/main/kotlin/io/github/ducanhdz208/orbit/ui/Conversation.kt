@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -73,6 +74,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
@@ -80,6 +82,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -194,7 +198,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     var beginning by remember { mutableStateOf<String?>(null) }
     var bottom by remember { mutableIntStateOf(0) }
     var gallery by remember { mutableStateOf<Gallery?>(null) }
-    var menuMessage by remember { mutableStateOf<Message?>(null) }
+    var menuTarget by remember { mutableStateOf<Pair<Message, Rect>?>(null) }
+    var menuShape by remember { mutableStateOf<Shape>(RoundedCornerShape(20.dp)) }
     var forwarding by remember { mutableStateOf<Message?>(null) }
     var replying by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
@@ -217,7 +222,9 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val status = WindowInsets.statusBars
     // The keyboard and the photos share one place, and the higher one counts.
     val lift = { maxOf(ime.getBottom(density), panel.lift) }
-    val navigation by remember(density) { derivedStateOf { with(density) { (bars.getBottom(this) - lift()).coerceAtLeast(0).toDp() } } }
+    val barsBottom = { bars.getBottom(density) }
+    val extraLift = { (lift() - barsBottom()).coerceAtLeast(0) }
+    val keyboardSettled by remember(density) { derivedStateOf { ime.getBottom(density) > 0 || panel.open } }
     var writing by remember { mutableStateOf(false) }
 
     val mentionMembers = remember(info.members, chat) {
@@ -308,11 +315,13 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     }
 
     CompositionLocalProvider(LocalBusy provides busy, LocalHearts provides hearts) { Box(Modifier.fillMaxSize().onSizeChanged { panel.full = (it.height - status.getTop(density) - with(density) { 8.dp.toPx() }).coerceAtLeast(1f) }) {
+        val navDp = with(density) { bars.getBottom(this).toDp() }
+        val topRoomExtra = if (keyboardSettled) with(density) { (lastKeyboard - bars.getBottom(this)).coerceAtLeast(0).toDp() } else 0.dp
         Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {
             ChatGround(look)
             LazyColumn(
-                Modifier.widthIn(max = 640.dp).fillMaxSize().above(lift), list,
-                PaddingValues(start = 10.dp, end = 12.dp, top = topRoom() + 66.dp, bottom = with(density) { bottom.toDp() } + navigation + 22.dp),
+                Modifier.widthIn(max = 640.dp).fillMaxSize().offset { IntOffset(0, -extraLift()) }, list,
+                PaddingValues(start = 10.dp, end = 12.dp, top = topRoom() + 66.dp + topRoomExtra, bottom = with(density) { bottom.toDp() } + navDp + 22.dp),
                 reverseLayout = true,
             ) {
                 if (isOtherTyping) {
@@ -329,9 +338,12 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                             Said(
                                 chat = chat,
                                 line = line,
+                                allMessages = messages.orEmpty(),
                                 zone = zone,
+                                today = today,
                                 heads = heads[line.message.id].orEmpty(),
                                 readers = readers,
+                                hidden = menuTarget?.first?.id == line.message.id,
                                 onPicture = { addr -> openPhoto(line.message, addr) },
                                 onAgain = { scope.launch { messenger.again(chat.id, line.message.id) } },
                                 onReply = { msg ->
@@ -340,7 +352,10 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                                     runCatching { composerFocus.requestFocus() }
                                     keyboard?.show()
                                 },
-                                onMenu = { msg -> menuMessage = msg },
+                                onMenu = { msg, rect, shape ->
+                                    menuShape = shape
+                                    menuTarget = msg to rect
+                                },
                                 onJumpReply = scrollToMessage,
                                 carry = carry,
                             )
@@ -372,7 +387,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             onPhotos = openPhotos,
             onWriting = { writing = it },
             emoji = look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } },
-            modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).above { maxOf(lift(), bars.getBottom(density)) }.padding(horizontal = 12.dp).padding(bottom = 8.dp)
+            modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).navigationBarsPadding().offset { IntOffset(0, -extraLift()) }.padding(horizontal = 12.dp).padding(bottom = 8.dp)
                 .onSizeChanged { bottom = it.height },
             onEmoji = { emoji ->
                 val replyId = replying?.id.orEmpty()
@@ -383,7 +398,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         )
         PhotoPanelView(panel, pictures, { gallery = Gallery(listOf(PhotoItem(it.toString())), 0) }, { send("") }, Modifier.align(Alignment.BottomCenter))
         MessageMenu(
-            message = menuMessage,
+            target = menuTarget,
             onReact = { msg, emoji -> hearts.react(msg, emoji) },
             onReply = { msg ->
                 editing = null
@@ -410,7 +425,13 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             onDeleteForMe = { msg ->
                 scope.launch { messenger.deleteForMe(chat.id, msg.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             },
-            onClose = { menuMessage = null },
+            onClose = { menuTarget = null },
+            bubble = { msg ->
+                val addr = rememberAddress(chat, msg)
+                InBubble {
+                    MessageBubbleContent(chat, msg, menuShape, addr.value, carry) {}
+                }
+            },
         )
         ForwardSheet(chat.id, forwarding) { forwarding = null }
     } }
@@ -434,30 +455,25 @@ private fun TypingBubble(chat: Chat, typist: Typist?) {
     }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), Arrangement.spacedBy(8.dp), Alignment.Bottom) {
         Orb(speaker, FACE)
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            if (chat.group && !typist?.name.isNullOrBlank()) {
-                Aside("${typist!!.name} is typing…", Modifier.padding(start = 8.dp), Type.caption)
-            }
-            Row(
-                Modifier.clip(RoundedCornerShape(20.dp)).background(palette.bubble).padding(horizontal = 14.dp, vertical = 12.dp),
-                Arrangement.spacedBy(5.dp),
-                Alignment.CenterVertically,
-            ) {
-                for (i in 0..2) {
-                    val wave = sin(phase - i * 0.85f).coerceAtLeast(0f)
-                    Box(
-                        Modifier.size(7.dp)
-                            .graphicsLayer {
-                                translationY = -wave * 3.5.dp.toPx()
-                                alpha = 0.42f + 0.58f * wave
-                                val sc = 0.88f + 0.22f * wave
-                                scaleX = sc
-                                scaleY = sc
-                            }
-                            .clip(CircleShape)
-                            .background(palette.inBubble.secondary),
-                    )
-                }
+        Row(
+            Modifier.clip(RoundedCornerShape(20.dp)).background(palette.bubble).padding(horizontal = 14.dp, vertical = 12.dp),
+            Arrangement.spacedBy(5.dp),
+            Alignment.CenterVertically,
+        ) {
+            for (i in 0..2) {
+                val wave = sin(phase - i * 0.85f).coerceAtLeast(0f)
+                Box(
+                    Modifier.size(7.dp)
+                        .graphicsLayer {
+                            translationY = -wave * 3.5.dp.toPx()
+                            alpha = 0.42f + 0.58f * wave
+                            val sc = 0.88f + 0.22f * wave
+                            scaleX = sc
+                            scaleY = sc
+                        }
+                        .clip(CircleShape)
+                        .background(palette.inBubble.secondary),
+                )
             }
         }
     }
@@ -528,13 +544,16 @@ private val FACE = 30.dp
 private fun Said(
     chat: Chat,
     line: Line.Said,
+    allMessages: List<Message>,
     zone: ZoneId,
+    today: LocalDate,
     heads: List<Reader>,
     readers: List<Reader>,
+    hidden: Boolean,
     onPicture: (String) -> Unit,
     onAgain: () -> Unit,
     onReply: (Message) -> Unit,
-    onMenu: (Message) -> Unit,
+    onMenu: (Message, Rect, Shape) -> Unit,
     onJumpReply: (String) -> Unit,
     carry: Carry,
 ) {
@@ -557,7 +576,9 @@ private fun Said(
     val wish = hearts?.get(message.key)
     val room = roomForPill(message, wish)
     val finger = remember { arrayOf(Offset.Zero) }
+    var bubbleBounds by remember(message.key) { mutableStateOf(Rect.Zero) }
     val address = rememberAddress(chat, message)
+    val shape = remember(message.mine, line.first, line.last) { bubble(message.mine, line.first, line.last) }
 
     // Swipe-to-reply inward drag state (right on theirs, left on mine — never conflicts with left-edge back gesture).
     val swipeX = remember(message.key) { Animatable(0f) }
@@ -596,7 +617,7 @@ private fun Said(
             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             hearts?.react(message, if (sameEmoji(hearts.chosen(message), "❤️")) "" else "❤️", finger[0])
         }),
-        onLongClick = { onMenu(message) },
+        onLongClick = { onMenu(message, bubbleBounds, shape) },
         onClick = {
             when {
                 failed -> onAgain()
@@ -611,98 +632,171 @@ private fun Said(
         },
     )
 
-    Box(Modifier.fillMaxWidth().padding(top = line.gap.dp).then(swipeModifier)) {
-        if (swipeProgress > 0.05f) {
-            Box(
-                Modifier.align(if (message.mine) Alignment.CenterEnd else Alignment.CenterStart)
-                    .padding(horizontal = 8.dp)
-                    .size(34.dp)
-                    .graphicsLayer {
-                        alpha = swipeProgress
-                        val sc = 0.6f + 0.4f * swipeProgress
-                        scaleX = sc
-                        scaleY = sc
-                    }
-                    .clip(CircleShape)
-                    .background(palette.fill),
-                Alignment.Center,
-            ) {
-                Icon(Icons.Reply, null, size = 16.dp, color = palette.control)
+    Column(Modifier.fillMaxWidth().padding(top = line.gap.dp).then(swipeModifier)) {
+        // Tapped timestamp appears centered above the bubble row.
+        AnimatedVisibility(timeShown, modifier = Modifier.fillMaxWidth()) {
+            val day = remember(message.ts, zone) { java.time.Instant.ofEpochMilli(message.ts).atZone(zone).toLocalDate() }
+            val stamp = if (day == today) Talk.clock(message.ts, zone) else "${Talk.dayName(day, today)}, ${Talk.clock(message.ts, zone)}"
+            Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp), Alignment.Center) {
+                Aside(stamp, style = Type.caption)
             }
         }
-        Row(
-            Modifier.fillMaxWidth().offset { IntOffset(swipeX.value.roundToInt(), 0) },
-            Arrangement.spacedBy(8.dp),
-            Alignment.Bottom,
-        ) {
-            if (!message.mine) Box(Modifier.size(FACE)) {
-                // The picture stands beside the last thing somebody says in one go.
-                if (line.last) Orb(remember(message.from, message.sender, message.face, chat) { message.speaker(chat) }, FACE)
-            }
-            Column(
-                Modifier.weight(1f).padding(start = if (message.mine) 56.dp else 0.dp, end = if (message.mine) 0.dp else 40.dp),
-                horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
-            ) {
-                if (chat.group && line.first && !message.mine) {
-                    Aside(message.sender.ifEmpty { "Somebody" }, Modifier.padding(start = if (LocalBusy.current) 4.dp else 12.dp, bottom = 3.dp), Type.caption)
+        Box(Modifier.fillMaxWidth()) {
+            if (swipeProgress > 0.05f) {
+                Box(
+                    Modifier.align(if (message.mine) Alignment.CenterEnd else Alignment.CenterStart)
+                        .padding(horizontal = 8.dp)
+                        .size(34.dp)
+                        .graphicsLayer {
+                            alpha = swipeProgress
+                            val sc = 0.6f + 0.4f * swipeProgress
+                            scaleX = sc
+                            scaleY = sc
+                        }
+                        .clip(CircleShape)
+                        .background(palette.fill),
+                    Alignment.Center,
+                ) {
+                    Icon(Icons.Reply, null, size = 16.dp, color = palette.control)
                 }
-                if (message.replyId.isNotEmpty() || message.replyText.isNotEmpty()) {
-                    val label = if (message.replySender.isNotEmpty()) "↩ Replied to ${message.replySender}" else "↩ Replied"
-                    Column(
-                        Modifier.padding(bottom = 3.dp)
-                            .clickable(enabled = message.replyId.isNotEmpty()) { onJumpReply(message.replyId) },
-                        horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
-                    ) {
-                        Aside(label, Modifier.padding(horizontal = 4.dp, vertical = 1.dp), Type.caption)
-                        if (message.replyText.isNotEmpty()) {
-                            Box(
-                                Modifier.widthIn(max = 240.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(palette.bubble.copy(alpha = 0.72f))
-                                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                            ) {
-                                Text(message.replyText, style = Type.footnote, color = palette.inBubble.secondary, maxLines = 2)
+            }
+            // Bubble row holds ONLY avatar + bubble so the avatar always bottom-aligns with the bubble.
+            Row(
+                Modifier.fillMaxWidth().offset { IntOffset(swipeX.value.roundToInt(), 0) },
+                Arrangement.spacedBy(8.dp),
+                Alignment.Bottom,
+            ) {
+                if (!message.mine) Box(Modifier.size(FACE)) {
+                    if (line.last) Orb(remember(message.from, message.sender, message.face, chat) { message.speaker(chat) }, FACE)
+                }
+                Column(
+                    Modifier.weight(1f).padding(start = if (message.mine) 56.dp else 0.dp, end = if (message.mine) 0.dp else 40.dp),
+                    horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
+                ) {
+                    if (chat.group && line.first && !message.mine) {
+                        Whisper(
+                            message.sender.ifEmpty { "Somebody" },
+                            Modifier.padding(start = 12.dp, bottom = 3.dp),
+                            align = TextAlign.Start,
+                        )
+                    }
+                    if (message.replyId.isNotEmpty() || message.replyText.isNotEmpty() || message.replyUrl.isNotEmpty()) {
+                        val fallbackParent = remember(message.replyId, allMessages) {
+                            if (message.replyUrl.isEmpty() && message.replyId.isNotEmpty()) allMessages.firstOrNull { it.id == message.replyId } else null
+                        }
+                        val replyUrl = message.replyUrl.ifEmpty { fallbackParent?.url.orEmpty() }
+                        val replyKind = message.replyKind.ifEmpty { fallbackParent?.kind.orEmpty() }
+                        val label = if (message.replySender.isNotEmpty()) "↩ Replied to ${message.replySender}" else "↩ Replied"
+                        val isMediaOnly = replyUrl.isNotEmpty() && (message.replyText.isBlank() || message.replyText == replyKind || message.replyText in MEDIA_KIND_NAMES)
+                        Column(
+                            Modifier.padding(bottom = 3.dp)
+                                .clickable(enabled = message.replyId.isNotEmpty()) { onJumpReply(message.replyId) },
+                            horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Whisper(label, Modifier.padding(horizontal = 4.dp, vertical = 1.dp), align = if (message.mine) TextAlign.End else TextAlign.Start)
+                            if (replyUrl.isNotEmpty()) {
+                                val replyTarget = remember(message.replyId, message.id, replyUrl) {
+                                    Message(id = message.replyId.ifEmpty { "${message.id}#reply" }, url = replyUrl, kind = replyKind.ifEmpty { Message.PHOTO })
+                                }
+                                val replyAddr = rememberAddress(chat, replyTarget)
+                                val resolved = replyAddr.value
+                                Box(
+                                    Modifier.size(58.dp, 74.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(palette.fill)
+                                        .graphicsLayer { alpha = 0.86f },
+                                    Alignment.Center,
+                                ) {
+                                    if (!resolved.isNullOrEmpty()) {
+                                        AsyncImage(
+                                            rememberPicture(resolved), "Replied photo",
+                                            Modifier.fillMaxSize(),
+                                            contentScale = ContentScale.Crop,
+                                        )
+                                    } else {
+                                        Icon(Icons.Picture, null, size = 18.dp, color = palette.secondary)
+                                    }
+                                }
+                            }
+                            if (message.replyText.isNotEmpty() && !isMediaOnly) {
+                                Box(
+                                    Modifier.widthIn(max = 240.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.bubble.copy(alpha = 0.72f))
+                                        .padding(horizontal = 11.dp, vertical = 6.dp),
+                                ) {
+                                    Text(message.replyText, style = Type.footnote, color = palette.inBubble.secondary, maxLines = 2)
+                                }
                             }
                         }
                     }
-                }
-                Box {
-                    Column(
-                        Modifier.above(room).graphicsLayer { alpha = if (sending) 0.55f else 1f }.then(touch),
-                        Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start,
+                    Box(
+                        Modifier.onGloballyPositioned { bubbleBounds = it.boundsInRoot() }
+                            .graphicsLayer { alpha = if (hidden) 0f else 1f },
                     ) {
-                        val shape = remember(message.mine, line.first, line.last) { bubble(message.mine, line.first, line.last) }
-                        if (message.about.isNotEmpty()) Answered(chat, message)
-                        InBubble { if (message.kind == Message.LINK || message.kind == Message.CALL) Shared(message, address.value, shape) else {
-                            if (message.carries) Carried(carry, message, shape) { onMenu(message) }
-                            else if (message.url.isNotEmpty()) Photo(message, address.value, shape)
-                            if (message.kind == Message.VIDEO && message.url.isNotEmpty()) Aside("Video, opens in Messenger", Modifier.padding(horizontal = 6.dp), Type.caption)
-                            if (message.text.isNotEmpty()) Words(message, shape)
-                            else if (message.url.isEmpty() && !message.carries) Text(
-                                message.kind, Modifier.clip(shape).background(if (LocalBusy.current) palette.bubble else palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, LocalPalette.current.secondary,
-                            )
-                        } }
-                    }
-                    Reacted(message, wish, room, Modifier.matchParentSize()) { asking = true }
-                    WhoReacted(asking, message.mine, message.reactions) { asking = false }
-                }
-                Column(Modifier.fillMaxWidth().animateContentSize(spring(0.9f, 600f)), horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start) {
-                    if (failed) {
-                        Text("Not sent. Tap it to try again.", Modifier.padding(top = 3.dp, end = 4.dp), Type.footnoteStrong, palette.danger)
-                    } else if (timeShown) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp), Arrangement.spacedBy(6.dp)) {
-                            Whisper(Talk.clock(message.ts, zone))
-                            val by = Talk.seenBy(message, readers)
-                            if (by.isNotEmpty()) Whisper(
-                                if (chat.group) "Seen by " + by.joinToString(", ") { it.name.ifEmpty { "Somebody" } } else "Seen",
-                                Modifier.weight(1f, fill = false), bold = true,
-                            )
+                        Column(
+                            Modifier.above(room).graphicsLayer { alpha = if (sending) 0.55f else 1f }.then(touch),
+                            Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start,
+                        ) {
+                            InBubble {
+                                MessageBubbleContent(chat, message, shape, address.value, carry) { onMenu(message, bubbleBounds, shape) }
+                            }
                         }
+                        Reacted(message, wish, room, Modifier.matchParentSize()) { asking = true }
+                        WhoReacted(asking, message.mine, message.reactions) { asking = false }
                     }
-                    if (heads.isNotEmpty()) Heads(chat, heads, Modifier.align(Alignment.End).offset(x = if (message.mine) 0.dp else 40.dp)) // always at the edge
                 }
             }
         }
+        // Footer lives outside the avatar Row so read receipts and status never push the sender's avatar up.
+        Column(
+            Modifier.fillMaxWidth().animateContentSize(spring(0.9f, 600f)),
+            horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
+        ) {
+            if (failed) {
+                Text("Not sent. Tap it to try again.", Modifier.padding(top = 3.dp, end = 4.dp), Type.footnoteStrong, palette.danger)
+            } else if (timeShown) {
+                val by = Talk.seenBy(message, readers)
+                val statusLabel = when {
+                    by.isNotEmpty() -> if (chat.group) "Seen by " + by.joinToString(", ") { it.name.ifEmpty { "Somebody" } } else "Seen"
+                    message.mine && message.state == Message.SENT -> "Sent"
+                    else -> ""
+                }
+                if (statusLabel.isNotEmpty()) {
+                    Whisper(
+                        statusLabel,
+                        Modifier.padding(top = 2.dp, start = if (message.mine) 56.dp else 44.dp, end = 4.dp),
+                        bold = by.isNotEmpty(),
+                    )
+                }
+            }
+            if (heads.isNotEmpty()) Heads(chat, heads, Modifier.align(Alignment.End).padding(end = 2.dp))
+        }
+    }
+}
+
+private val MEDIA_KIND_NAMES = setOf(Message.PHOTO, Message.GIF, Message.VIDEO, Message.STICKER)
+
+@Composable
+private fun MessageBubbleContent(
+    chat: Chat,
+    message: Message,
+    shape: Shape,
+    address: String?,
+    carry: Carry,
+    onMenu: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    if (message.about.isNotEmpty()) Answered(chat, message)
+    if (message.kind == Message.LINK || message.kind == Message.CALL) Shared(message, address, shape) else {
+        if (message.carries) Carried(carry, message, shape, onMenu)
+        else if (message.url.isNotEmpty()) Photo(message, address, shape)
+        if (message.kind == Message.VIDEO && message.url.isNotEmpty()) Aside("Video, opens in Messenger", Modifier.padding(horizontal = 6.dp), Type.caption)
+        if (message.text.isNotEmpty()) Words(message, shape)
+        else if (message.url.isEmpty() && !message.carries) Text(
+            message.kind, Modifier.clip(shape).background(if (LocalBusy.current) palette.bubble else palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, LocalPalette.current.secondary,
+        )
     }
 }
 
@@ -760,7 +854,7 @@ private fun openLink(context: Context, link: String) {
 
 /** Small words below a message, without anything behind them. On a picture a soft light around them keeps them readable. */
 @Composable
-private fun Whisper(text: String, modifier: Modifier = Modifier, bold: Boolean = false) {
+private fun Whisper(text: String, modifier: Modifier = Modifier, bold: Boolean = false, align: TextAlign = TextAlign.End) {
     val palette = LocalPalette.current
     val busy = LocalBusy.current
     val style = remember(palette, busy, bold) {
@@ -769,7 +863,7 @@ private fun Whisper(text: String, modifier: Modifier = Modifier, bold: Boolean =
             shadow = if (busy) Shadow(palette.ground.copy(alpha = 0.75f), blurRadius = 7f) else null,
         )
     }
-    Text(text, modifier, style, if (busy) palette.ink else palette.secondary, TextAlign.End)
+    Text(text, modifier, style, if (busy) palette.ink else palette.secondary, align)
 }
 
 /** Those who have read as far as here. */

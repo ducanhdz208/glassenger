@@ -76,6 +76,8 @@ data class Message(
     val replyId: String = "",
     val replySender: String = "",
     val replyText: String = "",
+    val replyUrl: String = "",
+    val replyKind: String = "",
     val reactions: List<Reaction> = emptyList(),
     /** The person was mentioned by name, and wants to hear of it. */
     val named: Boolean = false,

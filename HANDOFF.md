@@ -82,6 +82,20 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 - **Group member avatar refresh** (`engine/history.go`):
   - `NoPicture` now also emits `messages` for the currently open chat (`e.reads`) so newly fetched member avatars show immediately in the conversation.
 
+### Phase 2 — Chat UI fixes + smooth IME popup (done, committed, unit tests + demo APK built)
+- **Typing indicator** (`Conversation.kt`): avatar + 3-dot bubble only (removed sender name label above it in groups).
+- **Group sender name & avatar alignment** (`Conversation.kt`):
+  - Sender name uses plain `Whisper` text (readable drop shadow on busy backgrounds, no pill background).
+  - Moved `Heads`, failed warning, and tap status (`Sent` / `Seen` / `Seen by ...`) into a footer below the avatar+bubble `Row`, so group avatars always bottom-align with their bubble.
+  - Tapping a message now shows the timestamp centered above the bubble row.
+- **Reply photo previews** (`core/Model.kt`, `Conversation.kt`, `Composer.kt`, `debug/MakeMessenger.kt`):
+  - Added `replyUrl` and `replyKind` to `Message`; renders a rounded `58×74dp` thumbnail above replied-to photo bubbles (hiding redundant `"Photo"` text when no caption) and a `34dp` thumbnail inside the composer reply banner.
+- **Lifted-message long-press menu** (`MessageMenu.kt`, `Conversation.kt`):
+  - Extracted `MessageBubbleContent`; long-press hides the original bubble (`alpha = 0`), lifts the real bubble (with `InBubble {}` theme colors) from its `boundsInRoot()` with spring motion, and floats reactions above and action bar below it.
+- **Eliminated IME popup stutter** (`Conversation.kt`, plus separate `keyboardios` commit `ebed1f0`):
+  - Replaced `.above(lift)` constraint shrinking on `LazyColumn` and `Composer` with placement-only `Modifier.offset { IntOffset(0, -extraLift()) }`, avoiding per-frame bubble re-measure/recomposition while the keyboard animates.
+  - In `keyboardios` (`KeyboardService.java`): reused the keyboard view in place, cached window blur/outline state, dropped duplicate `applyWindowTheme()` / `refreshStrip()` calls in `onStartInputView()`, and hid Android 15+ `captionBar` once per window session.
+
 ## New in 1.3.0
 
 Seven areas were begun at once and stopped halfway. What is listed here is merged, passes the tests of both sides and was seen in the made-up
