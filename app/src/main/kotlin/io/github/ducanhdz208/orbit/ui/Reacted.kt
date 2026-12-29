@@ -160,7 +160,7 @@ private fun Pill(shown: List<Reaction>, fresh: Boolean, mine: Boolean, wish: Wis
                     ) {
                         val own = wish != null && sameEmoji(slot.emoji, wish.emoji)
                         Text(
-                            slot.emoji,
+                            colorEmoji(slot.emoji),
                             Modifier.padding(horizontal = 1.dp).then(if (own) Modifier.onPlaced { spots.own = it } else Modifier)
                                 .graphicsLayer { alpha = if (wish?.flight.let { it != null && !it.shared && sameEmoji(it.emoji, slot.emoji) }) 0f else 1f },
                             Type.caption.copy(fontSize = 13.sp, lineHeight = 18.sp),
@@ -182,7 +182,7 @@ private fun Pill(shown: List<Reaction>, fresh: Boolean, mine: Boolean, wish: Wis
                 }
             }
             if (flight != null) Text(
-                flight.emoji,
+                colorEmoji(flight.emoji),
                 Modifier.layoutId(HEART).graphicsLayer {
                     if (wish.flight !== flight) { alpha = 0f; return@graphicsLayer } // it has just landed
                     val all = spots.all?.takeIf { it.isAttached } ?: return@graphicsLayer

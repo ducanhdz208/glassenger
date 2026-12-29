@@ -9,6 +9,7 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +58,13 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 /** Messenger writes some emoji with and some without the sign that asks for colour. */
 fun sameEmoji(a: String, b: String): Boolean = a.replace("\uFE0F", "") == b.replace("\uFE0F", "")
 
+/** Adds the colour variation selector when Messenger returns a text-default emoji like bare ❤ (which Android otherwise draws black). */
+fun colorEmoji(emoji: String): String = when (emoji) {
+    "\u2764", "\u2665" -> "\u2764\uFE0F"
+    "\u2763", "\u263A", "\u2639", "\u270C", "\u261D", "\u2600", "\u2708", "\u2744" -> "$emoji\uFE0F"
+    else -> emoji
+}
+
 /** What stands beside a message: it grows out of it and goes back. */
 @Composable
 private fun Beside(shown: Boolean, mine: Boolean, onClose: () -> Unit, content: @Composable () -> Unit) {
@@ -80,9 +88,9 @@ fun ReactionBar(shown: Boolean, mine: Boolean, reactions: List<Reaction>, onReac
     }
     AnimatedContent(all, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(100)) using SizeTransform(false) { _, _ -> spring(0.8f, 500f) } }, contentAlignment = if (mine) Alignment.BottomEnd else Alignment.BottomStart, label = "emoji") { every ->
     if (every) {
-        Column(Modifier.shadow(16.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp)).background(ground).width(312.dp).padding(8.dp)) { EmojiGrid(chosen.ifEmpty { usual[0] }, onChoose = react) }
+        Column(Modifier.clip(RoundedRectangle(24.dp)).background(ground).border(0.75.dp, palette.rule, RoundedRectangle(24.dp)).width(312.dp).padding(8.dp)) { EmojiGrid(chosen.ifEmpty { usual[0] }, onChoose = react) }
     } else {
-        Row(Modifier.shadow(16.dp, Capsule()).clip(Capsule()).background(ground).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(Capsule()).background(ground).border(0.75.dp, palette.rule, Capsule()).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             for (emoji in if (chosen.isEmpty() || usual.any { sameEmoji(it, chosen) }) usual else usual.dropLast(1) + chosen) {
                 val on = sameEmoji(emoji, chosen)
                 Box(
@@ -106,10 +114,11 @@ fun ReactionBar(shown: Boolean, mine: Boolean, reactions: List<Reaction>, onReac
 @Composable
 fun WhoReacted(shown: Boolean, mine: Boolean, reactions: List<Reaction>, onClose: () -> Unit) = Beside(shown, mine, onClose) {
     val palette = LocalPalette.current
-    Column(Modifier.shadow(16.dp, RoundedRectangle(20.dp)).clip(RoundedRectangle(20.dp)).background(if (palette.dark) palette.pressed else palette.ground).widthIn(min = 120.dp, max = 280.dp).padding(vertical = 5.dp)) {
+    val shape = RoundedRectangle(20.dp)
+    Column(Modifier.clip(shape).background(if (palette.dark) palette.pressed else palette.ground).border(0.75.dp, palette.rule, shape).widthIn(min = 120.dp, max = 280.dp).padding(vertical = 5.dp)) {
         for (one in reactions) {
             val who = listOf(if (one.mine) "You" else "", one.who).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { "Somebody" }
-            Text("${one.emoji}  $who", Modifier.padding(horizontal = 16.dp, vertical = 7.dp), Type.subhead, maxLines = 3)
+            Text("${colorEmoji(one.emoji)}  $who", Modifier.padding(horizontal = 16.dp, vertical = 7.dp), Type.subhead, maxLines = 3)
         }
     }
 }

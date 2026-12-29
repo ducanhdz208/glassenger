@@ -303,6 +303,7 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 	case *messagix.ReconnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
 		e.showUp()
+		e.ensureSecret(ctx, client)
 	case *messagix.TransientDisconnectEvent:
 		if ctx.Err() == nil {
 			e.setState(func(s *status) { s.State = StateOffline })
@@ -331,6 +332,28 @@ func (e *Engine) take(news *table.LSTable) {
 		e.listener.Changed("messages", strconv.FormatInt(chat, 10))
 	}
 	e.listener.Changed("chats", "")
+	// If the currently open chat bumped its activity (e.g. sent from another device) without delivering the message body yet, catch up automatically.
+	e.lock.Lock()
+	reading := e.reads
+	e.lock.Unlock()
+	if reading != 0 && changed[reading] {
+		go e.guard("live catch up", func() {
+			time.Sleep(1500 * time.Millisecond)
+			if e.isBehind(reading) {
+				e.catchUp(reading)
+			}
+		})
+	}
+}
+
+// ensureSecret wakes up the encrypted socket if it dropped while the main inbox stayed online.
+func (e *Engine) ensureSecret(ctx context.Context, client *messagix.Client) {
+	_, secret := e.clients()
+	if secret == nil {
+		go e.guard("encryption", func() { e.connectSecret(ctx, client) })
+	} else if !secret.IsConnected() {
+		go e.guard("secret reconnect", func() { _ = secret.Connect() })
+	}
 }
 
 // ---- What the app asks for ----

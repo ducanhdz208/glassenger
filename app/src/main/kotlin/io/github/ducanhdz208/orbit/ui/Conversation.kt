@@ -107,6 +107,8 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -234,6 +236,11 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         if (info.members.isNotEmpty()) info.members
         else if (!chat.group) listOf(Member(chat.id, chat.title, picture = chat.picture.ifEmpty { chat.spare }))
         else emptyList()
+    }
+
+    // Returning to an already-open chat catches up any messages sent from another device while away.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch { messenger.seen(chat.id) }
     }
 
     LaunchedEffect(panel) {
@@ -634,6 +641,8 @@ private fun Said(
     val room = roomForPill(message, wish)
     val finger = remember { arrayOf(Offset.Zero) }
     var bubbleBounds by remember(message.key) { mutableStateOf(Rect.Zero) }
+    var photoBounds by remember(message.key) { mutableStateOf(Rect.Zero) }
+    val heroHidden = LocalOpenPhotoKey.current == message.key
     val address = rememberAddress(chat, message)
     val shape = remember(message.mine, line.first, line.last) { bubble(message.mine, line.first, line.last) }
 
@@ -681,7 +690,7 @@ private fun Said(
                 message.carries -> carry.tap(message)
                 message.kind == Message.VIDEO && !address.value.isNullOrEmpty() -> openInMessenger(context, chat) // only its picture is here
                 message.link.isNotEmpty() && message.about.isEmpty() -> openLink(context, message.link)
-                message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else { timeShown = true; onPicture(it, bubbleBounds) } }
+                message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else onPicture(it, photoBounds.takeUnless { r -> r.isEmpty } ?: bubbleBounds) }
                 message.kind == Message.CALL -> timeShown = !timeShown
                 message.kind != Message.TEXT && message.kind != Message.UNSENT -> openInMessenger(context, chat)
                 else -> timeShown = !timeShown
@@ -797,7 +806,11 @@ private fun Said(
                             Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start,
                         ) {
                             InBubble {
-                                MessageBubbleContent(chat, message, shape, address.value, carry) { onMenu(message, bubbleBounds, shape) }
+                                MessageBubbleContent(
+                                    chat, message, shape, address.value, carry,
+                                    photoHidden = heroHidden,
+                                    onPhotoBounds = { photoBounds = it },
+                                ) { onMenu(message, bubbleBounds, shape) }
                             }
                         }
                         Reacted(message, wish, room, Modifier.matchParentSize()) { asking = true }
@@ -842,13 +855,15 @@ private fun MessageBubbleContent(
     shape: Shape,
     address: String?,
     carry: Carry,
+    photoHidden: Boolean = false,
+    onPhotoBounds: (Rect) -> Unit = {},
     onMenu: () -> Unit,
 ) {
     val palette = LocalPalette.current
     if (message.about.isNotEmpty()) Answered(chat, message)
     if (message.kind == Message.LINK || message.kind == Message.CALL) Shared(message, address, shape) else {
         if (message.carries) Carried(carry, chat, message, shape, onMenu)
-        else if (message.url.isNotEmpty()) Photo(message, address, shape)
+        else if (message.url.isNotEmpty()) Photo(message, address, shape, photoHidden, onPhotoBounds)
         if (message.text.isNotEmpty() && !(message.kind == Message.FILE && message.text == message.name)) Words(message, shape)
         else if (message.url.isEmpty() && !message.carries) Text(
             message.kind, Modifier.clip(shape).background(if (LocalBusy.current) palette.bubble else palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, LocalPalette.current.secondary,
@@ -964,7 +979,13 @@ fun rememberAddress(chat: Chat, message: Message): Address {
 
 /** A picture in its own shape. Its room is kept free while it loads, so that nothing jumps. */
 @Composable
-private fun Photo(message: Message, address: String?, shape: Shape) {
+private fun Photo(
+    message: Message,
+    address: String?,
+    shape: Shape,
+    hidden: Boolean = false,
+    onBounds: (Rect) -> Unit = {},
+) {
     val palette = LocalPalette.current
     val known = message.width > 0 && message.height > 0
     val sticker = message.kind == Message.STICKER
@@ -972,6 +993,8 @@ private fun Photo(message: Message, address: String?, shape: Shape) {
     val ratio = if (known) (message.width / message.height.toFloat()).coerceIn(0.5f, 2.4f) else if (sticker) 1f else 0.8f
     val wide = if (sticker) 108.dp else if (ratio >= 1f) 250.dp else (320.dp * ratio).coerceIn(150.dp, 230.dp)
     val frame = Modifier.width(wide).aspectRatio(ratio)
+        .onGloballyPositioned { onBounds(it.boundsInRoot()) }
+        .graphicsLayer { alpha = if (hidden) 0f else 1f }
     // An own picture gets another address once it is sent. The first one stays below until the other has loaded.
     val first = remember { mutableStateOf<String?>(null) }.apply { if (value == null && message.mine && !address.isNullOrEmpty()) value = address }.value
     Box(if (sticker) frame else frame.clip(shape).background(palette.fill).border(0.7.dp, palette.rule, shape), Alignment.Center) {

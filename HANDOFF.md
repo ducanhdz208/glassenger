@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.4.0 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.4.1 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -67,6 +67,24 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.4.1
+
+Fixes from real-device testing on 1.4.0:
+- **Live message sync across devices** (`engine/secret.go`, `engine/engine.go`, `engine/here.go`, `engine/unread.go`, `engine/answer.go`, `EngineMessenger.kt`, `Conversation.kt`):
+  - Reconnects the encrypted `whatsmeow` socket on `CATRefreshError`, transient `ConnectFailure`, `ReconnectedEvent`, foreground resume (`showUp`), and manual refresh (`Refresh`), instead of leaving E2EE disconnected until restart.
+  - Handles `DeviceSentMessage` (`DSM.DestinationJID`) fallback in `takeSecret`.
+  - Automatically catches up an open chat (`e.reads`) 1.5s after `take()` sees its activity move ahead of stored messages (`isBehind`), plus triggers `seen()` on `ON_RESUME` in `Conversation.kt`.
+  - Changed `EngineMessenger.messages()` / `readers()` burst joining to emit immediately then sleep 60ms (`transform`) instead of delaying every first emission.
+- **Red heart reactions** (`engine/react.go`, `Reactions.kt`, `Reacted.kt`): normalized bare `\u2764` / `\u2665` to `\u2764\uFE0F` (`❤️`) in Go storage/aggregation and Kotlin `colorEmoji()` so Messenger hearts never render as black monochrome glyphs.
+- **Clean reaction popups** (`Reactions.kt`): removed the clipped drop shadow on `WhoReacted` and `ReactionBar`, replacing it with a subtle `0.75.dp` rule border.
+- **Centered voice message bubble** (`VoiceBubble.kt`, `Icons.kt`): aligned play button, waveform bars, and duration text cleanly on one centered horizontal axis with concentric padding and optically centered Play triangle.
+- **Composer icons & spacing** (`Icons.kt`, `Composer.kt`, `PhotoPanel.kt`): redrew `Icons.Camera`, `Icons.Mic`, and `Icons.MicOff` to match `Icons.Picture`'s clean rounded-outline weight; grouped Camera + Picture closer together (`2.dp` gap) with wider breathing room (`14.dp`) before the text field.
+- **Smooth hero photo viewer** (`Viewer.kt`, `Root.kt`, `Conversation.kt`, `InfoPage.kt`):
+  - Stopped photo taps from toggling `timeShown` (which shifted the bubble mid-flight and caused dismiss to snap).
+  - Measured exact `Photo` frame bounds (`photoBounds`) and hid the underlying thumbnail (`LocalOpenPhotoKey`) while flying.
+  - Rebuilt `PhotoGalleryViewer` with a dedicated rect-to-rect morphing hero frame (`origin` ↔ fitted full-screen rect, morphing corner radius `20dp -> 0dp -> 20dp`) that seamlessly absorbs vertical drag-to-dismiss into the return spring.
+- **OriginOS / vivo overlay & lock-screen settings** (`Pages.kt`, `Telling.kt`): `Step.OVERLAY` on vivo tries `ACTION_MANAGE_OVERLAY_PERMISSION` without `package:` first (standard Display over other apps list) and clarifies vivo's Floating window wording; tapping a completed `Step.CALLS` on vivo opens App Info so lock-screen / background pop-up switches are one tap away.
 
 ## New in 1.4.0
 

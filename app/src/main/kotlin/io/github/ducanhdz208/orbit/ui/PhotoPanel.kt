@@ -201,10 +201,10 @@ fun PictureButton(panel: PhotoPanel, chosen: SnapshotStateList<Uri>, onOpen: () 
     val pick = rememberLauncherForActivityResult(PickMultipleVisualMedia(MOST_PICTURES)) { chosen.choose(it) }
     val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { if (wanted.any(context::has)) onOpen() else pick.launch(PickVisualMediaRequest(ImageOnly)) }
     Box(
-        Modifier.size(46.dp, 54.dp).clickable(null, null, role = Role.Button) { if (panel.open) panel.close() else if (wanted.any(context::has)) onOpen() else ask.launch(wanted) }
+        Modifier.size(36.dp, 54.dp).clickable(null, null, role = Role.Button) { if (panel.open) panel.close() else if (wanted.any(context::has)) onOpen() else ask.launch(wanted) }
             .semantics { contentDescription = if (panel.open) "Close photos" else "Send pictures" },
-        Alignment.CenterEnd,
-    ) { Icon(Icons.Picture, null, size = 24.dp, color = LocalPalette.current.control) }
+        Alignment.Center,
+    ) { Icon(Icons.Picture, null, size = 21.dp, color = LocalPalette.current.control) }
 }
 
 @Composable

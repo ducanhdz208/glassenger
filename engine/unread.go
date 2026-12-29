@@ -177,6 +177,18 @@ func (e *Engine) toldFacebook(chat, upTo int64) {
 
 const catchUpEvery = 45 * time.Second
 
+// isBehind reports whether a chat's reported activity is newer than the newest stored sent message.
+func (e *Engine) isBehind(chat int64) bool {
+	if chat == 0 {
+		return false
+	}
+	var activity, newest int64
+	if e.store.db.QueryRow(`SELECT c.activity, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) FROM orbit_chats c WHERE c.id = ?`, chat).Scan(&activity, &newest) != nil {
+		return false
+	}
+	return activity > newest
+}
+
 // catchUp pulls the latest messages of a chat when it is opened so gaps missed while offline or after a failed decrypt are healed.
 func (e *Engine) catchUp(chat int64) {
 	if chat == 0 {

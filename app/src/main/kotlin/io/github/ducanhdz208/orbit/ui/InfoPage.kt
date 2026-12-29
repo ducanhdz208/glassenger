@@ -6,6 +6,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.LaunchedEffect
@@ -209,7 +210,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
                 item("photos") { Head("Photos") }
                 items(info.photos.chunked(3), { row -> "photos ${row.first().id}" }) { row ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 3.dp), Arrangement.spacedBy(3.dp)) {
-                        for (photo in row) Thumb(chat, photo, Modifier.weight(1f)) { address, rect -> showGallery(galleryOf(chat.id, info.photos, photo, address, rect)) }
+                        for (photo in row) Thumb(chat, photo, Modifier.weight(1f)) { address, rect -> showGallery(galleryOf(chat.id, info.photos, photo, address, rect, originCornerDp = 8f)) }
                         repeat(3 - row.size) { Box(Modifier.weight(1f)) }
                     }
                 }
@@ -333,9 +334,11 @@ private fun Thumb(chat: Chat, photo: Message, modifier: Modifier, onOpen: (Strin
     val address = rememberAddress(chat, photo)
     val shown = address.value
     var bounds by remember { mutableStateOf(Rect.Zero) }
+    val hidden = LocalOpenPhotoKey.current == photo.key
     Box(
         modifier.aspectRatio(1f).clip(RoundedRectangle(8.dp)).background(LocalPalette.current.fill)
             .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .graphicsLayer { alpha = if (hidden) 0f else 1f }
             .clickable(role = Role.Image) { if (!shown.isNullOrEmpty()) onOpen(shown, bounds) else if (shown != null) address.again() },
     ) {
         if (!shown.isNullOrEmpty()) AsyncImage(rememberPicture(shown), "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

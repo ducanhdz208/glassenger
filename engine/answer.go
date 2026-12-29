@@ -137,5 +137,14 @@ func (e *Engine) Refresh() error {
 		return errors.New(plain(err))
 	}
 	e.take(news)
+	e.lock.Lock()
+	reading, live := e.reads, e.live
+	e.lock.Unlock()
+	if live != nil {
+		e.ensureSecret(live, client)
+	}
+	if reading != 0 {
+		go e.guard("catch up", func() { e.catchUp(reading) })
+	}
 	return nil
 }

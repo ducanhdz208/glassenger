@@ -93,7 +93,12 @@ func (e *Engine) showUp() {
 	}
 	go e.guard("presence", func() { e.sayPresent(ctx, client) })
 	if secret != nil {
+		if !e.away && !secret.IsConnected() {
+			go e.guard("secret reconnect", func() { _ = secret.Connect() })
+		}
 		go e.guard("presence", func() { e.greet(ctx, secret) })
+	} else if !e.away {
+		go e.guard("encryption", func() { e.connectSecret(ctx, client) })
 	}
 }
 

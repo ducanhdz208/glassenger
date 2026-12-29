@@ -86,20 +86,16 @@ fun VoiceBubble(message: Message, shape: Shape, onMenu: () -> Unit, onToggle: ()
     val wave = message.wave.ifEmpty { voices.drawn[message.key].orEmpty() }
     val heights = remember(wave, bars) { Wave.bars(wave, bars).ifEmpty { Wave.calm(bars) } }
     Row(
-        Modifier.clip(shape).background(if (mine) ownBubbleBrush else SolidColor(palette.bubble)).padding(start = 5.dp, end = 13.dp).heightIn(min = 54.dp),
-        Arrangement.spacedBy(9.dp), Alignment.CenterVertically,
+        Modifier.clip(shape).background(if (mine) ownBubbleBrush else SolidColor(palette.bubble)).padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 50.dp),
+        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
         PlayButton(
-            here && voices.playing, if (voices.loading == message.key) progress[message.id] ?: -1 else null, lit, if (mine) ownWords.first else palette.bubble, 44.dp,
+            here && voices.playing, if (voices.loading == message.key) progress[message.id] ?: -1 else null, lit, if (mine) ownWords.first else palette.bubble, 40.dp,
             if (here && voices.playing) "Pause the voice message" else "Play the voice message", onMenu, onToggle,
         )
-        Column(Modifier.padding(top = 8.dp, bottom = 6.dp), Arrangement.spacedBy(3.dp)) {
-            WaveLine(heights, { if (here && voices.length > 0) voices.at / voices.length.toFloat() else 0f }, lit, Modifier.width((bars * 5).dp).height(26.dp), voices::seek.takeIf { here })
-            Row(Modifier.heightIn(min = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                val time = if (here && voices.length > 0) Measure.clock(voices.at) else if (length > 0) Measure.clock(length) else "Voice message"
-                Text(time, style = Type.caption.copy(fontFeatureSettings = "tnum"), color = ink.copy(alpha = 0.78f), maxLines = 1)
-            }
-        }
+        WaveLine(heights, { if (here && voices.length > 0) voices.at / voices.length.toFloat() else 0f }, lit, Modifier.width((bars * 4.5f).dp).height(28.dp), voices::seek.takeIf { here })
+        val time = if (here && voices.length > 0) Measure.clock(voices.at) else if (length > 0) Measure.clock(length) else "Voice"
+        Text(time, style = Type.footnote.copy(fontFeatureSettings = "tnum"), color = ink.copy(alpha = 0.88f), maxLines = 1)
         AnimatedVisibility(here, enter = expandHorizontally(spring(0.86f, 560f)) + fadeIn(), exit = shrinkHorizontally(spring(1f, 700f)) + fadeOut()) { Speed(voices, ink) }
     }
 }
@@ -117,12 +113,12 @@ internal fun Speed(voices: Voices, ink: Color) = Box(
 /** Play and pause in a filled circle. [share] is how much was loaded, null when nothing is on its way; then a tap stops that. */
 @Composable
 internal fun PlayButton(playing: Boolean, share: Int?, ground: Color, sign: Color, size: Dp, says: String, onHold: (() -> Unit)?, onTap: () -> Unit) = Box(
-    Modifier.size(size.coerceAtLeast(48.dp)).combinedClickable(null, null, role = Role.Button, onLongClick = onHold, onClick = onTap).semantics { contentDescription = if (share != null) "Stop loading" else says },
+    Modifier.size(size.coerceAtLeast(42.dp)).combinedClickable(null, null, role = Role.Button, onLongClick = onHold, onClick = onTap).semantics { contentDescription = if (share != null) "Stop loading" else says },
     Alignment.Center,
 ) {
-    Box(Modifier.size(size - 4.dp).clip(CircleShape).background(ground), Alignment.Center) {
+    Box(Modifier.size(size - 2.dp).clip(CircleShape).background(ground), Alignment.Center) {
         Crossfade(if (share != null) 2 else if (playing) 1 else 0, animationSpec = tween(150), label = "sign") { now ->
-            Box(Modifier.size(size - 4.dp), Alignment.Center) { Icon(if (now == 2) Icons.Cross else if (now == 1) Icons.Pause else Icons.Play, null, size = if (now == 2) size * 0.3f else size * 0.46f, color = sign) }
+            Box(Modifier.size(size - 2.dp), Alignment.Center) { Icon(if (now == 2) Icons.Cross else if (now == 1) Icons.Pause else Icons.Play, null, size = if (now == 2) size * 0.32f else size * 0.44f, color = sign) }
         }
     }
     if (share != null) Ring(share, ground, Modifier.size(size + 2.dp))

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
@@ -122,14 +123,52 @@ func (e *Engine) handleSecret(ctx context.Context, client *messagix.Client, secr
 		})
 	case *events.Disconnected:
 		e.setState(func(s *status) { s.Encrypted = false })
+	case *events.CATRefreshError:
+		e.log.Err(news.Error).Msg("Encrypted connection token expired, reconnecting")
+		e.setState(func(s *status) { s.Encrypted = false })
+		go e.guard("secret reconnect", func() { e.reconnectSecret(ctx, client, secret) })
 	case events.PermanentDisconnect:
 		reason := news.PermanentDisconnectDescription()
 		e.setState(func(s *status) { s.Encrypted, s.Trouble = false, reason })
-		if _, gone := news.(*events.LoggedOut); gone {
+		switch p := news.(type) {
+		case *events.LoggedOut:
 			go e.guard("encryption", func() { e.renewDevice(ctx, client) })
+		case *events.ConnectFailure:
+			if p.Reason == events.ConnectFailureNotFound || p.Reason == events.ConnectFailureClientUnknown {
+				go e.guard("encryption", func() { e.renewDevice(ctx, client) })
+			} else {
+				go e.guard("secret reconnect", func() { e.reconnectSecret(ctx, client, secret) })
+			}
 		}
 	}
 	return true
+}
+
+// reconnectSecret brings back a dropped encrypted socket after a short pause without tearing down the main inbox socket.
+func (e *Engine) reconnectSecret(ctx context.Context, client *messagix.Client, old *whatsmeow.Client) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(3 * time.Second):
+	}
+	curClient, curSecret := e.clients()
+	if curClient != client || ctx.Err() != nil {
+		return
+	}
+	if curSecret != nil && curSecret == old && !curSecret.IsConnected() {
+		if err := curSecret.Connect(); err != nil {
+			e.log.Err(err).Msg("Could not reconnect encrypted chats")
+			e.lock.Lock()
+			if e.secret == old {
+				e.secret = nil
+			}
+			e.lock.Unlock()
+			old.Disconnect()
+			e.connectSecret(ctx, client)
+		}
+	} else if curSecret == nil {
+		e.connectSecret(ctx, client)
+	}
 }
 
 // renewDevice registers the phone again, once, after Facebook removed it from the encrypted chats.
@@ -148,6 +187,11 @@ func (e *Engine) renewDevice(ctx context.Context, client *messagix.Client) {
 }
 
 func (e *Engine) takeSecret(news *events.FBMessage) bool {
+	if dsm := news.Transport.GetProtocol().GetIntegral().GetDSM().GetDestinationJID(); dsm != "" {
+		if dest, err := waTypes.ParseJID(dsm); err == nil && dest.User != "" && number(news.Info.Chat.User) != number(dest.User) {
+			news.Info.Chat = dest
+		}
+	}
 	payload := news.GetConsumerApplication().GetPayload()
 	chatID, sender, at := chatOf(news.Info), number(news.Info.Sender.User), news.Info.Timestamp.UnixMilli()
 	if revoked := payload.GetApplicationData().GetRevoke().GetKey().GetID(); revoked != "" {

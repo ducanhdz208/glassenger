@@ -26,16 +26,16 @@ func TestReactionsAreCounted(t *testing.T) {
 	up := func(person int64, emoji string, at int64) *table.LSUpsertReaction {
 		return &table.LSUpsertReaction{ThreadKey: mai, MessageId: "mid.1", ActorId: person, Reaction: emoji, TimestampMs: at}
 	}
-	e.take(&table.LSTable{LSUpsertReaction: []*table.LSUpsertReaction{up(mai, "❤", 1), up(tuan, "😆", 2), up(me, "❤", 3)}})
+	e.take(&table.LSTable{LSUpsertReaction: []*table.LSUpsertReaction{up(mai, "❤", 1), up(tuan, "😆", 2), up(me, "❤️", 3)}})
 	got := messages(t, e, mai)[0].Reactions
-	if len(got) != 2 || got[0].Emoji != "❤" || got[0].Count != 2 || !got[0].Mine || got[0].Who == "" || got[1].Mine {
+	if len(got) != 2 || got[0].Emoji != "❤️" || got[0].Count != 2 || !got[0].Mine || got[0].Who == "" || got[1].Mine {
 		t.Errorf("%+v", got)
 	}
 	e.take(&table.LSTable{
 		LSDeleteReaction: []*table.LSDeleteReaction{{ThreadKey: mai, MessageId: "mid.1", ActorId: tuan}},
 		LSUpsertReaction: []*table.LSUpsertReaction{up(mai, "👍", 5)},
 	})
-	if got = messages(t, e, mai)[0].Reactions; len(got) != 2 || got[0].Emoji != "❤" || got[0].Count != 1 || got[1].Emoji != "👍" {
+	if got = messages(t, e, mai)[0].Reactions; len(got) != 2 || got[0].Emoji != "❤️" || got[0].Count != 1 || got[1].Emoji != "👍" {
 		t.Errorf("one was changed and one taken back: %+v", got)
 	}
 }

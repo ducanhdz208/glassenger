@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import io.github.ducanhdz208.orbit.core.Maker
 import io.github.ducanhdz208.orbit.core.Phone
 import io.github.ducanhdz208.orbit.core.Setup
 import io.github.ducanhdz208.orbit.core.Step
@@ -29,8 +30,16 @@ object Pages {
             // Where Android's own category is wrong, straight to it. The switches of a maker stand on the page of the whole app.
             Step.SEEN -> listOf(app).let { if (Setup.off(phone).isEmpty() && phone.maker.switches.isNotEmpty()) it else listOf(category(name)) + it }
             Step.AUTOSTART -> phone.maker.autostart.map { (owner, page) -> Intent().setComponent(ComponentName(owner, page)) }
-            Step.CALLS -> if (Build.VERSION.SDK_INT >= 34) listOf(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, about)) else emptyList()
-            Step.OVERLAY -> listOf(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, about))
+            Step.CALLS -> when {
+                phone.rings && phone.maker == Maker.VIVO -> listOf(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, about))
+                Build.VERSION.SDK_INT >= 34 -> listOf(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, about))
+                else -> emptyList()
+            }
+            // On vivo/OriginOS passing package: jumps straight to Floating window; try the standard list first.
+            Step.OVERLAY -> if (phone.maker == Maker.VIVO) listOf(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, about),
+            ) else listOf(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, about))
         }
         // The pages of the makers may be missing or closed to other apps. The page about Orbit is always there.
         val opened = (ways + Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, about)).indexOfFirst { way -> runCatching { context.startActivity(way) }.isSuccess }

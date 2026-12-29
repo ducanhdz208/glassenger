@@ -3,7 +3,6 @@ package io.github.ducanhdz208.orbit.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -18,12 +17,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -63,9 +65,11 @@ import io.github.ducanhdz208.orbit.ui.media.shareMedia
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private const val CLOSEST = 6f
 
@@ -76,38 +80,74 @@ data class PhotoItem(
     val chatId: String = "",
     val messageId: String = "",
     val secret: Boolean = false,
+    val width: Int = 0,
+    val height: Int = 0,
 )
 
 @Immutable
-data class Gallery(val items: List<PhotoItem>, val start: Int = 0, val origin: Rect? = null)
+data class Gallery(
+    val items: List<PhotoItem>,
+    val start: Int = 0,
+    val origin: Rect? = null,
+    val originCornerDp: Float = 20f,
+    val originKey: String = "",
+)
 
 /** All [photos] of a chat, beginning with the one that was tapped, which is already open at [address]. */
-fun galleryOf(chat: String, photos: List<Message>, tapped: Message, address: String, origin: Rect? = null): Gallery {
+fun galleryOf(
+    chat: String,
+    photos: List<Message>,
+    tapped: Message,
+    address: String,
+    origin: Rect? = null,
+    originCornerDp: Float = 20f,
+): Gallery {
     val all = photos.filter { it.kind == Message.PHOTO && it.url.isNotEmpty() }
     val start = all.indexOfFirst { it.id == tapped.id }
-    if (start < 0) return Gallery(listOf(PhotoItem(address)), 0, origin)
+    if (start < 0) {
+        return Gallery(
+            items = listOf(PhotoItem(address, chat, tapped.id, false, tapped.width, tapped.height)),
+            start = 0,
+            origin = origin,
+            originCornerDp = originCornerDp,
+            originKey = tapped.key,
+        )
+    }
     return Gallery(
-        all.map { if (it.id == tapped.id) PhotoItem(address, chat, it.id) else PhotoItem(it.url, chat, it.id, it.isSecret) },
-        start,
-        origin,
+        items = all.map {
+            if (it.id == tapped.id) PhotoItem(address, chat, it.id, false, it.width, it.height)
+            else PhotoItem(it.url, chat, it.id, it.isSecret, it.width, it.height)
+        },
+        start = start,
+        origin = origin,
+        originCornerDp = originCornerDp,
+        originKey = tapped.key,
     )
 }
 
-/** Root-level full-screen photo gallery overlay: hero flies from [Gallery.origin], swipe left/right between photos, pinch or double-tap to zoom, drag vertically to dismiss. */
+/** Root-level full-screen photo gallery overlay: true rect-to-rect hero flight from [Gallery.origin], swipe left/right between photos, pinch or double-tap to zoom, drag vertically to dismiss. */
 @Composable
-fun PhotoGalleryViewer(gallery: Gallery?, onClose: () -> Unit) {
+fun PhotoGalleryViewer(
+    gallery: Gallery?,
+    onHiddenKeyChanged: (String?) -> Unit = {},
+    onClose: () -> Unit,
+) {
     val kept = remember { mutableStateOf(gallery) }.apply { if (gallery != null && gallery.items.isNotEmpty()) value = gallery }.value
     val visible = gallery != null && gallery.items.isNotEmpty()
-    val progress = remember { Animatable(0f) }
+    val progress = remember { Animatable(0f, 0.001f) }
 
-    LaunchedEffect(visible) {
+    LaunchedEffect(visible, kept) {
         if (visible) {
-            progress.animateTo(1f, spring(0.84f, 400f))
-        } else {
-            progress.animateTo(0f, tween(190))
+            progress.animateTo(1f, spring(0.84f, 380f, 0.001f))
+        } else if (progress.value > 0f) {
+            progress.animateTo(0f, spring(0.9f, 430f, 0.001f))
         }
     }
-    if (kept == null || (!visible && progress.value <= 0.01f)) return
+    val active = kept != null && (visible || progress.value > 0.005f)
+    LaunchedEffect(active, kept?.originKey) {
+        onHiddenKeyChanged(if (active) kept?.originKey?.ifEmpty { null } else null)
+    }
+    if (!active || kept == null) return
     WholeGallery(kept, visible, progress.value, onClose)
 }
 
@@ -118,46 +158,61 @@ private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: Float
     val scope = rememberCoroutineScope()
     val initial = gallery.start.coerceIn(0, (gallery.items.size - 1).coerceAtLeast(0))
     val pager = rememberPagerState(initialPage = initial, pageCount = { gallery.items.size })
-    var pageZoom by remember { mutableFloatStateOf(1f) }
+    var pageZoom by remember(gallery) { mutableFloatStateOf(1f) }
     val dragY = remember(gallery) { Animatable(0f) }
+    var measuredRatio by remember(gallery) { mutableFloatStateOf(0f) }
+    var dismissStartDragY by remember(gallery) { mutableFloatStateOf(0f) }
+    var dismissStartScale by remember(gallery) { mutableFloatStateOf(1f) }
     val dismissDistPx = with(density) { 110.dp.toPx() }
     val fadeRangePx = with(density) { 260.dp.toPx() }
 
     LaunchedEffect(pager.currentPage) { pageZoom = 1f }
+    val dragProgress = (abs(dragY.value) / fadeRangePx).coerceIn(0f, 1f)
+    val dragScale = lerp(1f, 0.82f, dragProgress)
+
+    // Capture the exact dragged position when close begins so the hero flies back in one continuous arc.
+    LaunchedEffect(visible) {
+        if (!visible) {
+            dismissStartDragY = dragY.value
+            dismissStartScale = dragScale
+        } else {
+            dismissStartDragY = 0f
+            dismissStartScale = 1f
+            dragY.snapTo(0f)
+        }
+    }
     BackHandler(visible, onClose)
 
-    val dragProgress = (abs(dragY.value) / fadeRangePx).coerceIn(0f, 1f)
-    val backdropAlpha = (openProgress * (1f - dragProgress * 0.72f)).coerceIn(0f, 1f)
-    val dragScale = lerp(1f, 0.82f, dragProgress)
+    val effectiveDragProgress = if (visible) dragProgress else (abs(dismissStartDragY) / fadeRangePx).coerceIn(0f, 1f) * openProgress
+    val backdropAlpha = (openProgress * (1f - effectiveDragProgress * 0.72f)).coerceIn(0f, 1f)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val screenW = with(density) { maxWidth.toPx() }
         val screenH = with(density) { maxHeight.toPx() }
         val origin = gallery.origin
-        val hasHero = origin != null && origin.width > 0f && origin.height > 0f && pager.currentPage == initial
-        val startScale = if (hasHero) (origin.width / screenW).coerceIn(0.12f, 1f) else 0.86f
-        val startTx = if (hasHero) origin.center.x - screenW / 2f else 0f
-        val startTy = if (hasHero) origin.center.y - screenH / 2f else 0f
-
-        val heroScale = lerp(startScale, 1f, openProgress.coerceIn(0f, 1.08f))
-        val heroTx = lerp(startTx, 0f, openProgress.coerceIn(0f, 1f))
-        val heroTy = lerp(startTy, 0f, openProgress.coerceIn(0f, 1f))
+        val initialItem = gallery.items[initial]
+        val hasHero = origin != null && origin.width > 1f && origin.height > 1f && pager.currentPage == initial && pageZoom <= 1.02f
+        val flying = hasHero && (!visible || openProgress < 0.995f)
 
         // Black scrim
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = backdropAlpha)))
 
-        // Swipeable pages with hero transition + vertical drag-to-dismiss when zoomed out.
+        // Interactive swipeable/zoomable pager (visible once hero lands, hidden cleanly while hero is in flight).
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
-                    val s = heroScale * dragScale
-                    scaleX = s
-                    scaleY = s
-                    translationX = heroTx
-                    translationY = heroTy + dragY.value
-                    alpha = if (hasHero) (openProgress * 2.2f).coerceIn(0f, 1f) else openProgress.coerceIn(0f, 1f)
+                    if (flying) {
+                        alpha = 0f
+                    } else {
+                        val s = if (hasHero) dragScale else lerp(0.86f, 1f, openProgress) * dragScale
+                        scaleX = s
+                        scaleY = s
+                        translationY = dragY.value
+                        alpha = openProgress.coerceIn(0f, 1f)
+                    }
                 }
-                .pointerInput(gallery, pageZoom) {
+                .pointerInput(gallery, pageZoom, visible) {
+                    if (!visible) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (pageZoom > 1.02f) return@awaitEachGesture
@@ -202,15 +257,56 @@ private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: Float
             HorizontalPager(
                 state = pager,
                 modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = pageZoom <= 1.02f && abs(dragY.value) < 6f,
+                userScrollEnabled = visible && pageZoom <= 1.02f && abs(dragY.value) < 6f,
                 beyondViewportPageCount = 1,
             ) { page ->
                 val item = gallery.items[page]
                 ZoomablePhotoPage(
                     item = item,
                     active = page == pager.currentPage,
+                    onRatioMeasured = { r -> if (page == initial && r > 0f) measuredRatio = r },
                     onZoomChanged = { if (page == pager.currentPage) pageZoom = it },
                     onTap = onClose,
+                )
+            }
+        }
+
+        // Dedicated rect-to-rect hero layer for buttery open & close flight matching the exact bubble rect.
+        if (flying && origin != null) {
+            val itemRatio = when {
+                measuredRatio > 0f -> measuredRatio
+                initialItem.width > 0 && initialItem.height > 0 -> initialItem.width / initialItem.height.toFloat()
+                else -> origin.width / origin.height
+            }.coerceIn(0.25f, 4f)
+            val screenRatio = (screenW / screenH).coerceAtLeast(0.1f)
+            val fittedW = if (itemRatio >= screenRatio) screenW else screenH * itemRatio
+            val fittedH = if (itemRatio >= screenRatio) screenW / itemRatio else screenH
+
+            // Target rect at openProgress = 1f (when dismissing after a vertical drag, start from the dragged rect).
+            val endScale = if (visible) 1f else dismissStartScale
+            val endW = fittedW * endScale
+            val endH = fittedH * endScale
+            val endLeft = (screenW - endW) / 2f
+            val endTop = (screenH - endH) / 2f + if (visible) 0f else dismissStartDragY
+
+            val t = openProgress.coerceIn(0f, 1.04f)
+            val curW = lerp(origin.width, endW, t).coerceAtLeast(1f)
+            val curH = lerp(origin.height, endH, t).coerceAtLeast(1f)
+            val curLeft = lerp(origin.left, endLeft, t)
+            val curTop = lerp(origin.top, endTop, t)
+            val cornerDp = lerp(gallery.originCornerDp, 0f, openProgress.coerceIn(0f, 1f))
+
+            Box(
+                Modifier
+                    .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
+                    .size(with(density) { curW.toDp() }, with(density) { curH.toDp() })
+                    .clip(RoundedCornerShape(cornerDp.dp)),
+            ) {
+                AsyncImage(
+                    rememberPicture(initialItem.address),
+                    null,
+                    Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
                 )
             }
         }
@@ -220,7 +316,7 @@ private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: Float
             Modifier.fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
-                .graphicsLayer { alpha = (openProgress * (1f - dragProgress * 2.5f)).coerceIn(0f, 1f) },
+                .graphicsLayer { alpha = (openProgress * (1f - effectiveDragProgress * 2.5f)).coerceIn(0f, 1f) },
             Arrangement.SpaceBetween,
             Alignment.CenterVertically,
         ) {
@@ -270,6 +366,7 @@ private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: Float
 private fun ZoomablePhotoPage(
     item: PhotoItem,
     active: Boolean,
+    onRatioMeasured: (Float) -> Unit,
     onZoomChanged: (Float) -> Unit,
     onTap: () -> Unit,
 ) {
@@ -353,6 +450,10 @@ private fun ZoomablePhotoPage(
                     translationY = shift.y
                 },
                 contentScale = ContentScale.Fit,
+                onSuccess = { state ->
+                    val sz = state.painter.intrinsicSize
+                    if (sz.width > 0f && sz.height > 0f) onRatioMeasured(sz.width / sz.height)
+                },
             )
         }
     }

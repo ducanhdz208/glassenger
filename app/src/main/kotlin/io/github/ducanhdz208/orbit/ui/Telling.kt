@@ -272,7 +272,7 @@ private fun saysOf(step: Step, mark: Mark, phone: Phone): Pair<String, String> {
             if (phone.maker.switches.isEmpty()) "A call may light up the screen."
             else "Android allows full screen calls. On $maker, also turn on Display on lock screen & Background pop-up in App permissions if calls don't appear."
         } else "Allow full screen notifications, or a call only shows as a banner."
-        Step.OVERLAY -> "Display over other apps" to if (mark == Mark.DONE) "Incoming calls can appear over other apps and the lock screen." else "Allow this so incoming calls show immediately even when the screen is locked or another app is open."
+        Step.OVERLAY -> "Display over other apps" to if (mark == Mark.DONE) "Incoming calls can appear over other apps and the lock screen." else if (phone.maker == io.github.ducanhdz208.orbit.core.Maker.VIVO) "Find Orbit and turn on Display over other apps (vivo may label this Floating window) so incoming calls appear over other apps and the lock screen." else "Allow this so incoming calls show immediately even when the screen is locked or another app is open."
     }
 }
 

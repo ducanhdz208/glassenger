@@ -29,7 +29,18 @@ type Reaction struct {
 	Who   string `json:"who"` // the names of the others
 }
 
+// normalizeEmoji ensures bare text-default hearts from Messenger render in color and group together.
+func normalizeEmoji(emoji string) string {
+	switch emoji {
+	case "\u2764", "\u2665":
+		return "\u2764\uFE0F"
+	default:
+		return emoji
+	}
+}
+
 func react(tx *sql.Tx, chat int64, id string, person int64, emoji string, at int64) error {
+	emoji = normalizeEmoji(emoji)
 	if emoji == "" {
 		_, err := tx.Exec(`DELETE FROM orbit_reactions WHERE chat = ? AND id = ? AND person = ?`, chat, id, person)
 		return err
@@ -70,6 +81,7 @@ func (s *archive) reactions(chat int64) (map[string][]Reaction, error) {
 		if err = rows.Scan(&id, &person, &emoji, &name); err != nil {
 			return nil, err
 		}
+		emoji = normalizeEmoji(emoji)
 		list, at := all[id], -1
 		for i := range list {
 			if list[i].Emoji == emoji {

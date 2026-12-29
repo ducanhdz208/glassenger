@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -220,19 +221,17 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override fun messages(chat: String, limit: Int): Flow<List<Message>> =
         news.filter { it == chat }.onStart { emit(chat) }.conflate()
-            .map {
-                val list = json.decodeFromString<List<Message>>(engine.await().messages(chat, limit.toLong()))
+            .transform {
+                emit(json.decodeFromString<List<Message>>(engine.await().messages(chat, limit.toLong())))
                 delay(60)
-                list
             }
             .distinctUntilChanged().flowOn(Dispatchers.IO)
 
     override fun readers(chat: String): Flow<List<Reader>> =
         news.filter { it == chat }.onStart { emit(chat) }.conflate()
-            .map {
-                val list = json.decodeFromString<List<Reader>>(engine.await().readers(chat))
+            .transform {
+                emit(json.decodeFromString<List<Reader>>(engine.await().readers(chat)))
                 delay(60)
-                list
             }
             .distinctUntilChanged().flowOn(Dispatchers.IO)
 

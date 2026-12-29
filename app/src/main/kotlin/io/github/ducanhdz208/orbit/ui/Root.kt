@@ -88,6 +88,9 @@ val LocalUnlock = staticCompositionLocalOf<() -> Unit> { {} }
 /** Opens the root-level photo gallery overlay. */
 val LocalGallery = staticCompositionLocalOf<(Gallery) -> Unit> { {} }
 
+/** The key of the photo currently flying in [PhotoGalleryViewer], so its bubble hides cleanly while in flight. */
+val LocalOpenPhotoKey = staticCompositionLocalOf<String?> { null }
+
 @Composable
 fun Modifier.flies(chat: String): Modifier {
     val flight = LocalFlight.current
@@ -146,6 +149,7 @@ private fun Pages(account: String) {
     val notes = remember { { page: NotePage -> note = page } }
     val unlock = remember { { unlocking = true } }
     var openGallery by remember { mutableStateOf<Gallery?>(null) }
+    var hiddenPhotoKey by remember { mutableStateOf<String?>(null) }
     val showGallery = remember { { g: Gallery -> openGallery = g } }
 
     val wanted by app.wanted.collectAsStateWithLifecycle()
@@ -195,7 +199,7 @@ private fun Pages(account: String) {
             },
         ) { id ->
             CompositionLocalProvider(
-                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying, open == null), LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHero provides hero, LocalGallery provides showGallery,
+                LocalFlight provides Flight(this@SharedTransitionLayout, this@AnimatedContent, flying, open == null), LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey,
             ) {
                 saved.SaveableStateProvider(id ?: "home") {
                     if (id == null) {
@@ -223,7 +227,7 @@ private fun Pages(account: String) {
     if (about != null && (share > 0f || info && open != null)) DressedTheme(rememberDress(chatOf(about), gently = info), whole = false) {
         val chat = chatOf(about)
         val leave = { if (info) info = false else open = null }
-        CompositionLocalProvider(LocalHero provides hero, LocalGallery provides showGallery) {
+        CompositionLocalProvider(LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = (hero.share * 1.5f).coerceAtMost(1f) }) { InfoPage(chat, info, leave) { naming = it } }
         }
         Travelling(hero, chat)
@@ -248,7 +252,7 @@ private fun Pages(account: String) {
         open = id
     }
     AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)) + slideInVertically(spring(0.9f, 420f)) { it / 6 }, exit = fadeOut(tween(200)) + slideOutVertically(spring(1f, 600f)) { it / 6 }) { PinPage(unlocking) { unlocking = false } }
-    PhotoGalleryViewer(openGallery) { openGallery = null }
+    PhotoGalleryViewer(openGallery, onHiddenKeyChanged = { hiddenPhotoKey = it }) { openGallery = null }
     }
 }
 

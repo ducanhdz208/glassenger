@@ -237,22 +237,26 @@ internal fun Composer(
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (editing == null) Row(Modifier.align(Alignment.Bottom), verticalAlignment = Alignment.CenterVertically) {
+                        if (editing == null) Row(
+                            Modifier.align(Alignment.Bottom).padding(start = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Box(
-                                Modifier.size(40.dp, 54.dp)
+                                Modifier.size(36.dp, 54.dp)
                                     .clickable(null, null, role = Role.Button) {
                                         if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) onCamera()
                                         else askCamera.launch(Manifest.permission.CAMERA)
                                     }
                                     .semantics { contentDescription = "Take photo" },
-                                Alignment.CenterEnd,
-                            ) { Icon(Icons.Camera, null, size = 23.dp, color = LocalPalette.current.control) }
+                                Alignment.Center,
+                            ) { Icon(Icons.Camera, null, size = 21.dp, color = LocalPalette.current.control) }
                             PictureButton(panel, pictures, onPhotos)
                         }
                         BasicTextField(
                             draft,
                             Modifier.weight(1f).focusRequester(focusRequester).onFocusChanged { onWriting(it.isFocused) }
-                                .padding(start = if (editing == null) 12.dp else 18.dp, end = 8.dp).padding(vertical = 14.dp),
+                                .padding(start = if (editing == null) 14.dp else 18.dp, end = 6.dp).padding(vertical = 14.dp),
                             textStyle = Type.body.copy(color = palette.ink),
                             cursorBrush = SolidColor(LocalTint.current.voice(palette.dark)),
                             lineLimits = TextFieldLineLimits.MultiLine(1, 6),
@@ -266,7 +270,7 @@ internal fun Composer(
                         )
                         if (!ready && editing == null) {
                             Box(
-                                Modifier.align(Alignment.Bottom).size(38.dp, 54.dp)
+                                Modifier.align(Alignment.Bottom).size(36.dp, 54.dp)
                                     .clickable(null, null, role = Role.Button) {
                                         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -279,7 +283,7 @@ internal fun Composer(
                                 Alignment.Center,
                             ) { Icon(Icons.Mic, null, size = 21.dp, color = LocalPalette.current.control) }
                         }
-                        Box(Modifier.align(Alignment.Bottom).size(54.dp), Alignment.Center) {
+                        Box(Modifier.align(Alignment.Bottom).size(50.dp, 54.dp), Alignment.Center) {
                             androidx.compose.animation.AnimatedVisibility(!ready && editing == null, enter = fadeIn(spring(1f, 1400f)), exit = fadeOut(spring(1f, 1400f))) {
                                 QuickEmoji(emoji, onEmoji) { other -> app.looks.change(app.looks.key(account, chat.id)) { it.copy(emoji = other) } }
                             }
