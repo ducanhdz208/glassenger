@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.3.0 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.4.0 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -22,9 +22,9 @@ itself from the GitHub releases of this repository. Licence AGPL-3.0, because of
 | `app/src/debug` | made-up people for the `demo` build; `app/src/release` has the real counterparts |
 
 Files in the engine: `store.go` tables, chat list, one-time repairs (`askAgain`) · `apply.go` news from Facebook · `kinds.go`, `shares.go`
-what a message is · `send.go`, `pictures.go` sending · `media.go`, `detour.go` fetching pictures · `history.go` encrypted backup with
-PIN · `groups.go`, `communities.go` · `here.go` who is active · `notes.go`, `answer.go` · `readers.go`, `react.go` · `calls.go` ringing ·
-`native_login.go` native Messenger Bloks sign-in · `close.go` who one talks to most · `census.go` counts for the technical log.
+what a message is · `send.go`, `pictures.go` sending · `media.go`, `detour.go`, `files.go` fetching & sending media · `history.go` encrypted backup with
+PIN · `groups.go`, `communities.go`, `people.go` · `manage.go`, `requests.go`, `search.go`, `typing.go` · `here.go` who is active · `notes.go`, `answer.go` ·
+`readers.go`, `react.go` · `calls.go` ringing · `native_login.go` native Messenger Bloks sign-in · `close.go` who one talks to most · `census.go` counts for the technical log.
 
 ## Build and test
 
@@ -66,9 +66,13 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Replies, mentions, editing, unsending, forwarding, themes, swiping through photos (1.2.0) | tests and demo |
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
-## Progress after 1.3.0 (in progress toward 1.4.0)
+| In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
 
-### Phase 1 — Engine fixes (done, committed, Go tests + AAR rebuilt)
+## New in 1.4.0
+
+Passes Go race tests (`go test -race .`), Kotlin unit tests (`:app:testDebugUnitTest`), and release/demo builds. Not yet verified on a real account on phone.
+
+### Phase 1 — Engine fixes
 - **Reply photo preview metadata** (`engine/store.go`, `engine/apply.go`, `engine/media.go`, `engine/history.go`, `engine/reply_test.go`):
   - Added `reply_url` column in `orbit_messages`, plus `ReplyURL` and `ReplyKind` JSON fields on exported `Message`.
   - Joined `rm.url` / `rm.kind` in `said()` with fallback to `m.reply_url` (for replies whose parent message isn't stored yet), rewriting detour/expired URLs to `orbit:<replyId>` or `orbit:<id>#reply`.
@@ -82,7 +86,7 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 - **Group member avatar refresh** (`engine/history.go`):
   - `NoPicture` now also emits `messages` for the currently open chat (`e.reads`) so newly fetched member avatars show immediately in the conversation.
 
-### Phase 2 — Chat UI fixes + smooth IME popup (done, committed, unit tests + demo APK built)
+### Phase 2 — Chat UI fixes + smooth IME popup
 - **Typing indicator** (`Conversation.kt`): avatar + 3-dot bubble only (removed sender name label above it in groups).
 - **Group sender name & avatar alignment** (`Conversation.kt`):
   - Sender name uses plain `Whisper` text (readable drop shadow on busy backgrounds, no pill background).
@@ -96,7 +100,7 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
   - Replaced `.above(lift)` constraint shrinking on `LazyColumn` and `Composer` with placement-only `Modifier.offset { IntOffset(0, -extraLift()) }`, avoiding per-frame bubble re-measure/recomposition while the keyboard animates.
   - In `keyboardios` (`KeyboardService.java`): reused the keyboard view in place, cached window blur/outline state, dropped duplicate `applyWindowTheme()` / `refreshStrip()` calls in `onStartInputView()`, and hid Android 15+ `captionBar` once per window session.
 
-### Phase 3 — Call fixes & UI polish (done, committed, unit tests + demo APK built)
+### Phase 3 — Call fixes & UI polish
 - **Camera-off button fix** (`CallPage.kt`, `call_page.js`, `call_video.js`, `CallActivity.kt`, `CallScreen.kt`):
   - Broadened EN/VI regexes for `CAMERA_ON` / `CAMERA_OFF`.
   - `call_video.js`: `orbitVideo.allow(false)` immediately disables the track and stops the hardware camera after 450 ms if Facebook's DOM button did not stop it; `orbitVideo.allow(true)` re-enables or re-opens the track cleanly; exposed `orbitVideo.active()`.
@@ -110,7 +114,7 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
   - Added `Step.OVERLAY` to notification setup so users can grant "Display over other apps", plus OriginOS/vendor note on `Step.CALLS` for Display on lock screen & Background pop-up.
   - When overlay permission is granted and the phone is locked or in background, `Ringer` wakes the screen briefly and launches `CallActivity` directly alongside the `CallStyle` full-screen notification.
 
-### Phase 4 — In-app multi-lens camera (done, committed, unit tests + demo APK built)
+### Phase 4 — In-app multi-lens camera
 - **Dependencies** (`gradle/libs.versions.toml`, `app/build.gradle.kts`, `AndroidManifest.xml`, `res/xml/file_paths.xml`):
   - Added CameraX `1.7.0` (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`, `camera-extensions`).
   - Added `FileProvider` (`${applicationId}.files`) for stock system camera capture fallback.
@@ -121,7 +125,7 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
   - Supports 3D perspective `rotateY` flip transition (double-tap viewfinder or tap flip button), pinch-to-zoom, animated lens transitions, tap-to-focus ring, flash (`Auto` / `On` / `Off`), and instant review (`Retake` / `Add` / `Send`).
   - Added `Camera`, `Flash`, and `FlashOff` icons and a camera button beside `PictureButton` in `Composer.kt`.
 
-### Phase 5a — Liquid Glass Segments & root-overlay photo viewer (done, committed, unit tests + demo APK built)
+### Phase 5a — Liquid Glass Segments & root-overlay photo viewer
 - **Liquid Glass `Segments`** (`ui/parts/Motion.kt`):
   - Rebuilt with `rememberLayerBackdrop()`, `DampedDragAnimation`, and `drawBackdrop` lens refraction modeled after `LiquidBottomTabs.kt` (tap or drag smoothly across segments, press swell + velocity squash, keeps `selectableGroup()` / `Role.RadioButton` accessibility).
 - **Root-overlay hero photo viewer** (`Viewer.kt`, `Root.kt`, `Conversation.kt`, `InfoPage.kt`):
@@ -140,7 +144,7 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
   - `SearchPage`: added debounced full-text message search below chat results.
   - `InfoPage`: added Block/Unblock (1:1) and Leave group (groups) with confirmation sheet.
 
-### Phase 5c — Media UI + Shared clock & burst joining (done, committed, unit tests + demo APK built)
+### Phase 5c — Media UI + Shared clock & burst joining
 - **Shared clock & burst joining** (`ui/parts/Presence.kt`, `data/EngineMessenger.kt`):
   - Replaced per-row `produceState` timers in `rememberNow()` with one shared `StateFlow<Long>` (`SharingStarted.WhileSubscribed(1_000)`).
   - Added `delay(60)` burst-coalescing to `messages()` and `readers()` flows in `EngineMessenger`.
@@ -182,7 +186,7 @@ chats, unless it says otherwise. **None of it has met the real Facebook yet.**
 
 | What | State |
 |---|---|
-| Release bump (`versionCode`/`versionName`) & `scripts/release.sh` | next up (1.4.0) |
+| Group creation & member management UI (`engine/people.go` merged) | next UI work |
 
 ## New in 1.2.0
 
@@ -206,14 +210,14 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 
 ## Not there yet
 
-- Sending videos, files, voice messages and GIFs (a GIF goes out as a still picture); playing videos in the app. See "Begun" above.
+- Real-account on-device verification of 1.4.0 changes (camera extensions/optical lens switching, voice recording, video/file/GIF uploads & playback, message requests/archive/block/leave, lock-screen call overlay, and `keyboardios` IME popup smoothness). Note: `keyboardios` has local fix commit `ebed1f0` on `fixes-after-1.8.0` (not pushed).
+- Group creation & member management UI (Go engine `people.go` helpers are already merged in `engine/`, UI sheet still pending).
 - Trying again loses the mentions of a message that failed: they are not stored.
 - Group calls and calls in chats that are not encrypted: they open Messenger.
-- Music in notes, stories, message requests, making groups.
+- Music in notes and stories.
 - A second caller during a call is dropped without a word.
 
-First thing to do: ask the user how calls, themes, answers to stories and notes, unread chats and notifications went on the real account, and read the technical log (You →
-Copy technical log; lines with "Call:" are about calls).
+First thing to do: ask the user how 1.4.0 features (especially in-app camera, calls/overlay, chat UI fixes, media send/play, and chat management) went on the real phone, and read the technical log (You → Copy technical log; lines with "Call:" are about calls).
 
 ## Things that cost time once
 
