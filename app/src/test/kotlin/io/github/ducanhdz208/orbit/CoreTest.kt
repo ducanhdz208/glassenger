@@ -249,6 +249,26 @@ class LoginPageTest {
         )
         assertEquals(mapOf("datr" to "abc", "c_user" to "123", "xs" to "tok=en", "sb" to "xyz"), merged)
     }
+
+    @Test
+    fun `cookie input parses header, JSON object, JSON array, and curl formats`() {
+        val expected = mapOf("c_user" to "123", "xs" to "a:b", "datr" to "d1")
+        assertEquals(expected, LoginPage.parseCookiesInput("cookie: c_user=123; xs=a:b; datr=d1"))
+        assertEquals(expected, LoginPage.parseCookiesInput("""{"c_user":"123","xs":"a:b","datr":"d1"}"""))
+        assertEquals(
+            expected,
+            LoginPage.parseCookiesInput("""[{"name":"c_user","value":"123"},{"name":"xs","value":"a:b"},{"name":"datr","value":"d1"}]"""),
+        )
+        assertEquals(
+            expected,
+            LoginPage.parseCookiesInput("curl 'https://www.facebook.com/' -H 'accept: */*' -b 'c_user=123; xs=a:b; datr=d1'"),
+        )
+        assertEquals(
+            expected,
+            LoginPage.parseCookiesInput("curl 'https://www.facebook.com/' -H 'Cookie: c_user=123; xs=a:b; datr=d1'"),
+        )
+        assertEquals(emptyMap<String, String>(), LoginPage.parseCookiesInput("not cookies at all"))
+    }
 }
 
 class PresenceTest {

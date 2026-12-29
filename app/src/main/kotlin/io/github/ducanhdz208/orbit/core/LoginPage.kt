@@ -1,5 +1,12 @@
 package io.github.ducanhdz208.orbit.core
 
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import java.net.URI
 
 /** Reads addresses of Facebook's login page. */
@@ -45,6 +52,37 @@ object LoginPage {
             }
         }
         return merged
+    }
+
+    private val curlCookieFlag = Regex("""(?:-b|--cookie)\s+(['"])(.*?)\1""", RegexOption.DOT_MATCHES_ALL)
+    private val curlCookieHeader = Regex("""(?:-H|--header)\s+(['"])\s*cookie\s*:\s*(.*?)\1""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val cookiePrefix = Regex("""^cookie\s*:\s*""", RegexOption.IGNORE_CASE)
+
+    /** Parses cookies pasted as a JSON object/array, a browser DevTools cURL command, or a raw `Cookie:` header. */
+    fun parseCookiesInput(raw: String): Map<String, String> {
+        val text = raw.trim()
+        if (text.isEmpty()) return emptyMap()
+        if (text.startsWith("{")) {
+            val decoded = runCatching { Json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), text) }.getOrNull()
+            if (decoded != null) return decoded.filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+        }
+        if (text.startsWith("[")) {
+            val items = runCatching { Json.parseToJsonElement(text) as? JsonArray }.getOrNull()
+            if (items != null) {
+                val parsed = LinkedHashMap<String, String>()
+                for (item in items) {
+                    val obj = item as? JsonObject ?: continue
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    val value = obj["value"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                    if (name.isNotEmpty() && value.isNotEmpty()) parsed[name] = value
+                }
+                if (parsed.isNotEmpty()) return parsed
+            }
+        }
+        val extracted = curlCookieFlag.find(text)?.groupValues?.get(2)
+            ?: curlCookieHeader.find(text)?.groupValues?.get(2)
+            ?: text.replaceFirst(cookiePrefix, "")
+        return cookies(extracted)
     }
 
     /** The address without anything personal, for the technical log. */
