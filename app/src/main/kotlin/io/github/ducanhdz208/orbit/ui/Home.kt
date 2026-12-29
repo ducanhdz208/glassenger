@@ -93,6 +93,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     val current by rememberUpdatedState(tab)
     val selected = remember { { current } }
     var searching by rememberSaveable { mutableStateOf(false) }
+    var asideOpen by remember { mutableStateOf(false) }
     val words = rememberTextFieldState()
     val stopSearching = {
         searching = false
@@ -130,7 +131,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                         }
                         else -> saved.SaveableStateProvider(shown) {
                             when (shown) {
-                                0 -> ChatsPage(chats, onOpen)
+                                0 -> ChatsPage(chats, onShowAside = { asideOpen = true }, onOpen = onOpen)
                                 1 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
                                 else -> YouPage()
                             }
@@ -164,6 +165,12 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                 LiquidButton({ searching = true }, page, Modifier.semantics { contentDescription = "Search" }, height = 64.dp, padding = 21.dp) {
                     Icon(Icons.Search, null)
                 }
+            }
+        }
+        if (tab == 0 && !searching) {
+            AsideSheet(here && asideOpen, { asideOpen = false }) { chat ->
+                asideOpen = false
+                onOpen(chat)
             }
         }
     }

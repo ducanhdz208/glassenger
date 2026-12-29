@@ -90,7 +90,7 @@ private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), GRO
 
 /** The way in: people to write to, what is new, and every chat below. */
 @Composable
-fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
+fun ChatsPage(chats: List<Chat>?, onShowAside: () -> Unit, onOpen: (Chat) -> Unit) {
     val app = LocalContext.current.orbit
     val palette = LocalPalette.current
     val link by app.messenger.link.collectAsStateWithLifecycle()
@@ -98,7 +98,6 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
     val account = app.accounts.seat.collectAsStateWithLifecycle().value.key
     val list = rememberLazyListState()
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
-    var asideOpen by remember { mutableStateOf(false) }
     val now = rememberNow()
     val unread = remember(chats) { chats.orEmpty().count { it.unread } }
     val shown = remember(chats, filter) {
@@ -132,7 +131,7 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
         if (!chats.isNullOrEmpty()) item("filters") {
             Row(Modifier.animateItem().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
                 for (one in Filter.entries) Chip(if (one == Filter.UNREAD && unread > 0) "Unread $unread" else one.label, one == filter) { filter = one }
-                Chip("Archived & Requests", false) { asideOpen = true }
+                Chip("Archived & Requests", false, tap = onShowAside)
             }
         }
         if (chats != null && shown.isEmpty()) item("empty") {
@@ -149,14 +148,13 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
         rows(shown, onOpen)
     }
     }
-    AsideSheet(asideOpen, { asideOpen = false }) { chat -> asideOpen = false; onOpen(chat) }
 }
 
 private enum class AsideTab(val key: String, val label: String) { REQUESTS("requests", "Requests"), ARCHIVED("archived", "Archived"), SPAM("spam", "Spam") }
 
 /** Message requests, spam, and archived chats. */
 @Composable
-private fun AsideSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> Unit) {
+internal fun AsideSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> Unit) {
     val context = LocalContext.current
     val messenger = context.orbit.messenger
     val palette = LocalPalette.current
