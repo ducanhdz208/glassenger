@@ -68,7 +68,7 @@
         <!-- A call has a process of its own, which ends with it: the login is only there for as long as it lasts. -->
         <activity
             android:name=".call.CallActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|fontWeightAdjustment|layoutDirection|locale|colorMode|keyboard|keyboardHidden|navigation|touchscreen|mcc|mnc|uiMode"
             android:exported="false"
             android:launchMode="singleTask"
             android:process=":call"

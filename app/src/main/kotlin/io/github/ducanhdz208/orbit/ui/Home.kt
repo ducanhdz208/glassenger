@@ -61,6 +61,8 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCanvasBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import io.github.ducanhdz208.orbit.call.CallBar
+import io.github.ducanhdz208.orbit.call.callRoom
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.search
@@ -129,6 +131,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
         }
         val edge by animateFloatAsState(if (searching || tab != 1) 1f else 0f, tween(220), label = "edge")
         if (edge > 0f) TopEdge(page, Modifier.graphicsLayer { alpha = edge })
+        CallBar(page, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 82.dp), below = true)
         Row(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 10.dp)
                 .widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 20.dp),
@@ -189,7 +192,7 @@ fun PageTitle(text: String, modifier: Modifier = Modifier) = Text(text, modifier
 fun topRoom() = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 18.dp
 
 @Composable
-fun bottomRoom() = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + BarRoom
+fun bottomRoom() = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + BarRoom + callRoom()
 
 /** Says what is wrong and offers the one thing that helps. Shows nothing while all is well. */
 @Composable

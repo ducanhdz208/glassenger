@@ -1,0 +1,219 @@
+package engine
+
+import (
+	"database/sql"
+	"strconv"
+	"time"
+
+	"go.mau.fi/whatsmeow/proto/waArmadilloApplication"
+	waTypes "go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
+)
+
+// What makes a chat unread. Three times belong to a chat: activity is when something last happened there, and orders the list. read_to is
+// up to where it was read. news is the latest thing that somebody has yet to look at, and only news later than read_to makes a chat unread.
+//
+// Only two things are news: a message from somebody else that comes in live, and a chat of which Facebook itself says that more happened
+// than was read. Whatever comes out of the past (the backup, a page of older messages, a chat found by searching) only raises activity.
+// Up to 1.2.0 a chat was unread when activity was later than read_to, so an old chat became unread by being found.
+
+const (
+	// lately is how old something may be to be news when Facebook tells nothing about reading: a chat that nobody ever opened has no mark,
+	// and neither have many that were read years ago.
+	lately = 3 * day
+
+	// sameMoment is how far Facebook's list and the encrypted connection may be apart about one message. The latter counts whole seconds.
+	sameMoment = 10 * 1000
+)
+
+// pastIsRead repairs once what was unread for no reason. It is done while the column is added, so it never happens again. The last week is
+// left as it was. Facebook is told nothing.
+const pastIsRead = `
+UPDATE orbit_chats SET news = activity WHERE activity > read_to AND activity > (strftime('%s', 'now') - 7 * 86400) * 1000;
+UPDATE orbit_chats SET read_to = activity WHERE activity > read_to AND news = 0;`
+
+// arrived tells a chat about a message that was stored.
+func arrived(tx *sql.Tx, self int64, m message) error {
+	const (
+		own    = "?3"
+		live   = "?5"
+		sent   = "?6"
+		secret = "type IN (15, 16)"
+	)
+	_, err := tx.Exec(`
+		UPDATE orbit_chats SET
+			snippet = CASE WHEN ?1 >= activity THEN ?2 ELSE snippet END,
+			activity = max(activity, ?1),
+			-- Who says something has read what was there. While it is on its way it has the time of this phone, which may be wrong.
+			read_to = CASE WHEN `+own+` AND `+sent+` THEN max(read_to, ?1) WHEN `+own+` THEN max(read_to, news) ELSE read_to END,
+			news = CASE
+				WHEN `+own+` OR ?1 <= read_to THEN news
+				-- What Facebook gives out live is new, but without any mark it might also be an answer about something old.
+				WHEN `+live+` AND (`+secret+` OR read_to > 0 OR ?1 > ?7) THEN max(news, ?1)
+				-- Messages that were missed come as a page. Those after Facebook's mark that nobody knew of are new.
+				WHEN NOT `+live+` AND NOT `+secret+` AND read_to > 0 AND ?1 > activity THEN max(news, ?1)
+				ELSE news END
+		WHERE id = ?4`,
+		m.TS, m.line(), m.Sender == self, m.Chat, !m.Past && m.Kind != kindUnsent, m.State == stateSent, time.Now().UnixMilli()-lately)
+	return err
+}
+
+// newsIn is when the last thing happened in a chat that Facebook describes, if it is something to look at. Otherwise it is 0, and the
+// chat counts as read up to readTo.
+func (a *applier) newsIn(t thread, id int64, known table.ThreadType) (news, readTo int64) {
+	readTo = max(t.readTo, 0) // Facebook also writes -1 for "not known"
+	switch {
+	case t.activity <= readTo:
+		return 0, readTo
+	case t.lastSender != 0 && t.lastSender == a.self:
+		return 0, t.activity
+	case readTo == 0 && t.unread == 0 && t.activity < time.Now().UnixMilli()-lately:
+		return 0, 0
+	}
+	if a.err == nil && (known.IsWhatsApp() || t.kind.IsWhatsApp()) {
+		// Facebook only announces what the encrypted connection brings. The message may be here already, and read.
+		var read, last int64
+		_ = a.tx.QueryRow(`SELECT c.read_to, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) FROM orbit_chats c WHERE c.id = ?`, id).Scan(&read, &last)
+		if last > 0 && last <= read && t.activity-last < sameMoment {
+			return 0, max(readTo, t.activity)
+		}
+	}
+	return t.activity, readTo
+}
+
+// readUpTo takes Facebook's word that a chat was read, here or on another device.
+func (a *applier) readUpTo(key, at int64) {
+	if at > 0 {
+		a.run(`UPDATE orbit_chats SET read_to = max(read_to, ?1), told_to = max(told_to, ?1) WHERE id = ?2`, at, a.chat(key))
+	}
+}
+
+// joined moves what is known about a chat to its other key, before the row of the first one is deleted.
+func (a *applier) joined(key, chat int64) {
+	var there int
+	if a.err == nil {
+		a.err = a.tx.QueryRow(`SELECT count(*) FROM orbit_chats WHERE id = ?`, chat).Scan(&there)
+	}
+	if there == 0 {
+		a.run(`UPDATE orbit_chats SET id = ? WHERE id = ?`, chat, key)
+		return
+	}
+	a.run(`UPDATE orbit_chats SET read_to = max(orbit_chats.read_to, o.read_to), told_to = max(orbit_chats.told_to, o.told_to), news = max(orbit_chats.news, o.news),
+		activity = max(orbit_chats.activity, o.activity), pinned = max(orbit_chats.pinned, o.pinned), muted = CASE WHEN orbit_chats.muted = 0 THEN o.muted ELSE orbit_chats.muted END
+		FROM (SELECT * FROM orbit_chats WHERE id = ?1) o WHERE orbit_chats.id = ?2`, key, chat)
+	a.run(`DELETE FROM orbit_chats WHERE id = ?`, key)
+}
+
+// Seen marks a chat as read, here and for the others in it.
+func (e *Engine) Seen(chat string) {
+	id := number(chat)
+	go e.guard("faces", func() { e.fetchFaces(id) })
+	go e.guard("cards", func() { e.lookAgain(id) })
+	e.nowReading(id)
+	kind, fbKey := e.store.chatType(id)
+	var readTo, toldTo, news, latest, answered int64
+	// Everything that is there was seen now. An own message that is still on its way has the time of this phone and does not count.
+	if e.store.db.QueryRow(`
+		SELECT read_to, told_to, news, max(news, CASE WHEN waiting >= activity THEN 0 ELSE activity END, last), own FROM (
+			SELECT *, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state <> 0), 0) AS waiting,
+				coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) AS last,
+				coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0 AND sender = ?2), 0) AS own
+			FROM orbit_chats c WHERE c.id = ?1)`, id, e.store.self).Scan(&readTo, &toldTo, &news, &latest, &answered) != nil {
+		return
+	}
+	if latest <= readTo && latest <= toldTo {
+		return
+	}
+	var unread map[waTypes.JID][]waTypes.MessageID
+	if news > readTo {
+		unread = e.notSeen(id, kind, max(readTo, answered))
+	}
+	e.writing.Lock()
+	err := e.store.markRead(id, latest)
+	e.writing.Unlock()
+	if err != nil {
+		return
+	}
+	if latest > readTo {
+		e.listener.Changed("chats", "")
+	}
+	go e.guard("reading", func() { e.tellSeen(id, fbKey, latest, kind, unread) })
+}
+
+// notSeen are the messages of others since then, by who sent them. The latest are enough: nobody looks up how far back somebody has read.
+func (e *Engine) notSeen(chat int64, kind table.ThreadType, since int64) map[waTypes.JID][]waTypes.MessageID {
+	unread := make(map[waTypes.JID][]waTypes.MessageID)
+	rows, err := e.store.db.Query(`SELECT id, sender FROM orbit_messages WHERE chat = ? AND ts > ? AND sender <> ? ORDER BY ts DESC LIMIT 60`, chat, since, e.store.self)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var message string
+		var sender int64
+		if rows.Scan(&message, &sender) == nil {
+			var from waTypes.JID // stays empty between two people
+			if kind == table.ENCRYPTED_OVER_WA_GROUP {
+				from = waTypes.JID{User: strconv.FormatInt(sender, 10), Server: waTypes.MessengerServer}
+			}
+			unread[from] = append(unread[from], message)
+		}
+	}
+	return unread
+}
+
+// toldFacebook remembers how far Facebook knows that a chat was read. If it did not hear it, it is told again when the chat is next opened.
+func (e *Engine) toldFacebook(chat, upTo int64) {
+	e.writing.Lock()
+	defer e.writing.Unlock()
+	_, _ = e.store.db.Exec(`UPDATE orbit_chats SET told_to = max(told_to, ?) WHERE id = ?`, upTo, chat)
+}
+
+// ---- What was read on another device ----
+
+// ownRead takes the receipt that another device of the same person has sent for encrypted messages.
+func (e *Engine) ownRead(news *events.Receipt) {
+	var upTo int64
+	chat := number(news.Chat.User)
+	for _, id := range news.MessageIDs {
+		var at int64
+		if e.store.db.QueryRow(`SELECT ts FROM orbit_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&at) == nil {
+			upTo = max(upTo, at)
+		}
+	}
+	e.readThere(chat, upTo)
+}
+
+// readElsewhere takes the note that the person's other devices leave for each other. Orbit only needs to know what was read.
+func (e *Engine) readElsewhere(info waTypes.MessageInfo, notes *waArmadilloApplication.Armadillo_ApplicationData_MetadataSyncNotification) bool {
+	if number(info.Sender.User) != e.store.self {
+		return true
+	}
+	for _, note := range notes.GetActions() {
+		if read := note.GetChatAction().GetChatRead(); read.GetRead() {
+			chat, _ := waTypes.ParseJID(note.GetChatAction().GetChatID())
+			id := number(chat.User)
+			if id == 0 { // also comes without the server
+				id = number(note.GetChatAction().GetChatID())
+			}
+			e.readThere(id, milliseconds(read.GetMessageRange().GetLastMessageTimestamp()))
+		}
+	}
+	return true
+}
+
+func (e *Engine) readThere(chat, upTo int64) {
+	if chat == 0 || upTo <= 0 {
+		return
+	}
+	e.writing.Lock()
+	done, err := e.store.db.Exec(`UPDATE orbit_chats SET read_to = ?1 WHERE id = ?2 AND read_to < ?1`, upTo, chat)
+	e.writing.Unlock()
+	if err != nil {
+		e.log.Err(err).Msg("Could not store what was read elsewhere")
+	} else if changed, _ := done.RowsAffected(); changed > 0 {
+		e.listener.Changed("chats", "")
+	}
+}

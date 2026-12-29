@@ -11,6 +11,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -24,14 +25,19 @@ import androidx.core.app.ServiceCompat
 import io.github.ducanhdz208.orbit.MainActivity
 import io.github.ducanhdz208.orbit.R
 import io.github.ducanhdz208.orbit.core.Link
+import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.orbit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Keeps the process alive so that messages can come in. There is no server that could wake the phone, so Orbit has to stay
@@ -41,6 +47,16 @@ class Stay : Service() {
 
     private var watching: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var looked = SystemClock.elapsedRealtime()
+    private val waking = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = look()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        Channels.make(this) // Android ends an app that stays without its category
+        registerReceiver(waking, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED) }, RECEIVER_NOT_EXPORTED)
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -75,8 +91,13 @@ class Stay : Service() {
         if (networkCallback != null) return
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
         val cb = object : ConnectivityManager.NetworkCallback() {
+            private var last: Network? = null
+
+            // Android names the one that is there right after this was registered. Only another one breaks the connection.
             override fun onAvailable(network: Network) {
-                if (orbit.settings.value.notify) orbit.accounts.keepAlive(afterFreeze = true)
+                val other = last != null && last != network
+                last = network
+                if (other && orbit.settings.value.notify) orbit.accounts.keepAlive(afterFreeze = true)
             }
         }
         if (runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess) networkCallback = cb
@@ -93,26 +114,35 @@ class Stay : Service() {
         }
     }.distinctUntilChanged().collect { getSystemService(android.app.NotificationManager::class.java).notify(ID, sign(it)) }
 
-    private fun sign(words: String): Notification = NotificationCompat.Builder(this, Bell.CONNECTION).setSmallIcon(R.drawable.bell).setContentTitle(words)
+    private fun sign(words: String): Notification = NotificationCompat.Builder(this, Channels.CONNECTION).setSmallIcon(R.drawable.bell).setContentTitle(words)
         .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setOngoing(true).setSilent(true).build()
 
-    /** Keeps the dedicated notification engine alive continuously and recovers immediately after Doze freezes. */
+    /** Once a minute, and at once when the phone wakes up, see [waking]. */
     private suspend fun tick() {
-        var last = SystemClock.elapsedRealtime()
         while (true) {
-            delay(20_000)
-            val now = SystemClock.elapsedRealtime()
-            val frozen = now - last > 45_000
-            if (frozen) {
-                still++
-                longest = maxOf(longest, (now - last) / 1000)
-            }
-            last = now
-            if (orbit.settings.value.notify) orbit.accounts.keepAlive(afterFreeze = frozen)
+            delay(60_000)
+            look()
         }
     }
 
+    /**
+     * The engine finds out by itself within half a minute that a connection is dead, as long as it is allowed to run. So only a long
+     * standstill is a reason to begin a new one: a phone in a pocket stops for a moment all the time, and the connection survives that.
+     */
+    @Synchronized
+    private fun look() {
+        val now = SystemClock.elapsedRealtime()
+        val frozen = now - looked > 150_000
+        if (frozen) {
+            still++
+            longest = maxOf(longest, (now - looked) / 1000)
+        }
+        looked = now
+        if (orbit.settings.value.notify) orbit.accounts.keepAlive(afterFreeze = frozen)
+    }
+
     override fun onDestroy() {
+        unregisterReceiver(waking)
         networkCallback?.let { runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(it) } }
         networkCallback = null
         watching?.cancel()
@@ -199,7 +229,10 @@ class DeedReceiver : BroadcastReceiver() {
         val busy = goAsync()
         app.scope.launch {
             try {
-                if (intent.action == Bell.ANSWER && words.isNotBlank()) messenger.send(chat, words)
+                if (intent.action == Bell.ANSWER && words.isNotBlank()) {
+                    messenger.send(chat, words)
+                    app.scope.launch { if (failed(messenger, chat, words.trim())) app.bell.unsent(account, chat, words.trim()) }
+                }
                 messenger.seen(chat)
                 delay(300) // Android wants to see its reply field answered before the notification goes
                 app.bell.quiet(account, chat)
@@ -208,4 +241,9 @@ class DeedReceiver : BroadcastReceiver() {
             }
         }
     }
+
+    /** The engine gives up after less than a minute. */
+    private suspend fun failed(messenger: Messenger, chat: String, words: String): Boolean = withTimeoutOrNull(70_000) {
+        messenger.messages(chat, 8).mapNotNull { list -> list.lastOrNull { it.mine && it.text == words }?.state }.first { it != Message.SENDING }
+    } == Message.FAILED
 }

@@ -105,7 +105,7 @@ func TestAPictureKeepsItsFileWhenItGetsItsName(t *testing.T) {
 }
 
 func TestAnEncryptedPictureCanBeOpenedByTheOtherSide(t *testing.T) {
-	content, err := imageContent(whatsmeow.UploadResponse{DirectPath: "/v/a", ObjectID: "9", MediaKey: []byte{1}, FileSHA256: []byte{2}, FileEncSHA256: []byte{3}}, 10, 1200, 900)
+	content, err := secretContent(message{Kind: kindPhoto, Width: 1200, Height: 900}, whatsmeow.UploadResponse{DirectPath: "/v/a", ObjectID: "9", MediaKey: []byte{1}, FileSHA256: []byte{2}, FileEncSHA256: []byte{3}}, whatsmeow.UploadResponse{}, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

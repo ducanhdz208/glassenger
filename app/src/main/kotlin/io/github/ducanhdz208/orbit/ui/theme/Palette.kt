@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
 /** Colours by role. One accent marks what is on, running or about to happen, and nothing else. */
 @Immutable
@@ -42,6 +43,10 @@ class Palette(
     val mono: Boolean = false, // without the colours of the chats
     /** What others say in a chat. */
     val bubble: Color = plainBubble(dark),
+    val bubbleInk: Color = ink,
+    /** Below reactions. */
+    val pill: Color = bubble,
+    val pillInk: Color = secondary,
 ) {
     /** The same colour where nothing may shine through: sheets, and what a glass thumb on a card sees. */
     val cardSolid: Color = card.copy(alpha = 1f)
@@ -49,6 +54,16 @@ class Palette(
 
     /** What the ground looks like at the top of a page, on the whole. */
     val sky: Color = if (glow.isEmpty()) ground else lerp(glow[0], glow[1], 0.5f).let { it.copy(alpha = it.alpha * 0.55f) }.compositeOver(ground)
+
+    /** The colors for whatever stands on [bubble], see InBubble. Without a theme of Messenger they are the same. */
+    val inBubble: Palette by lazy(LazyThreadSafetyMode.NONE) {
+        if (bubbleInk == ink && reads(secondary, bubble)) this else Palette(
+            dark = bubbleInk.luminance() > 0.4f, ground = bubble, card = bubble, ink = bubbleInk, secondary = towards(lerp(bubbleInk, bubble.copy(alpha = 1f), 0.4f), bubbleInk, bubble),
+            faint = bubbleInk.copy(alpha = 0.4f), rule = bubbleInk.copy(alpha = 0.16f), fill = bubbleInk.copy(alpha = 0.12f), pressed = bubbleInk.copy(alpha = 0.2f), track = bubbleInk.copy(alpha = 0.2f),
+            accent = accent, onAccent = onAccent, control = towards(control, bubbleInk, bubble), mark = mark, danger = towards(danger, bubbleInk, bubble), glass = glass, glow = glow, mono = mono,
+            bubble = bubble, bubbleInk = bubbleInk, pill = pill, pillInk = pillInk,
+        )
+    }
 
     val glows: Boolean get() = glow.isNotEmpty()
     val accentBrush: Brush = if (accent.size == 1) SolidColor(accent[0]) else Brush.horizontalGradient(accent)

@@ -87,7 +87,7 @@ func (e *Engine) answerSecret(ctx context.Context, chat int64, kind table.Thread
 		return err
 	}
 	e.writing.Lock()
-	err = e.store.putMessage(message{Chat: chat, ID: id, Sender: e.store.self, TS: sent.Timestamp.UnixMilli(), Kind: kindText, Text: words, Quote: quoted}, kind)
+	err = e.store.putMessage(message{Chat: chat, ID: id, Sender: e.store.self, TS: sent.Timestamp.UnixMilli(), Kind: kindText, Text: words, aside: aside{about: aboutNote, quote: quoted}}, kind)
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not store an answer to a note") // it was sent all the same
@@ -117,6 +117,7 @@ func (e *Engine) Refresh() error {
 	}
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 25*time.Second)
 	defer cancel()
+	e.lookNow()
 	go e.guard("people", func() {
 		ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 60*time.Second)
 		defer cancel()

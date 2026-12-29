@@ -1,0 +1,238 @@
+package io.github.ducanhdz208.orbit.ui
+
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.core.Member
+import io.github.ducanhdz208.orbit.core.Mention
+import io.github.ducanhdz208.orbit.core.MentionCandidate
+import io.github.ducanhdz208.orbit.core.Mentions
+import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.parts.GlassBar
+import io.github.ducanhdz208.orbit.ui.parts.Icon
+import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.Orb
+import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+import io.github.ducanhdz208.orbit.ui.theme.LocalTint
+import io.github.ducanhdz208.orbit.ui.theme.Type
+import io.github.ducanhdz208.orbit.ui.theme.spoken
+
+/** Where one writes: the field in its glass bar, what is answered or changed, and what goes along with the words. */
+@Composable
+internal fun Composer(
+    chat: Chat,
+    page: com.kyant.backdrop.Backdrop,
+    panel: PhotoPanel,
+    draft: TextFieldState,
+    focusRequester: FocusRequester,
+    pictures: SnapshotStateList<Uri>,
+    mentionMembers: List<Member>,
+    pickedMentions: SnapshotStateList<Mention>,
+    replying: Message?,
+    editing: Message?,
+    onClearReply: () -> Unit,
+    onCancelEdit: () -> Unit,
+    onPhotos: () -> Unit,
+    onWriting: (Boolean) -> Unit,
+    emoji: String,
+    modifier: Modifier,
+    onEmoji: (String) -> Unit,
+    onSend: (String) -> Unit,
+) {
+    val palette = LocalPalette.current
+    val app = LocalContext.current.orbit
+    val haptics = LocalHapticFeedback.current
+    val account = app.accounts.seat.value.key
+    val ready by remember(draft, pictures, editing) { derivedStateOf { draft.text.isNotBlank() || (editing == null && pictures.isNotEmpty()) } }
+    val activeMention by remember(draft, editing) {
+        derivedStateOf { if (editing != null) null else Mentions.active(draft.text, draft.selection.end) }
+    }
+    val candidates by remember(activeMention, mentionMembers, chat.group) {
+        derivedStateOf {
+            val active = activeMention ?: return@derivedStateOf emptyList()
+            Mentions.candidates(mentionMembers, chat.group, active.query).take(6)
+        }
+    }
+
+    Column(modifier, Arrangement.spacedBy(8.dp)) {
+        // Live @mention picker floating directly above the composer
+        AnimatedVisibility(
+            candidates.isNotEmpty(),
+            enter = expandVertically(spring(0.84f, 520f)) + fadeIn(tween(140)),
+            exit = shrinkVertically(spring(1f, 700f)) + fadeOut(tween(100)),
+        ) {
+            MentionPicker(candidates) { pick ->
+                val active = activeMention ?: return@MentionPicker
+                val (updated, cursor) = Mentions.apply(draft.text.toString(), active, pick)
+                draft.edit {
+                    replace(0, length, updated)
+                    selection = TextRange(cursor)
+                }
+                pickedMentions += Mention(pick.id, pick.name, pick.everyone)
+            }
+        }
+
+        GlassBar(page, Modifier.fillMaxWidth().heightIn(min = 54.dp), { RoundedRectangle(27.dp) }) {
+            Column(Modifier.weight(1f)) {
+                // Animated Reply / Edit banner inside the composer pill
+                AnimatedVisibility(
+                    replying != null || editing != null,
+                    enter = expandVertically(spring(0.86f, 520f)) + fadeIn(tween(150)),
+                    exit = shrinkVertically(spring(1f, 700f)) + fadeOut(tween(100)),
+                ) {
+                    // Stays what it was while the banner closes.
+                    val last = remember { mutableStateOf<Pair<Message, Boolean>?>(null) }
+                    (editing ?: replying)?.let { last.value = it to (editing != null) }
+                    val target = last.value?.first
+                    val isEdit = last.value?.second == true
+                    if (target != null) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 2.dp),
+                            Arrangement.spacedBy(10.dp),
+                            Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.width(3.dp).height(28.dp).clip(CircleShape).background(palette.accentBrush))
+                            Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    if (isEdit) "Editing message" else "Replying to ${if (target.mine) "yourself" else target.sender.ifEmpty { chat.short }}",
+                                    style = Type.caption.copy(fontWeight = FontWeight.SemiBold),
+                                    color = spoken,
+                                    maxLines = 1,
+                                )
+                                Text(target.text.ifBlank { target.kind }, style = Type.footnote, color = palette.secondary, maxLines = 1)
+                            }
+                            Box(
+                                Modifier.size(34.dp).clip(CircleShape).clickable(role = Role.Button) {
+                                    if (isEdit) onCancelEdit() else onClearReply()
+                                }.semantics { contentDescription = if (isEdit) "Cancel edit" else "Cancel reply" },
+                                Alignment.Center,
+                            ) {
+                                Icon(Icons.Cross, null, size = 14.dp, color = palette.secondary)
+                            }
+                        }
+                    }
+                }
+                if (editing == null) ChosenPictures(pictures, !panel.open)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (editing == null) Box(Modifier.align(Alignment.Bottom)) { PictureButton(panel, pictures, onPhotos) }
+                    BasicTextField(
+                        draft,
+                        Modifier.weight(1f).focusRequester(focusRequester).onFocusChanged { onWriting(it.isFocused) }
+                            .padding(start = if (editing == null) 12.dp else 18.dp, end = 8.dp).padding(vertical = 14.dp),
+                        textStyle = Type.body.copy(color = palette.ink),
+                        cursorBrush = SolidColor(LocalTint.current.voice(palette.dark)),
+                        lineLimits = TextFieldLineLimits.MultiLine(1, 6),
+                        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
+                        decorator = { field ->
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                if (draft.text.isEmpty()) Text(if (editing != null) "Edit message" else "Message ${chat.short}", color = palette.secondary, maxLines = 1)
+                                field()
+                            }
+                        },
+                    )
+                    Box(Modifier.align(Alignment.Bottom).size(54.dp), Alignment.Center) {
+                        androidx.compose.animation.AnimatedVisibility(!ready && editing == null, enter = fadeIn(spring(1f, 1400f)), exit = fadeOut(spring(1f, 1400f))) {
+                            QuickEmoji(emoji, onEmoji) { other -> app.looks.change(app.looks.key(account, chat.id)) { it.copy(emoji = other) } }
+                        }
+                        androidx.compose.animation.AnimatedVisibility(
+                            ready, enter = fadeIn(spring(1f, 1400f)) + scaleIn(spring(0.6f, 900f), 0.5f), exit = fadeOut(spring(1f, 1400f)) + scaleOut(spring(1f, 1400f), 0.5f),
+                        ) {
+                            Box(
+                                Modifier.size(42.dp).clip(CircleShape).background(palette.accentBrush)
+                                    .clickable(role = Role.Button) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                        onSend(draft.text.toString())
+                                        draft.clearText()
+                                    }
+                                    .semantics { contentDescription = if (editing != null) "Save edit" else "Send" },
+                                Alignment.Center,
+                            ) { Icon(if (editing != null) Icons.Check else Icons.ArrowUp, null, color = palette.onAccent) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MentionPicker(candidates: List<MentionCandidate>, onPick: (MentionCandidate) -> Unit) {
+    val palette = LocalPalette.current
+    val ground = if (palette.dark) palette.cardSolid else palette.ground
+    Column(
+        Modifier.fillMaxWidth().shadow(14.dp, RoundedRectangle(22.dp)).clip(RoundedRectangle(22.dp)).background(ground).padding(vertical = 4.dp),
+    ) {
+        for (item in candidates) {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { onPick(item) }.heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 6.dp),
+                Arrangement.spacedBy(10.dp),
+                Alignment.CenterVertically,
+            ) {
+                if (item.everyone) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(palette.accentBrush), Alignment.Center) {
+                        Text("@", style = Type.subheadStrong, color = palette.onAccent)
+                    }
+                } else {
+                    Orb(remember(item) { Chat(item.id, item.name, item.picture) }, 34.dp)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(if (item.everyone) "@everyone" else item.name, style = Type.subheadStrong, maxLines = 1)
+                    if (item.secondary.isNotEmpty()) Text(item.secondary, style = Type.caption, color = palette.secondary, maxLines = 1)
+                }
+            }
+        }
+    }
+}

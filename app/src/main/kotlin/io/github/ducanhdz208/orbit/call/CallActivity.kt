@@ -2,14 +2,16 @@ package io.github.ducanhdz208.orbit.call
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.PowerManager
-import android.os.Process
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
@@ -23,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import io.github.ducanhdz208.orbit.MainActivity
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.theme.GlowTheme
@@ -46,6 +49,8 @@ class CallActivity : ComponentActivity() {
     private var state by mutableStateOf<CallState?>(null)
     private val stage by lazy { FrameLayout(this) }
     private var audio: CallAudio? = null
+    private var sounds: LineSound? = null
+    private var released = false
     private var ear: PowerManager.WakeLock? = null
     private var camera = false
     private var asked: (Boolean) -> Unit = {}
@@ -59,13 +64,17 @@ class CallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val callee = Callee.from(intent)
-        if (callee == null || current != null) return finish() // one call at a time
+        val last = current
+        // One call at a time, and one that Android closed for want of memory never calls again by itself.
+        if (callee == null || savedInstanceState != null || last != null && last.state?.over == null) return finish()
         current = this
+        last?.release() // still on its way out
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setShowWhenLocked(true)
         val incoming = intent.getBooleanExtra(INCOMING, false)
         setTurnScreenOn(incoming)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        volumeControlStream = if (incoming) AudioManager.STREAM_RING else AudioManager.STREAM_VOICE_CALL
         ContextCompat.registerReceiver(this, hears, IntentFilter(OVER), ContextCompat.RECEIVER_NOT_EXPORTED)
         state = CallState(callee, rings = incoming)
         setContent {
@@ -81,7 +90,26 @@ class CallActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(ANSWER, false) && state?.rings == true) take()
+        if (state?.over != null && Callee.from(intent) != null) {
+            // Called again while this still says goodbye: the next call has a screen of its own.
+            finish()
+            startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else if (intent.getBooleanExtra(ANSWER, false) && state?.rings == true) take()
+    }
+
+    /** The phone is quiet, and the call still waits for an answer. */
+    private fun hush() = sendBroadcast(Intent(this, CallReceiver::class.java).setAction(CallReceiver.HUSH))
+
+    override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
+        if (state?.rings != true || code != KeyEvent.KEYCODE_VOLUME_DOWN && code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_MUTE) return super.onKeyDown(code, event)
+        hush()
+        return true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // The screen stays on by itself while it rings, so somebody turned it off.
+        if (state?.rings == true && !getSystemService(PowerManager::class.java).isInteractive) hush()
     }
 
     private fun has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -89,6 +117,7 @@ class CallActivity : ComponentActivity() {
     /** Answers, or calls. Without the microphone there is no call. */
     private fun take() {
         val callee = state?.callee ?: return
+        if (state?.rings == true) hush()
         val wanted = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA.takeIf { callee.video }).filterNot(::has)
         asked = { heard -> if (heard) begin() else over("Orbit needs the microphone for calls") }
         if (wanted.isEmpty()) begin() else permissions.launch(wanted.toTypedArray())
@@ -99,9 +128,12 @@ class CallActivity : ComponentActivity() {
         val callee = was.callee
         val line = Carriers.open(this, callee.account, callee.self, callee.peer, was.rings, callee.video) ?: return over("The call could not be started")
         Carriers.taken = true
+        volumeControlStream = AudioManager.STREAM_VOICE_CALL
         if (was.rings) sendBroadcast(Intent(this, CallReceiver::class.java).setAction(CallReceiver.ANSWERED))
         state = was.copy(rings = false)
         CallService.begin(this, callee.name, 0)
+        tell()
+        sounds = LineSound(this)
         audio = CallAudio(this, callee.video) { place, several ->
             state = state?.copy(place = place, places = several)
             nearEar()
@@ -119,13 +151,22 @@ class CallActivity : ComponentActivity() {
         if (now.phase == CallPage.Phase.TALKING && was.since == 0L) {
             next = next.copy(since = System.currentTimeMillis())
             CallService.begin(this, was.callee.name, next.since)
+            sounds?.comes()
         }
+        if (now.phase == CallPage.Phase.CALLING && !intent.getBooleanExtra(INCOMING, false)) sounds?.ringback(true)
         state = next
+        tell()
         if (now.theirs != was.now.theirs || now.mine != was.now.mine) {
             audio?.aloud(now.theirs || now.mine)
             nearEar()
         }
-        if (now.phase == CallPage.Phase.ENDED) over(now.reason ?: "Call ended")
+        if (now.phase == CallPage.Phase.ENDED) over(now.reason ?: CallPage.OVER)
+    }
+
+    /** The rest of Orbit shows a way back to the call. */
+    private fun tell() {
+        val now = state
+        CallService.tell(now?.takeIf { !it.rings && it.over == null }?.run { Running(callee.peer, callee.name, callee.picture, callee.video, since, this.now.phase == CallPage.Phase.CALLING) })
     }
 
     private fun act(what: CallDeed) {
@@ -138,6 +179,7 @@ class CallActivity : ComponentActivity() {
                 leave()
             }
             CallDeed.END -> hangUp()
+            CallDeed.LEAVE -> if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) moveTaskToBack(true) else startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             CallDeed.MUTE -> {
                 line?.tap(if (now.muted) CallPage.Tap.UNMUTE else CallPage.Tap.MUTE)
                 state = now.copy(muted = !now.muted) // at once; the page confirms it a moment later
@@ -168,19 +210,19 @@ class CallActivity : ComponentActivity() {
         ear?.run { if (wanted && !isHeld) acquire() else if (!wanted && isHeld) release() }
     }
 
-    fun hangUp() {
-        if (state?.over != null) return
-        Carriers.current?.stop()
-        over("Call ended")
-    }
+    fun hangUp() = over(CallPage.OVER)
 
     private fun over(why: String) {
         val was = state ?: return
         if (was.over != null) return
+        // Whatever the reason: a page left to itself might still ring somebody.
+        if (Carriers.taken) Carriers.current?.stop()
+        sounds?.goes(unheard = why == CallPage.UNHEARD || why == CallPage.BUSY)
         state = was.copy(over = why)
+        tell()
         nearEar()
         lifecycleScope.launch {
-            delay(1_500) // long enough to read why
+            delay(if (why == CallPage.OVER) 1_500 else 3_000) // long enough to read why
             leave()
         }
     }
@@ -191,22 +233,23 @@ class CallActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (current !== this) return
-        current = null
+        if (state != null) release()
+    }
+
+    /** Lets go of the call, once. */
+    private fun release() {
+        if (released) return
+        released = true
+        if (current === this) current = null
         unregisterReceiver(hears)
         ear?.run { if (isHeld) release() }
+        val took = sounds != null
+        sounds?.end()
         audio?.end()
-        val talked = Carriers.taken
-        val app = applicationContext
-        if (!talked) return // it only rang here; the line belongs to the service that rings
+        if (!took && Carriers.current != null) return // it only rang here; the line belongs to the service that rings
+        CallService.tell(null)
         Carriers.current?.stop()
-        // The page says goodbye, and then the process with everything in it goes.
-        android.os.Handler(mainLooper).postDelayed({
-            Carriers.close {
-                CallService.end(app)
-                Process.killProcess(Process.myPid())
-            }
-        }, 1_200)
+        Carriers.leave(applicationContext)
     }
 
     companion object {

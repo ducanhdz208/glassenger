@@ -1,0 +1,132 @@
+// Runs in Facebook's web call page, for CallBrowser, as soon as a page opens and before call_video.js. It says what the page
+// shows, in words that are all known beforehand, and presses its buttons. CallPage has the labels and reads the answer.
+// Remembering the connections, and finding buttons by their labels, is from Pigeon (github.com/DavidScann/pigeon), GNU AGPL 3.0.
+(function () {
+  if (window.orbitPage) return;
+
+  // The page's connections, whose state no language changes.
+  var calls = window.orbitCalls = [], Own = window.RTCPeerConnection;
+  if (Own) {
+    var Kept = function (a, b) { var call = new Own(a, b); calls.push(call); return call; };
+    Kept.prototype = Own.prototype;
+    Object.setPrototypeOf(Kept, Own);
+    window.RTCPeerConnection = Kept;
+  }
+
+  // Whether the page asked for the microphone, and what came of it.
+  var mic = {asked: 0, given: 0, refused: 0, why: ''}, media = navigator.mediaDevices;
+  if (media && media.getUserMedia) {
+    var ask = media.getUserMedia.bind(media);
+    media.getUserMedia = function (wanted) {
+      var answer = ask(wanted);
+      if (!wanted || !wanted.audio) return answer;
+      mic.asked++;
+      return answer.then(function (stream) {
+        mic.given++;
+        mic.why = '';
+        return stream;
+      }, function (problem) {
+        mic.refused++;
+        mic.why = String(problem && problem.name || 'Error');
+        throw problem;
+      });
+    };
+  }
+
+  // Orbit rings with a sound of its own, where the call is heard. The page's files are silent, the other person never is.
+  var heard = [], play = HTMLMediaElement.prototype.play;
+  function hush(one) {
+    if (one.srcObject) { if (one.orbitHushed) { one.orbitHushed = false; one.muted = false; } }
+    else if (!one.muted) { one.orbitHushed = true; one.muted = true; }
+  }
+  HTMLMediaElement.prototype.play = function () {
+    if (this instanceof HTMLAudioElement) {
+      if (heard.indexOf(this) < 0) heard.push(this);
+      hush(this);
+    }
+    return play.apply(this, arguments);
+  };
+
+  function buttons() { return [].slice.call(document.querySelectorAll('[role=button],button')); }
+  function label(one) { return (one.getAttribute('aria-label') || one.innerText || '').trim(); }
+  function size(one) { var box = one.getBoundingClientRect(); return box.width * box.height; }
+  function dialog(one) { return one.closest('[role=dialog],[role=alertdialog]'); }
+
+  // Of several with the same label the one that is seen. With [asked] only those of a question: a chat of its own can have "Accept" too.
+  function find(all, said, asked) {
+    var those = all.filter(function (one) { return said.test(label(one)) && (!asked || dialog(one)); });
+    return those.find(size) || those[0] || null;
+  }
+
+  // The server draws the page before its scripts take the buttons over. Until then a click is lost.
+  function taken(one) {
+    for (var at = one; at; at = at.parentElement) if (Object.keys(at).some(function (key) { return key.indexOf('__react') === 0; })) return true;
+    return false;
+  }
+
+  // The one button that has to be pressed for the call to go on.
+  function door(one) {
+    if (!one) return null;
+    var box = one.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2, top = document.elementFromPoint(x, y);
+    return {
+      ready: !one.disabled && !one.closest('[aria-disabled=true],[aria-busy=true],[inert],[disabled]'),
+      taken: taken(one),
+      free: !!top && (one.contains(top) || top.contains(one)),
+      x: x / innerWidth, y: y / innerWidth
+    };
+  }
+
+  // A question in front of the call that can be put away: never one that has a button of the call, or wants something typed.
+  function aside(all, said) {
+    return all.find(function (one) {
+      var box = dialog(one), words = label(one);
+      if (!box || !size(one) || box.querySelector('input,textarea') || !said.close.test(words) && !said.noted.test(words)) return false;
+      var others = all.filter(function (other) { return other !== one && box.contains(other); }).map(label);
+      if (others.some(function (other) { return said.call.test(other); })) return false;
+      return said.close.test(words) || others.every(function (other) { return said.close.test(other); });
+    }) || null;
+  }
+
+  function states() {
+    var count = {};
+    calls.forEach(function (call) { count[call.connectionState] = (count[call.connectionState] || 0) + 1; });
+    return count;
+  }
+
+  window.orbitPage = {
+    // [said] has the labels, as CallPage knows them.
+    look: function (said) {
+      var all = buttons(), at = function (name, asked) { return find(all, said[name], asked); }, start = at('start'), rings = at('accept', true);
+      heard.concat([].slice.call(document.querySelectorAll('audio'))).forEach(hush);
+      var signs = [], strange = 0;
+      all.forEach(function (one) {
+        var words = label(one), known = false;
+        for (var name in said.signs) if (said.signs[name].test(words)) { known = true; if (signs.indexOf(name) < 0) signs.push(name); }
+        if (!known && size(one)) strange++;
+      });
+      return {
+        start: !!start, end: !!at('end'), redial: !!at('redial'), rings: !!rings,
+        muted: !!at('unmute'), camera: !!at('cameraOff'), cameraReady: !!at('cameraOn'),
+        login: !!document.querySelector('input[type=password][name=pass],input[type=password]#pass'),
+        on: calls.some(function (call) { return call.connectionState === 'connected'; }),
+        text: document.body ? document.body.innerText.slice(0, 400) : '',
+        video: window.orbitVideo ? orbitVideo.look() : {},
+        door: door(start || rings), aside: !!aside(all, said),
+        live: calls.filter(function (call) { return call.connectionState !== 'closed'; }).length, states: states(), mic: mic,
+        host: location.hostname, lang: document.documentElement.lang || '', loaded: document.readyState === 'complete',
+        dialogs: document.querySelectorAll('[role=dialog],[role=alertdialog]').length, signs: signs, strange: strange
+      };
+    },
+    tap: function (said, asked) {
+      var one = find(buttons(), said, asked);
+      if (one) { if (one.scrollIntoViewIfNeeded) one.scrollIntoViewIfNeeded(); one.click(); }
+      return !!one;
+    },
+    // Puts the question away that is in front.
+    clear: function (said) {
+      var one = aside(buttons(), said);
+      if (one) one.click();
+      return !!one;
+    }
+  };
+})();

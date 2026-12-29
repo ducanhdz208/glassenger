@@ -7,12 +7,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -129,22 +124,5 @@ private class Above(val mine: Boolean, val gap: Int, val edge: Int, val top: Int
             x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
             y.coerceIn(top, (windowSize.height - popupContentSize.height - edge).coerceAtLeast(top)),
         )
-    }
-}
-
-/** The reactions, on the lower edge of what they are about. */
-@Composable
-fun ReactionPill(reactions: List<Reaction>, fresh: Boolean, modifier: Modifier, tap: () -> Unit) {
-    val palette = LocalPalette.current
-    val count = reactions.sumOf { it.count }
-    val size = remember { Animatable(if (fresh) 0.3f else 1f) }
-    LaunchedEffect(Unit) { size.animateTo(1f, spring(0.55f, 600f)) }
-    Row(
-        modifier.graphicsLayer { scaleX = size.value; scaleY = size.value }.clip(Capsule()).background(palette.bubble).border(1.5.dp, palette.ground, Capsule()).clickable(role = Role.Button, onClick = tap)
-            .semantics(mergeDescendants = true) {}.padding(horizontal = 7.dp, vertical = 3.dp),
-        Arrangement.spacedBy(2.dp), Alignment.CenterVertically,
-    ) {
-        for (one in reactions.take(3)) Text(one.emoji, style = Type.caption.copy(fontSize = 13.sp, lineHeight = 18.sp))
-        if (count > 1) Text("$count", Modifier.padding(start = 2.dp), Type.caption, palette.secondary)
     }
 }

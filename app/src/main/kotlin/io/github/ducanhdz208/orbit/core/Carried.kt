@@ -1,0 +1,118 @@
+package io.github.ducanhdz208.orbit.core
+
+import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** A picture, video, voice message or file that goes out. [file] and [poster] are paths, see outgoing.go. */
+@Immutable
+@Serializable
+data class Piece(
+    val kind: String,
+    val file: String,
+    val mime: String = "",
+    val name: String = "",
+    /** A JPEG that stands for a video. */
+    val poster: String = "",
+    val wave: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+    val duration: Long = 0,
+)
+
+/** Where a file lies on the phone, or why it could not be fetched. */
+data class Fetched(val path: String? = null, val problem: String = "")
+
+/** The part of [Messenger] for what messages carry besides words. */
+interface Carrier {
+    /** By the ID of the message: how much of a hundred was sent or fetched, or -1 where nobody knows. What is done is not in it. */
+    val progress: StateFlow<Map<String, Int>>
+
+    /** They arrive in this order, the first one as the answer to [replyTo], and [words] with them or right behind. Null when they are in the chat, otherwise what to tell the person. */
+    suspend fun sendMedia(chat: String, pieces: List<Piece>, words: String = "", replyTo: String = "", mentions: List<Mention> = emptyList()): String?
+
+    /** Fetches the whole voice message, video, file or picture. */
+    suspend fun file(chat: String, message: String): Fetched
+
+    /** The same if it is on the phone already, otherwise null. */
+    suspend fun kept(chat: String, message: String): String?
+
+    /** Stops what is being sent or fetched. */
+    fun cancel(chat: String, message: String)
+
+    /** How large a file may be in this chat. */
+    suspend fun mostBytes(chat: String): Long
+
+    companion object {
+        /** What [file] says when somebody has stopped it, see files.go. */
+        const val STOPPED = "Stopped"
+    }
+}
+
+/** Loudness as the engine writes it: one letter per moment from 0 to v, see drawWave in details.go. */
+object Wave {
+    /** As many as mautrix-meta sends of a long voice message. */
+    const val MOST = 300
+
+    /** [count] bars from 0 to 1, or an empty list where nothing is known. */
+    fun bars(wave: String, count: Int): List<Float> {
+        val values = wave.map { Character.digit(it, 32) }
+        if (values.size < 2 || values.any { it < 0 } || count <= 0) return emptyList()
+        return resample(values.map { it / 31f }, count)
+    }
+
+    /** The other way round. The loudest moment becomes v. */
+    fun write(loud: List<Float>): String {
+        val most = loud.maxOrNull() ?: 0f
+        if (loud.size < 2 || most <= 0f) return ""
+        return resample(loud, minOf(loud.size, MOST)).joinToString("") { (it.coerceAtLeast(0f) / most * 31).roundToInt().toString(32) }
+    }
+
+    /** Where nothing is known, a calm line that is the same each time. */
+    fun calm(count: Int): List<Float> = List(count) { 0.22f + 0.1f * ((it * 7) % 5) / 4f }
+
+    /** Fewer values keep the loudest of each part, more are drawn as steps. */
+    private fun resample(values: List<Float>, count: Int): List<Float> = List(count) { i ->
+        val from = i * values.size / count
+        val to = max(from + 1, (i + 1) * values.size / count)
+        (from until to).maxOf { values[it] }
+    }
+}
+
+/** Lengths, sizes and names in words. */
+object Measure {
+    fun clock(millis: Long): String {
+        val seconds = (millis.coerceAtLeast(0) + 500) / 1000
+        val minutes = seconds / 60
+        return if (minutes < 60) "%d:%02d".format(Locale.ROOT, minutes, seconds % 60) else "%d:%02d:%02d".format(Locale.ROOT, minutes / 60, minutes % 60, seconds % 60)
+    }
+
+    fun size(bytes: Long): String = when {
+        bytes <= 0 -> ""
+        bytes < 1000 -> "$bytes B"
+        bytes < 999_500 -> "${(bytes / 1000.0).roundToInt()} KB"
+        bytes < 9_950_000 -> "%.1f MB".format(Locale.ROOT, bytes / 1e6)
+        bytes < 999_500_000 -> "${(bytes / 1e6).roundToInt()} MB"
+        else -> "%.1f GB".format(Locale.ROOT, bytes / 1e9)
+    }
+
+    /** "PDF" for notes.pdf. */
+    fun ending(name: String, mime: String): String {
+        val own = name.substringAfterLast('.', "")
+        return (own.ifEmpty { mime.substringAfter('/', "").substringBefore(';').substringAfterLast('.').removePrefix("x-") }).takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }?.uppercase(Locale.ROOT).orEmpty()
+    }
+
+    /** What Orbit does not open by itself, because it could do anything: apps and what runs like one. */
+    fun runs(name: String, mime: String): Boolean =
+        name.substringAfterLast('.', "").lowercase(Locale.ROOT) in setOf("apk", "apks", "xapk", "apkm", "aab", "dex", "jar", "sh", "so") || mime.lowercase(Locale.ROOT) in setOf("application/vnd.android.package-archive", "application/java-archive", "application/x-sh")
+}
+
+/** The next voice message, if nothing else was said in between. */
+fun voiceAfter(messages: List<Message>, current: Message): Message? {
+    val at = messages.indexOfFirst { it.key == current.key }
+    if (at < 0) return null
+    return messages.drop(at + 1).firstOrNull { it.kind != Message.INFO }?.takeIf { it.kind == Message.VOICE && it.state != Message.FAILED }
+}

@@ -213,7 +213,12 @@ func (e *Engine) olderSecret(ctx context.Context, client *messagix.Client, chat 
 	e.writing.Lock()
 	for _, old := range found {
 		if m, ok := fromArchive(old, chat); ok {
-			if err = e.store.putMessage(m, kind); err != nil {
+			if len(m.mentioned) > 0 {
+				m.Text = e.resolveSecretMentions(chat, m.Text, m.mentioned)
+			}
+			if err = e.store.putMessage(m, kind); errors.Is(err, errNotTheirs) {
+				err = nil
+			} else if err != nil {
 				break
 			}
 		}
@@ -250,11 +255,11 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 	if !isMessage {
 		return message{}, false
 	}
+	words := said(content)
 	m := message{
-		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text, Quote: quoteOf(content), Link: linkOf(content),
-		Media: openMedia(content.GetConsumerApplication().GetPayload().GetContent(), old.Attachments),
+		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text, Link: linkOf(content), Past: true,
+		Media: openMedia(words, old.Attachments), aside: answeredSecret(content), mentioned: secretMentionedJIDs(words),
 	}
-	var edited int64
 	reacted := make(map[int64]int64)
 	for _, later := range old.Supplementals {
 		if later == nil {
@@ -265,21 +270,21 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 			continue
 		}
 		payload := change.GetConsumerApplication().GetPayload()
-		if payload.GetApplicationData().GetRevoke() != nil {
-			m.Kind, m.Text, m.Media = kindUnsent, "", nil
-			return m, true
+		// The same rule as in takeBack and rewrite: only the author counts.
+		at, who := later.Message.GetMetadata().GetTimestampMS(), number(later.Message.GetMetadata().GetSenderID())
+		if revoke := payload.GetApplicationData().GetRevoke(); revoke != nil && who == m.Sender && firstOf(revoke.GetKey().GetID(), m.ID) == m.ID {
+			return m.takenBack(), true
 		}
-		at := later.Message.GetMetadata().GetTimestampMS()
 		if r := payload.GetContent().GetReactionMessage(); r != nil {
-			if who := number(later.Message.GetMetadata().GetSenderID()); at >= reacted[who] {
+			if at >= reacted[who] {
 				if m.Reactions == nil {
 					m.Reactions = make(map[int64]string)
 				}
 				m.Reactions[who], reacted[who] = r.GetText(), at
 			}
 		}
-		if edit := payload.GetContent().GetEditMessage(); edit.GetMessage() != nil && at >= edited && number(later.Message.GetMetadata().GetSenderID()) == m.Sender {
-			m.Text, edited = edit.GetMessage().GetText(), at
+		if edit := payload.GetContent().GetEditMessage(); edit.GetMessage() != nil && editedAt(edit, at) >= m.Edited && who == m.Sender {
+			m.Text, m.mentioned, m.Edited = edit.GetMessage().GetText(), edit.GetMessage().GetMentionedJID(), editedAt(edit, at)
 		}
 	}
 	return m, true

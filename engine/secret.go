@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -146,18 +147,34 @@ func (e *Engine) renewDevice(ctx context.Context, client *messagix.Client) {
 
 func (e *Engine) takeSecret(news *events.FBMessage) bool {
 	payload := news.GetConsumerApplication().GetPayload()
+	chatID, sender, at := chatOf(news.Info), number(news.Info.Sender.User), news.Info.Timestamp.UnixMilli()
 	if revoked := payload.GetApplicationData().GetRevoke().GetKey().GetID(); revoked != "" {
-		_, _ = e.store.db.Exec(`DELETE FROM orbit_media WHERE chat = ? AND id = ?`, chatOf(news.Info), revoked)
-		return e.change(news.Info, `UPDATE orbit_messages SET kind = ?, text = '', url = '' WHERE chat = ? AND id = ?`, kindUnsent, chatOf(news.Info), revoked)
+		var err error
+		done := e.alter(news.Info, func(tx *sql.Tx) error {
+			err = takeBack(tx, chatID, revoked, sender, at)
+			return err
+		})
+		if done && err == nil {
+			e.forgetPictures(news.Info.Chat.User, revoked)
+		}
+		return done
 	}
 	if edit := payload.GetContent().GetEditMessage(); edit != nil {
-		// No server looks into an encrypted chat, so it is checked here that nobody changes the words of somebody else.
-		return e.change(news.Info, `UPDATE orbit_messages SET text = ? WHERE chat = ? AND id = ? AND sender = ?`, edit.GetMessage().GetText(), chatOf(news.Info), edit.GetKey().GetID(), number(news.Info.Sender.User))
+		words := edit.GetMessage().GetText()
+		if jids := edit.GetMessage().GetMentionedJID(); len(jids) > 0 {
+			words = e.resolveSecretMentions(chatID, words, jids)
+		}
+		return e.alter(news.Info, func(tx *sql.Tx) error {
+			return rewrite(tx, chatID, edit.GetKey().GetID(), sender, words, editedAt(edit, at))
+		})
+	}
+	if read := news.GetArmadillo().GetPayload().GetApplicationData().GetMetadataSync(); read != nil {
+		return e.readElsewhere(news.Info, read)
 	}
 	if r := payload.GetContent().GetReactionMessage(); r != nil {
 		e.writing.Lock()
 		err := e.store.write(func(tx *sql.Tx) error {
-			return react(tx, chatOf(news.Info), r.GetKey().GetID(), number(news.Info.Sender.User), r.GetText(), news.Info.Timestamp.UnixMilli())
+			return react(tx, chatID, r.GetKey().GetID(), sender, r.GetText(), at)
 		})
 		e.writing.Unlock()
 		return e.told(news.Info, err)
@@ -166,15 +183,19 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 	if !isMessage {
 		return true
 	}
-	chatID := chatOf(news.Info)
-	if jids := secretMentionedJIDs(payload.GetContent()); len(jids) > 0 {
+	e.noteAnatomy(news)
+	content := said(news)
+	if jids := secretMentionedJIDs(content); len(jids) > 0 {
 		text = e.resolveSecretMentions(chatID, text, jids)
+		if mentionsIn(e.store.self, jids) {
+			_, _ = e.store.db.Exec(keepNamed, chatID, news.Info.ID)
+		}
 	}
 	var replyID string
 	if qm := news.FBApplication.GetMetadata().GetQuotedMessage(); qm != nil {
 		replyID = qm.GetStanzaID()
 	}
-	return e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Quote: quoteOf(news), Link: linkOf(news), ReplyID: replyID, Media: openMedia(payload.GetContent(), nil)})
+	return e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Link: linkOf(news), ReplyID: replyID, Media: openMedia(content, nil), aside: answeredSecret(news)})
 }
 
 func secretMentionedJIDs(content *waConsumerApplication.ConsumerApplication_Content) []string {
@@ -192,17 +213,11 @@ func secretMentionedJIDs(content *waConsumerApplication.ConsumerApplication_Cont
 
 // describeSecret sums up an encrypted message. The last value is false for housekeeping and reactions.
 func describeSecret(news *events.FBMessage) (kind, text string, isMessage bool) {
-	content := news.GetConsumerApplication().GetPayload().GetContent()
-	if content != nil {
+	if content := said(news); content != nil {
 		return describeEncrypted(content)
 	}
 	s, isMessage := describeArmadillo(news.GetArmadillo().GetPayload().GetContent())
 	return s.kind, s.text, isMessage
-}
-
-// quoteOf is the note that a message answers.
-func quoteOf(news *events.FBMessage) string {
-	return news.GetArmadillo().GetPayload().GetContent().GetNoteReplyMessage().GetNoteText().GetText()
 }
 
 func (e *Engine) keep(info waTypes.MessageInfo, m message) bool {
@@ -219,15 +234,11 @@ func (e *Engine) keep(info waTypes.MessageInfo, m message) bool {
 	return e.told(info, err)
 }
 
-func (e *Engine) change(info waTypes.MessageInfo, query string, args ...any) bool {
-	e.writing.Lock()
-	_, err := e.store.db.Exec(query, args...)
-	e.writing.Unlock()
-	return e.told(info, err)
-}
-
 func (e *Engine) told(info waTypes.MessageInfo, err error) bool {
-	if err != nil {
+	if errors.Is(err, errNotTheirs) {
+		e.log.Warn().Msg("Somebody wanted to change a message of somebody else")
+		return true
+	} else if err != nil {
 		e.log.Err(err).Msg("Could not store an encrypted message")
 		return false
 	}

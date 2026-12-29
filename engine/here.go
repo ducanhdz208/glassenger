@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,16 +21,17 @@ import (
 )
 
 // Messenger's page has a second live connection, which tells who of one's friends is there. It speaks MQTT 3.1, of which
-// only the little that is needed for listening stands here: hello, subscribe, publish and ping.
+// only the little that is needed for asking stands here: hello, subscribe, publish and goodbye.
 
 const (
 	presenceTopic = "/orca_presence"
 	presenceHost  = "wss://edge-chat.facebook.com/chat"
-	pingEvery     = 25 * time.Second
 	here          = 5 * 60 * 1000 // for how long somebody is shown as there without being asked again
+	presenceEvery = time.Minute
+	soonest       = 20 * time.Second // between two looks, whatever the person does
 )
 
-// errNotWelcome ends the listening for good. Nothing is tried again after a refusal.
+// errNotWelcome ends the asking until the next login or start. Nothing is tried again after a refusal.
 var errNotWelcome = errors.New("Facebook does not tell who is there")
 
 // Look tells whether somebody is looking at the app. Without that, the connection only waits for messages: the person is
@@ -54,6 +54,9 @@ func (e *Engine) Visible(on bool) {
 	if changed && e.unwatch != nil {
 		e.unwatch() // to begin again in the other way
 		e.unwatch = nil
+	}
+	if !on {
+		e.present, e.presentAt = nil, time.Time{}
 	}
 	e.lock.Unlock()
 	if changed {
@@ -106,47 +109,88 @@ func (e *Engine) follow(ctx context.Context, client *messagix.Client) {
 	}
 }
 
-// watch listens for who is there until nobody looks any more.
+// watch asks who is there while somebody looks at the app: at once, then every presenceEvery, and when the list is pulled down.
+//
+// Facebook would tell every coming and going at once over a line that stays open. That is worse for the battery than a short call each
+// minute: the line wants a ping every 25 seconds and brings a few words every second or so, and each of them keeps the radio of the phone
+// awake for about ten seconds more, which is all the time. A call is over within two seconds, and the full list that it begins with is all
+// that is needed. For the same reason nothing would be won by staying on the line and passing the changes on once a minute.
 func (e *Engine) watch(ctx context.Context, client *messagix.Client) {
-	go e.guard("presence", func() {
-		// The chat list is read again now and then, or those who stay would seem to have left.
-		for ctx.Err() == nil {
-			select {
-			case <-ctx.Done():
-			case <-time.After(2 * time.Minute):
-				if e.countHere() > 0 {
-					e.listener.Changed("chats", "")
-					e.listener.Changed("people", "")
-				}
+	e.watchBy(ctx, presenceEvery, func(ctx context.Context) error { return e.listen(ctx, client) })
+}
+
+// watchBy asks with look. After trouble it waits longer each time and gives up after the fifth, and after a refusal at once.
+func (e *Engine) watchBy(ctx context.Context, every time.Duration, look func(ctx context.Context) error) {
+	last := func() time.Time {
+		e.lock.Lock()
+		defer e.lock.Unlock()
+		return e.lookedAt
+	}
+	due := time.Now()
+	if at := last(); time.Since(at) < soonest { // the app was only left for a moment
+		due = at.Add(every)
+	}
+	for wrong, heard := 0, false; wrong < 5; {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Until(due)):
+		case <-e.askNow:
+			if time.Since(last()) < soonest {
+				continue
 			}
 		}
-	})
-	for attempt := 0; attempt < 5 && ctx.Err() == nil; attempt++ {
-		began := time.Now()
-		err := e.listen(ctx, client)
-		e.nobodyHere()
+		e.lock.Lock()
+		unwelcome := e.unwelcome
+		e.lookedAt = time.Now()
+		e.lock.Unlock()
+		if unwelcome {
+			return
+		}
+		err := look(ctx)
 		if ctx.Err() != nil {
 			return
 		}
-		e.result("active status", "not coming in: "+plain(err))
-		if errors.Is(err, errNotWelcome) {
-			return
+		due = time.Now().Add(every)
+		if err != nil {
+			e.result("active status", "not coming in: "+plain(err))
+			if errors.Is(err, errNotWelcome) {
+				e.lock.Lock()
+				e.unwelcome = true
+				e.lock.Unlock()
+				return
+			}
+			due = time.Now().Add(every << wrong)
+			wrong++
+		} else {
+			if wrong > 0 || !heard {
+				e.log.Info().Msg("Active status comes in")
+			}
+			wrong, heard = 0, true
 		}
-		if time.Since(began) > 2*time.Minute {
-			attempt = 0
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(time.Duration(5<<attempt) * time.Second):
-		}
+		// Once after each look, also after a vain one: those who were there at the last one wear off.
+		e.listener.Changed("chats", "")
+		e.listener.Changed("people", "")
+	}
+}
+
+// lookNow asks once more, if somebody is looking and the last answer is not quite new.
+func (e *Engine) lookNow() {
+	select {
+	case e.askNow <- struct{}{}:
+	default: // it is already asked for
 	}
 }
 
 func (e *Engine) listen(ctx context.Context, client *messagix.Client) error {
 	where, device, visible := presenceSettings(client)
-	// The page's own setting is off for people who have it on in the app, so it only goes into the journal.
-	e.log.Info().Msg(fmt.Sprintf("Asking for active status, the page has it on: %v", visible))
-	session := rand.Int64N(1 << 52)
+	e.lock.Lock()
+	first := e.presentAt.IsZero()
+	e.lock.Unlock()
+	if first { // the page's own setting is off for people who have it on in the app, so it only goes into the journal
+		e.log.Info().Msg(fmt.Sprintf("Asking for active status, the page has it on: %v", visible))
+	}
+	session := e.session // one for all looks, as for a page that has lost its line for a moment
 	address, err := presenceAddress(where, session, device)
 	if err != nil {
 		return err
@@ -170,7 +214,7 @@ func (e *Engine) listen(ctx context.Context, client *messagix.Client) error {
 	return e.converse(websocket.NetConn(ctx, conn, websocket.MessageBinary), hello(e.store.self, session, device))
 }
 
-// converse says hello, asks for the news about people, and takes them until the line is dead.
+// converse says hello, asks who is there, waits for the whole list and hangs up.
 func (e *Engine) converse(line net.Conn, name []byte) error {
 	in := bufio.NewReader(line)
 	say := func(packet []byte) error {
@@ -199,41 +243,21 @@ func (e *Engine) converse(line net.Conn, name []byte) error {
 			return err
 		}
 	}
-	e.result("active status", "listening, nothing heard yet")
-	done := make(chan struct{})
-	defer close(done)
-	acks := make(chan []byte, 16)
-	go func() { // the only one that writes from here on
-		ping := time.NewTicker(pingEvery)
-		defer ping.Stop()
-		for {
-			next := []byte{0xC0, 0}
-			select {
-			case <-done:
-				return
-			case next = <-acks:
-			case <-ping.C:
-			}
-			if say(next) != nil {
-				_ = line.Close()
-				return
-			}
-		}
-	}()
-	told := false
-	for {
-		_ = line.SetReadDeadline(time.Now().Add(3 * pingEvery))
+	_ = line.SetReadDeadline(time.Now().Add(15 * time.Second))
+	for told := 0; ; {
 		if kind, body, err = readPacket(in); err != nil {
-			return err
+			if told > 0 { // it never said that this was all, but it was something
+				return nil
+			}
+			return fmt.Errorf("nothing heard: %w", err)
 		} else if kind>>4 != 3 {
 			continue
 		}
 		topic, rest, ok := cutText(body)
 		if quality := kind >> 1 & 3; ok && quality > 0 {
 			if ok = len(rest) >= 2; ok {
-				select {
-				case acks <- []byte{0x40, 2, rest[0], rest[1]}:
-				default:
+				if err = say([]byte{0x40, 2, rest[0], rest[1]}); err != nil {
+					return err
 				}
 				rest = rest[2:]
 			}
@@ -241,18 +265,22 @@ func (e *Engine) converse(line net.Conn, name []byte) error {
 		if !ok || topic != presenceTopic {
 			continue
 		}
-		people, active, err := e.takePresence(rest)
+		people, active, whole, err := e.takePresence(rest)
 		if err != nil {
-			e.log.Err(err).Msg("Unreadable news about who is there")
-		} else if !told {
-			told = true
-			e.result("active status", fmt.Sprintf("told about %d people, %d of them there", people, active))
+			return fmt.Errorf("unreadable news about who is there: %w", err)
+		}
+		told += people
+		if whole {
+			_ = say([]byte{0xE0, 0})
+			e.remember("active status", fmt.Sprintf("told about %d people, %d of them there", people, active)) // too often for the journal
+			return nil
 		}
 	}
 }
 
 // takePresence reads what Facebook says about people: p is 2 or 3 while somebody is there, and l when that was so the last time, in seconds.
-func (e *Engine) takePresence(data []byte) (people, active int, err error) {
+// whole tells that this was the full list, and not only what has changed.
+func (e *Engine) takePresence(data []byte) (people, active int, whole bool, err error) {
 	var news struct {
 		Kind string `json:"list_type"`
 		List []struct {
@@ -268,9 +296,14 @@ func (e *Engine) takePresence(data []byte) (people, active int, err error) {
 	now := time.Now().UnixMilli()
 	left := make(map[int64]int64)
 	e.lock.Lock()
-	if news.Kind == "full" || e.present == nil {
+	whole = news.Kind == "full"
+	if whole || e.present == nil {
+		for id := range e.present { // whoever is not in the list any more was there the last time
+			left[id] = e.presentAt.UnixMilli()
+		}
 		e.present = make(map[int64]bool)
 	}
+	e.presentAt = time.Now()
 	for _, one := range news.List {
 		id := number(one.User.String())
 		if id == 0 || id == e.store.self {
@@ -280,6 +313,7 @@ func (e *Engine) takePresence(data []byte) (people, active int, err error) {
 		if one.State == 2 || one.State == 3 {
 			active++
 			e.present[id] = true
+			delete(left, id)
 			continue
 		}
 		if at := milliseconds(max(one.Last, one.Lately)); at > 0 {
@@ -291,8 +325,6 @@ func (e *Engine) takePresence(data []byte) (people, active int, err error) {
 	}
 	e.lock.Unlock()
 	e.lastSeen(left)
-	e.listener.Changed("chats", "")
-	e.listener.Changed("people", "")
 	return
 }
 
@@ -310,30 +342,24 @@ func (e *Engine) lastSeen(people map[int64]int64) {
 	}
 }
 
-func (e *Engine) countHere() int {
+// wearOff forgets who is there when nobody could be asked for a while. They were there at the last look.
+func (e *Engine) wearOff(now time.Time) {
+	left := make(map[int64]int64)
 	e.lock.Lock()
-	defer e.lock.Unlock()
-	return len(e.present)
-}
-
-// nobodyHere forgets who is there when nothing can be heard of them any more. They were there until now.
-func (e *Engine) nobodyHere() {
-	now, left := time.Now().UnixMilli(), make(map[int64]int64)
-	e.lock.Lock()
-	for id := range e.present {
-		left[id] = now
+	if now.Sub(e.presentAt) > here*time.Millisecond {
+		for id := range e.present {
+			left[id] = e.presentAt.UnixMilli()
+		}
+		e.present = nil
 	}
-	e.present = nil
 	e.lock.Unlock()
-	if len(left) > 0 {
-		e.lastSeen(left)
-		e.listener.Changed("chats", "")
-	}
+	e.lastSeen(left)
 }
 
 // showHere marks the chats whose people are there now. A group counts when anybody else in it is.
 func (e *Engine) showHere(list []Chat) error {
 	e.lock.Lock()
+	until := e.presentAt.UnixMilli() + here
 	present := make(map[int64]bool, len(e.present))
 	for id := range e.present {
 		present[id] = true
@@ -355,7 +381,6 @@ func (e *Engine) showHere(list []Chat) error {
 			}
 		}
 	}
-	until := time.Now().UnixMilli() + here
 	for i := range list {
 		if list[i].Group && groups[list[i].ID] || !list[i].Group && present[number(list[i].ID)] {
 			list[i].Seen = until

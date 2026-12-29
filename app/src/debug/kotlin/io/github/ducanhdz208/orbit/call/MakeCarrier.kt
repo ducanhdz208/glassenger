@@ -7,9 +7,15 @@ import android.view.ViewGroup
 import io.github.ducanhdz208.orbit.data.Secret
 import java.io.File
 
-/** Nobody is called: somebody made up answers after a few seconds. */
+/**
+ * Nobody is called: somebody made up answers after a few seconds. With a file of the name "trycall" the real browser works a page that
+ * stands in for Facebook's, in the ways that the file names: see [Stand].
+ */
 fun makeCarrier(context: Context, account: String, self: String, peer: String, incoming: Boolean, video: Boolean): CallCarrier =
-    if (File(context.getExternalFilesDir(null), "realcall").exists()) {
+    if (File(context.getExternalFilesDir(null), "trycall").exists()) {
+        Secret(context, "login$account").write("{\"locale\":\"en_US\"}")
+        CallBrowser.open(context, account, self.ifEmpty { "1" }, peer, incoming, video, Stand.page(File(context.getExternalFilesDir(null), "trycall").readText().trim(), incoming))
+    } else if (File(context.getExternalFilesDir(null), "realcall").exists()) {
         // Nobody is logged in here, so Facebook's page has to end the call by itself.
         Secret(context, "login$account").write("{\"locale\":\"en_US\"}")
         CallBrowser.open(context, account, self, peer, incoming, video)

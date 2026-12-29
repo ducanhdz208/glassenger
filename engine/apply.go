@@ -3,25 +3,33 @@ package engine
 import (
 	"database/sql"
 	"strconv"
+	"strings"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
-// apply writes one table of news from Facebook into the store and tells which chats changed.
-func (s *archive) apply(news *table.LSTable) (map[int64]bool, error) {
+// apply writes one table of news from Facebook into the store and tells which chats changed, and whether anything at all was written.
+func (s *archive) apply(news *table.LSTable) (map[int64]bool, bool, error) {
 	changed := make(map[int64]bool)
+	var before, after int64
 	err := s.write(func(tx *sql.Tx) error {
 		a := applier{tx: tx, self: s.self, changed: changed}
+		a.err = tx.QueryRow(`SELECT total_changes()`).Scan(&before)
 		a.people(news)
 		a.keys(news)
 		a.chats(news)
+		a.themes(news)
 		a.messages(news)
 		a.reactions(news)
+		a.quietMentions(news)
 		a.readers(news)
 		a.presence(news)
+		if a.err == nil {
+			a.err = tx.QueryRow(`SELECT total_changes()`).Scan(&after)
+		}
 		return a.err
 	})
-	return changed, err
+	return changed, after != before, err
 }
 
 type applier struct {
@@ -76,7 +84,8 @@ func (a *applier) keys(news *table.LSTable) {
 		}
 		a.run(`INSERT INTO orbit_keys VALUES (?, ?) ON CONFLICT (fb_key) DO UPDATE SET chat = excluded.chat`, key, chat)
 		if key != chat { // the chat may have been stored under the other key already
-			a.run(`DELETE FROM orbit_chats WHERE id = ?`, key)
+			a.inherit(chat, key, toldByItself)
+			a.joined(key, chat)
 			a.run(`UPDATE orbit_chats SET fb_key = ? WHERE id = ?`, key, chat)
 		}
 	}
@@ -90,7 +99,9 @@ func (a *applier) keys(news *table.LSTable) {
 
 type thread struct {
 	key, activity, readTo, muted   int64
-	parent, themeColor             int64
+	lastSender, unread             int64 // who said the last thing, and how many are unread, as far as Facebook tells
+	parent, themeColor, theme      int64
+	whole                          bool // everything about it was told, so that no theme means the usual one
 	kind                           table.ThreadType
 	name, picture, snippet, folder string
 	spare                          string // another address of the picture
@@ -112,10 +123,14 @@ func (a *applier) thread(t thread) {
 		// The same people had this chat before it was encrypted. It lends its picture and its past, and nothing else.
 		a.run(`UPDATE orbit_chats SET open_id = ?, picture = CASE WHEN picture = '' THEN ? ELSE picture END,
 			theme_color = CASE WHEN ? <> 0 THEN ? ELSE theme_color END WHERE id = ?`, t.key, picture, t.themeColor, t.themeColor, id)
+		if t.theme != 0 {
+			a.wear(id, t.theme, toldByOldOne)
+		}
 		return
 	}
+	news, readTo := a.newsIn(t, id, known)
 	a.run(`
-		INSERT INTO orbit_chats (id, fb_key, type, name, picture, detour, snippet, activity, read_to, folder, muted, emoji, parent, theme_color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_chats (id, fb_key, type, name, picture, detour, snippet, activity, read_to, folder, muted, emoji, parent, theme_color, told_to, news) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			open_id = CASE WHEN excluded.type IN (15, 16) AND type NOT IN (0, 15, 16) THEN id ELSE open_id END,
 			fb_key = excluded.fb_key,
@@ -127,21 +142,27 @@ func (a *applier) thread(t thread) {
 			picture = CASE WHEN excluded.picture = '' THEN picture ELSE excluded.picture END,
 			snippet = CASE WHEN excluded.snippet <> '' AND excluded.activity >= activity THEN excluded.snippet ELSE snippet END,
 			activity = max(activity, excluded.activity),
-			read_to = max(read_to, excluded.read_to)`,
-		id, t.key, int64(t.kind), t.name, picture, detour, t.snippet, t.activity, t.readTo, t.folder, t.muted, t.emoji, t.parent, t.themeColor)
+			read_to = max(read_to, excluded.read_to), told_to = max(told_to, excluded.told_to), news = max(news, excluded.news)`,
+		id, t.key, int64(t.kind), t.name, picture, detour, t.snippet, t.activity, readTo, t.folder, t.muted, t.emoji, t.parent, t.themeColor, max(t.readTo, 0), news)
+	if t.theme != 0 || t.whole && !t.kind.IsWhatsApp() {
+		a.wear(id, t.theme, toldByItself)
+	}
 }
 
 func (a *applier) chats(news *table.LSTable) {
+	described := make(map[int64]bool)
 	for _, t := range news.LSDeleteThenInsertThread {
+		described[t.ThreadKey] = true
 		a.thread(thread{
 			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: t.ThreadPictureUrl, spare: t.ThreadPictureUrlFallback,
-			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey, themeColor: t.OutgoingBubbleColor,
+			snippet: t.Snippet, lastSender: t.SnippetSenderContactId, unread: t.UnreadMessageCount, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey, themeColor: t.OutgoingBubbleColor, theme: t.ThemeFbid, whole: true,
 		})
 	}
 	for _, t := range news.LSUpdateOrInsertThread {
+		described[t.ThreadKey] = true
 		a.thread(thread{
 			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: t.ThreadPictureUrl, spare: t.ThreadPictureUrlFallback,
-			snippet: t.Snippet, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey, themeColor: t.OutgoingBubbleColor,
+			snippet: t.Snippet, lastSender: t.SnippetSenderContactId, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey, themeColor: t.OutgoingBubbleColor, theme: t.ThemeFbid,
 		})
 	}
 	for _, l := range news.LSCreateOpenToE2EEThreadLink {
@@ -181,15 +202,23 @@ func (a *applier) chats(news *table.LSTable) {
 		a.run(`UPDATE orbit_chats SET sync_seq = max(sync_seq, ?) WHERE id = ?`, s.ThreadQueueSequenceID, s.ThreadKey)
 	}
 	for _, t := range news.LSMarkThreadRead {
-		a.run(`UPDATE orbit_chats SET read_to = max(read_to, ?) WHERE id = ?`, t.LastReadWatermarkTimestampMs, a.chat(t.ThreadKey))
+		a.readUpTo(t.ThreadKey, t.LastReadWatermarkTimestampMs)
 	}
 	for _, t := range news.LSMarkThreadReadV2 {
-		a.run(`UPDATE orbit_chats SET read_to = max(read_to, ?) WHERE id = ?`, t.LastReadWatermarkTimestampMs, a.chat(t.ThreadKey))
+		a.readUpTo(t.ThreadKey, t.LastReadWatermarkTimestampMs)
+	}
+	for _, t := range news.LSBumpThread {
+		if t.BumpStatus == table.ACTIVITY_AND_READ || t.BumpStatus == table.ACTIVITY_AND_READ_2 {
+			a.readUpTo(t.ThreadKey, t.LastReadWatermarkTimestampMs)
+		}
 	}
 	for _, t := range news.LSUpdateThreadMuteSetting {
 		a.run(`UPDATE orbit_chats SET muted = ? WHERE id = ?`, t.MuteExpireTimeMS, a.chat(t.ThreadKey))
 	}
 	for _, t := range news.LSDeleteThread {
+		if described[t.ThreadKey] { // it was only replaced
+			continue
+		}
 		a.run(`DELETE FROM orbit_chats WHERE id = ?`, a.chat(t.ThreadKey))
 	}
 }
@@ -198,22 +227,23 @@ func (a *applier) messages(news *table.LSTable) {
 	older, fresh := news.WrapMessages()
 	for _, page := range older {
 		for _, m := range page.Messages {
-			a.message(m)
+			a.message(m, true)
 		}
 	}
 	for _, m := range fresh {
-		a.message(m)
+		a.message(m, false)
 	}
 	for _, m := range news.LSEditMessage {
 		a.run(`UPDATE orbit_messages SET text = ? WHERE id = ?`, m.Text, m.MessageID)
 	}
 	for _, m := range news.LSDeleteMessage {
-		a.run(`UPDATE orbit_messages SET kind = ?1, text = '', url = '' WHERE chat = ?2 AND id = ?3`, kindUnsent, a.chat(m.ThreadKey), m.MessageId)
-		a.run(`DELETE FROM orbit_messages WHERE chat = ? AND id LIKE ? || '#%'`, a.chat(m.ThreadKey), m.MessageId)
+		if chat := a.chat(m.ThreadKey); a.err == nil {
+			a.err = erase(a.tx, chat, m.MessageId)
+		}
 	}
 }
 
-func (a *applier) message(m *table.WrappedMessage) {
+func (a *applier) message(m *table.WrappedMessage, past bool) {
 	if a.err != nil {
 		return
 	}
@@ -225,11 +255,24 @@ func (a *applier) message(m *table.WrappedMessage) {
 	kind, text, url := describe(m)
 	stored := message{
 		Chat: chat, ID: m.MessageId, Sender: m.SenderId, TS: m.TimestampMs,
-		Kind: kind, Text: text, URL: url, OTID: m.OfflineThreadingId, ReplyID: m.ReplySourceId,
+		Kind: kind, Text: text, URL: url, OTID: m.OfflineThreadingId, Past: past, aside: answeredOpen(m),
+	}
+	if m.ReplySourceTypeV2 <= table.ReplySourceTypeMessage || m.ReplySourceTypeV2 != table.ReplySourceTypeForward && strings.HasPrefix(m.ReplySourceId, "mid.") {
+		stored.ReplyID = m.ReplySourceId
+	}
+	if stored.about != "" {
+		stored.Link = stored.link
+		if len(m.BlobAttachments)+len(m.Stickers) == 0 && m.StickerId == 0 {
+			stored.Kind, stored.URL, stored.Text = kindText, "", firstOf(m.Text, "Answered a "+stored.about)
+			kind, url = kindText, ""
+		}
 	}
 	if len(m.XMAAttachments) > 0 && (kind == kindLink || kind == kindCall) {
 		s := describeCard(m.XMAAttachments[0])
 		stored.Link, stored.Width, stored.Height = s.link, s.width, s.height
+	}
+	if len(m.BlobAttachments) > 0 && !m.IsUnsent && !m.IsAdminMessage {
+		stored.details = detailsOfBlob(m.BlobAttachments[0])
 	}
 	if url != "" && len(m.BlobAttachments) > 0 {
 		stored.Width, stored.Height = m.BlobAttachments[0].PreviewWidth, m.BlobAttachments[0].PreviewHeight
@@ -237,17 +280,22 @@ func (a *applier) message(m *table.WrappedMessage) {
 		stored.Width, stored.Height = m.Stickers[0].PreviewWidth, m.Stickers[0].PreviewHeight
 	}
 	a.err = put(a.tx, a.self, stored)
+	a.named(chat, m)
 	if len(m.BlobAttachments) > 0 && a.err == nil { // what was stored of it before may have been more
 		a.run(`DELETE FROM orbit_messages WHERE chat = ?1 AND id LIKE ?2 || '#%' AND CAST(substr(id, length(?2) + 2) AS INTEGER) >= ?3`, chat, m.MessageId, len(m.BlobAttachments))
 	}
-	// Several pictures in one message stand below each other.
-	for i := 1; i < len(m.BlobAttachments) && kind == kindPhoto && a.err == nil; i++ {
+	// Several pictures, videos or files in one message stand below each other.
+	for i := 1; i < len(m.BlobAttachments) && !m.IsUnsent && !m.IsAdminMessage && a.err == nil; i++ {
 		blob := m.BlobAttachments[i]
-		if more := firstOf(blob.PreviewUrl, blob.PlayableUrl); more != "" {
-			a.err = put(a.tx, a.self, message{
-				Chat: chat, ID: m.MessageId + "#" + strconv.Itoa(i), Sender: m.SenderId, TS: m.TimestampMs,
-				Kind: kindPhoto, URL: more, Width: blob.PreviewWidth, Height: blob.PreviewHeight,
-			})
+		more := message{
+			Chat: chat, ID: m.MessageId + "#" + strconv.Itoa(i), Sender: m.SenderId, TS: m.TimestampMs,
+			Kind: kindOfBlob(blob), URL: pictureOfBlob(blob), Width: blob.PreviewWidth, Height: blob.PreviewHeight, details: detailsOfBlob(blob), Past: past,
+		}
+		if more.Kind == kindFile {
+			more.Text = blob.Filename
+		}
+		if more.Kind != kindPhoto || more.URL != "" {
+			a.err = put(a.tx, a.self, more)
 		}
 	}
 }

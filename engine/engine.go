@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -35,7 +36,8 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 )
 
-// Listener hears that something changed: "chats", "messages" (with the chat), "typing" and "quiet" (with the chat) or "state".
+// Listener hears that something changed: "chats", "messages" (with the chat), "typing" and "quiet" (with the chat), "progress" (with the
+// chat, the message and how much of a hundred is done) or "state".
 // It is called from many threads and has to return quickly.
 type Listener interface {
 	Changed(what string, chat string)
@@ -82,20 +84,30 @@ type Engine struct {
 	reads      int64           // the chat that was looked at last, and when
 	readsSince time.Time
 	unwatch    context.CancelFunc // ends the listening for who is there
-	present    map[int64]bool     // who is there now
-	typists    map[int64]int64    // chat -> sender currently typing
+	present    map[int64]bool     // who was there at the last look, and when that was, see here.go
+	presentAt  time.Time
+	lookedAt   time.Time       // when it was last tried
+	unwelcome  bool            // Facebook refused to tell who is there
+	typists    map[int64]int64 // chat -> sender currently typing
 
 	unlocking sync.Mutex // one PIN at a time: Messenger counts the tries
 	asking    sync.Mutex // for the people above the chats, one round at a time
+	themes    themeDesk  // see themes.go
 	reading   sync.Mutex // one page of the history at a time
 
 	pictures  string   // the folder of opened pictures
 	visited   sync.Map // when a community chat was last asked for
 	seenAgain sync.Map // the chats whose empty cards were looked at again
 	lost      sync.Map // whose picture did not load
+	cards     sync.Map // what the journal knows about the makings of cards
 	opening   sync.Map // one lock for each of them
+	askedFor  sync.Map // the messages that were read once more for a new address, and when
+	under     sync.Map // what is being sent or fetched, and how to stop it
 
 	writing sync.Mutex // news are stored in the order in which they come
+
+	askNow  chan struct{} // for who is there, before it is time again
+	session int64         // the number by which Facebook knows the line for that
 }
 
 // Open prepares the database in dir. Nothing goes over the network before Start.
@@ -115,7 +127,7 @@ func Open(dir string, listener Listener) (*Engine, error) {
 	if err = s.interrupted(); err != nil {
 		return nil, err
 	}
-	e := &Engine{listener: listener, store: s, devices: devices, log: log, lines: lines, now: status{State: StateOff}}
+	e := &Engine{listener: listener, store: s, devices: devices, log: log, lines: lines, now: status{State: StateOff}, askNow: make(chan struct{}, 1), session: rand.Int64N(1 << 52)}
 	e.now.History = e.historyState()
 	e.pictures = filepath.Join(dir, "pictures")
 	go e.tidyPictures()
@@ -136,7 +148,7 @@ func (e *Engine) Start(cookieJSON string) error {
 	e.Stop()
 	ctx, cancel := context.WithCancel(e.log.WithContext(context.Background()))
 	e.lock.Lock()
-	e.stop, e.jar, e.newDevice = cancel, jar, false
+	e.stop, e.jar, e.newDevice, e.unwelcome = cancel, jar, false, false
 	e.lock.Unlock()
 	e.setState(func(s *status) { *s = status{State: StateConnecting, History: s.History} })
 	go e.guard("connect", func() { e.connect(ctx, jar) })
@@ -279,6 +291,7 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 		e.showUp()
 		go e.guard("pictures", func() { e.fetchPictures(ctx, client) })
 		go e.guard("more chats", func() { e.moreAtOnce(ctx) })
+		go e.guard("themes", func() { e.themesAtOnce(ctx, client) })
 	case *messagix.ReconnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
 		e.showUp()
@@ -298,10 +311,12 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 // take stores a table and spreads the word.
 func (e *Engine) take(news *table.LSTable) {
 	e.writing.Lock()
-	changed, err := e.store.apply(news)
+	changed, written, err := e.store.apply(news)
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not store news")
+		return
+	} else if !written { // most answers only confirm something
 		return
 	}
 	for chat := range changed {
@@ -342,6 +357,7 @@ func (e *Engine) Me() string {
 
 // Chats is the chat list as JSON, the latest first.
 func (e *Engine) Chats() (string, error) {
+	e.wearOff(time.Now())
 	list, err := e.store.chats()
 	if err == nil {
 		err = e.showHere(list)
@@ -371,10 +387,14 @@ func (e *Engine) Log() string {
 }
 
 // results are kept over a restart, because each is only asked for now and then.
-var results = []string{"row of people", "active status", "encrypted groups", "search for chats"}
+var results = []string{"row of people", "active status", "encrypted groups", "search for chats", "themes"}
 
 func (e *Engine) result(name, text string) {
 	e.log.Info().Msg(name + ": " + text)
+	e.remember(name, text)
+}
+
+func (e *Engine) remember(name, text string) {
 	_ = e.store.setNote(name, time.Now().Format("02.01. 15:04 ")+tidy(text))
 }
 
@@ -403,7 +423,7 @@ func (e *Engine) Forget() error {
 	e.store.self = 0
 	_ = os.RemoveAll(e.pictures)
 	err := e.store.write(func(tx *sql.Tx) error {
-		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "reactions", "reads", "tray", "notes"} {
+		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "reactions", "named", "reads", "tray", "themes", "changes", "notes"} {
 			if _, err := tx.Exec("DELETE FROM orbit_" + name); err != nil {
 				return err
 			}
@@ -411,7 +431,7 @@ func (e *Engine) Forget() error {
 		return nil
 	})
 	e.lock.Lock()
-	e.jar = nil
+	e.jar, e.present = nil, nil
 	e.now.History = HistoryUnknown
 	e.lock.Unlock()
 	e.listener.Changed("chats", "")

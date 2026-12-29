@@ -49,7 +49,7 @@ func TestTheRowOfPeople(t *testing.T) {
 	}
 	e.keepOwnNote(&richStatus{Description: "mine", Expires: now + 100}, "PUBLIC")
 	e.keepOwnNote(&richStatus{Description: "mine", Expires: now + 100}, "") // read again, without saying for whom
-	e.present = map[int64]bool{tuan: true}
+	e.present, e.presentAt = map[int64]bool{tuan: true}, time.Now()
 	list := friends(t, e)
 	if len(list) != 4 || !list[0].Me || list[0].Note != "mine" || list[0].Audience != "PUBLIC" || !list[2].Answers || list[1].ID != "300" || list[1].Note != "" || list[1].Seen <= now*1000 || list[2].Note != "🎵 Song\nhello" {
 		t.Errorf("%+v", list)

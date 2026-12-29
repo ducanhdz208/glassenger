@@ -10,6 +10,7 @@ import (
 const (
 	kindText    = "Text"
 	kindPhoto   = "Photo"
+	kindGIF     = "GIF"
 	kindVideo   = "Video"
 	kindVoice   = "Voice message"
 	kindFile    = "File"
@@ -37,19 +38,18 @@ func describe(m *table.WrappedMessage) (kind, text, url string) {
 		return kindInfo, m.Text, ""
 	case len(m.BlobAttachments) > 0:
 		blob := m.BlobAttachments[0]
-		switch blob.AttachmentType {
-		case table.AttachmentTypeImage, table.AttachmentTypeAnimatedImage:
-			return kindPhoto, m.Text, firstOf(blob.PreviewUrl, blob.PlayableUrl)
-		case table.AttachmentTypeVideo:
-			return kindVideo, m.Text, blob.PreviewUrl
-		case table.AttachmentTypeAudio:
-			return kindVoice, m.Text, ""
+		if kind = kindOfBlob(blob); kind == kindFile {
+			return kind, firstOf(m.Text, blob.Filename), ""
 		}
-		return kindFile, firstOf(m.Text, blob.Filename), ""
+		return kind, m.Text, pictureOfBlob(blob)
 	case thumbs[m.StickerId]:
 		return kindText, "👍", ""
 	case len(m.Stickers) > 0:
-		return kindSticker, m.Text, firstOf(m.Stickers[0].PreviewUrl, m.Stickers[0].ImageUrl, m.Stickers[0].PlayableUrl)
+		sticker := m.Stickers[0]
+		if moving := sticker.PlayableUrlMimeType; moving == "image/webp" || moving == "image/gif" {
+			return kindSticker, m.Text, firstOf(sticker.PlayableUrl, sticker.PreviewUrl, sticker.ImageUrl)
+		}
+		return kindSticker, m.Text, firstOf(sticker.PreviewUrl, sticker.ImageUrl, sticker.PlayableUrl)
 	case m.StickerId != 0:
 		return kindSticker, m.Text, ""
 	case m.Text != "":

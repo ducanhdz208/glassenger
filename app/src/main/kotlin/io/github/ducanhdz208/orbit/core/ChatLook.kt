@@ -2,33 +2,29 @@ package io.github.ducanhdz208.orbit.core
 
 import androidx.compose.runtime.Immutable
 import io.github.ducanhdz208.orbit.ui.theme.Tint
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** What lies behind the messages. */
 @Serializable
-enum class Scene(val title: String) { PLAIN("Plain"), GLOW("Glow"), DAWN("Dawn"), SEA("Sea"), PINE("Pine"), HEARTS("Hearts"), NIGHT("Night"), PHOTO("Photo") }
-
-/** A color and a background that go well together. Either can still be changed by itself afterwards. */
-enum class ChatTheme(val title: String, val tint: Tint?, val scene: Scene) {
-    ORBIT("Orbit", null, Scene.PLAIN),
-    CLASSIC("Classic", Tint.BLUE, Scene.PLAIN),
-    BERRY("Berry", Tint.PINK, Scene.HEARTS),
-    DUSK("Dusk", Tint.VIOLET, Scene.GLOW),
-    OCEAN("Ocean", Tint.SKY, Scene.SEA),
-    MATCHA("Matcha", Tint.LEAF, Scene.PINE),
-    SUNSET("Sunset", Tint.ROSE, Scene.DAWN),
-    MIDNIGHT("Midnight", Tint.INDIGO, Scene.NIGHT),
+enum class Scene(val title: String) {
+    @SerialName("PLAIN") THEME("Theme"), // what the chat has in Messenger. Up to 1.2.0 there was only a plain ground, stored under this name
+    @SerialName("NONE") PLAIN("Plain"),
+    GLOW("Glow"), DAWN("Dawn"), SEA("Sea"), PINE("Pine"), HEARTS("Hearts"), NIGHT("Night"), PHOTO("Photo"),
 }
 
-/** How somebody has set up one chat, on this phone only. */
+/** How somebody has set up one chat for themself, on this phone only. It counts more than the theme that the chat has in Messenger. */
 @Immutable
 @Serializable
 data class ChatLook(
-    val tint: Tint? = null, // null for the one that comes with the chat
-    val scene: Scene = Scene.PLAIN,
+    val tint: Tint? = null, // null for the color of the theme
+    val scene: Scene = Scene.THEME,
     val photo: String = "", // the file behind Scene.PHOTO
     val emoji: String = "", // empty for the one that is set in Messenger
-)
+) {
+    /** Whether anything hides the theme of the chat. */
+    val own: Boolean get() = tint != null || scene != Scene.THEME
+}
 
 @Immutable
 @Serializable

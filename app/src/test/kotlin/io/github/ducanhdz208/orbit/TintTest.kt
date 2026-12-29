@@ -1,7 +1,6 @@
 package io.github.ducanhdz208.orbit
 
 import androidx.compose.ui.graphics.Color
-import io.github.ducanhdz208.orbit.core.ChatTheme
 import io.github.ducanhdz208.orbit.core.Scene
 import io.github.ducanhdz208.orbit.ui.theme.Look
 import io.github.ducanhdz208.orbit.ui.theme.Mixed
@@ -66,6 +65,5 @@ class TintTest {
     @Test
     fun `a new colour does not change the one that people already have`() {
         assertTrue((1..500).none { Tint.of("$it") in listOf(Tint.BLUE, Tint.GRAPHITE) })
-        assertEquals("themes differ", ChatTheme.entries.size, ChatTheme.entries.distinctBy { it.tint to it.scene }.size)
     }
 }

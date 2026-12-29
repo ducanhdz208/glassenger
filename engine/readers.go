@@ -48,6 +48,10 @@ func (a *applier) readers(news *table.LSTable) {
 // secretRead takes the receipt for encrypted messages, which names each of them.
 func (e *Engine) secretRead(news *events.Receipt) {
 	person := number(news.Sender.User)
+	if person == e.store.self && (news.Type == waTypes.ReceiptTypeRead || news.Type == waTypes.ReceiptTypeReadSelf) {
+		e.ownRead(news)
+		return
+	}
 	if news.Type != waTypes.ReceiptTypeRead || person == e.store.self || person == 0 {
 		return
 	}

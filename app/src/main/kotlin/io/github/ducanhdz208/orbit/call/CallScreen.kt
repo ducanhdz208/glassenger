@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,7 +73,7 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import kotlinx.coroutines.delay
 
-enum class CallDeed { ANSWER, DECLINE, END, MUTE, PLACE, CAMERA, FLIP }
+enum class CallDeed { ANSWER, DECLINE, END, MUTE, PLACE, CAMERA, FLIP, LEAVE }
 
 private val END = Color(0xFFE5342B)
 private val TAKE = Color(0xFF2FA84F)
@@ -129,6 +130,13 @@ fun CallScreen(state: CallState, stage: FrameLayout, act: (CallDeed) -> Unit, on
             }
         }
         AnimatedVisibility(
+            !state.rings && state.over == null, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp), enter = fadeIn() + scaleIn(initialScale = 0.7f), exit = fadeOut() + scaleOut(targetScale = 0.7f),
+        ) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable(role = Role.Button) { act(CallDeed.LEAVE) }.semantics { contentDescription = "Back to the chats, the call goes on" }, Alignment.Center) {
+                Icon(Icons.Back, null, Modifier.graphicsLayer { rotationZ = -90f }, size = 20.dp, color = Color.White)
+            }
+        }
+        AnimatedVisibility(
             state.now.mine && state.over == null, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), enter = fadeIn() + scaleIn(initialScale = 0.7f), exit = fadeOut() + scaleOut(targetScale = 0.7f),
         ) {
             Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).clickable(role = Role.Button) { act(CallDeed.FLIP) }.semantics { contentDescription = "Turn the camera around" }, Alignment.Center) {
@@ -147,12 +155,18 @@ private fun Status(state: CallState) {
             delay(1_000 - (now - state.since).mod(1_000L))
         }
     }
+    val opening = state.over == null && !state.rings && state.now.phase == CallPage.Phase.OPENING
+    var long by remember { mutableStateOf(false) }
+    LaunchedEffect(opening) {
+        long = false
+        if (opening) { delay(9_000); long = true }
+    }
     val words = when {
         state.over != null -> state.over
         state.rings -> if (state.callee.video) "Video call" else "Voice call"
         state.since > 0 -> null
         state.now.phase == CallPage.Phase.CALLING -> "Ringing…"
-        else -> "Connecting…"
+        else -> if (long) "Still connecting…" else "Connecting…"
     }
     Crossfade(words, Modifier.padding(top = 4.dp), tween(240), "status") {
         Text(it ?: CallPage.length(now - state.since), Modifier.fillMaxWidth(), Type.body.copy(fontFeatureSettings = "tnum"), Color.White.copy(alpha = 0.78f), TextAlign.Center)

@@ -29,6 +29,8 @@ data class Chat(
     val emoji: String = "",
     /** ARGB bubble color synced from Messenger's chat theme, 0 if unset. */
     val themeColor: Long = 0L,
+    /** The number of the theme that the chat has in Messenger, see [Themes]. Empty for the usual one, or if nobody has told. */
+    val theme: String = "",
     /** When the other one was certainly there the last time, 0 if that is not known. */
     val seen: Long = 0,
     /** How much was said there lately, above all by oneself. */
@@ -64,21 +66,46 @@ data class Message(
     val width: Int = 0,
     val height: Int = 0,
     val state: Int = SENT,
-    /** The note that this answers. */
+    /** The words of the note that this answers. */
     val quote: String = "",
+    /** What this answers when that is no message: "note", "story" or "post", see stories.go. [thumb] is the picture of the story. */
+    val about: String = "",
+    val thumb: String = "",
     /** Where a card leads. */
     val link: String = "",
     val replyId: String = "",
     val replySender: String = "",
     val replyText: String = "",
     val reactions: List<Reaction> = emptyList(),
+    /** The person was mentioned by name, and wants to hear of it. */
+    val named: Boolean = false,
     /** Of an own message: stays the same when Facebook gives it another ID. */
     val tag: String = "",
+    /** Of a voice message or a video, in thousandths of a second, 0 where nobody has told. */
+    val duration: Long = 0,
+    /** Of what it carries, in bytes, and what kind of file that is. */
+    val size: Long = 0,
+    val mime: String = "",
+    val name: String = "",
+    /** How loud a voice message is, see [Wave]. */
+    val wave: String = "",
 ) {
     val key: String get() = tag.ifEmpty { id }
 
     /** The picture is encrypted, and [Messenger.media] opens it. */
     val isSecret: Boolean get() = url.startsWith("orbit:")
+
+    /** It carries something that has a look of its own, see ui/media. */
+    val carries: Boolean get() = kind == VOICE
+
+    /** The words, without the name of a file that stands in their place. */
+    val words: String get() = if (kind == FILE && text == name) "" else text
+
+    /** What stands above an answer to a note or a story. Whose it is follows from who answers. */
+    val answered: String get() {
+        val emoji = Talk.isEmojiOnly(text)
+        return if (mine) "You ${if (emoji) "reacted" else "replied"} to their $about" else "${if (emoji) "Reacted" else "Replied"} to your $about"
+    }
 
     /** Messenger takes other words for an own message only while it is young, see actions.go. */
     fun mayEdit(now: Long): Boolean = mine && state == SENT && kind == TEXT && text.isNotBlank() && now - ts < EDIT_FOR
@@ -92,6 +119,10 @@ data class Message(
         // The names that the engine gives to what it can tell apart, see kinds.go.
         const val TEXT = "Text"
         const val PHOTO = "Photo"
+        const val GIF = "GIF"
+        const val VIDEO = "Video"
+        const val VOICE = "Voice message"
+        const val FILE = "File"
         const val INFO = "Info"
         const val STICKER = "Sticker"
         const val UNSENT = "Unsent message"
@@ -157,7 +188,7 @@ data class Mention(val id: String, val name: String, val everyone: Boolean = fal
 data class Typist(val id: String = "", val name: String = "", val picture: String = "")
 
 /** Where chats come from and messages go to. The app has one that talks to Messenger, and one with made-up chats for pictures. */
-interface Messenger {
+interface Messenger : Telling, Themes, Carrier {
     /** Null until the phone's storage has been read. */
     val loggedIn: StateFlow<Boolean?>
     val link: StateFlow<Link>

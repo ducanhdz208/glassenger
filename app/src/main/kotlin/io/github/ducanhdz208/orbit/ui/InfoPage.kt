@@ -15,12 +15,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
-import io.github.ducanhdz208.orbit.core.ChatTheme
-import io.github.ducanhdz208.orbit.ui.parts.LocalRepaint
-import io.github.ducanhdz208.orbit.ui.theme.Shade
 import io.github.ducanhdz208.orbit.ui.theme.ownBubbleBrush
-import io.github.ducanhdz208.orbit.ui.theme.syncedShade
-import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -97,11 +92,12 @@ import io.github.ducanhdz208.orbit.ui.parts.Orb
 import io.github.ducanhdz208.orbit.ui.parts.rememberNow
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
+import io.github.ducanhdz208.orbit.ui.theme.Dress
+import io.github.ducanhdz208.orbit.ui.theme.DressedTheme
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
-import io.github.ducanhdz208.orbit.ui.theme.LocalTint
 import io.github.ducanhdz208.orbit.ui.theme.Tint
-import io.github.ducanhdz208.orbit.ui.theme.TintedTheme
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import io.github.ducanhdz208.orbit.ui.theme.dressOf
 import kotlinx.coroutines.launch
 
 /** Everything about one chat: who is in it, how it looks, and what pictures were sent. */
@@ -112,9 +108,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     val look = lookOf(chat.id)
-    val synced = syncedShade(chat)
-    val usual = tintOf(chat.id)
-    val repaint = LocalRepaint.current
+    val theme = themeOf(chat)
     val key = remember(chat.id) { app.looks.key(app.accounts.seat.value.key, chat.id) }
     val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsState(ChatInfo())
     var open by remember { mutableStateOf<Gallery?>(null) }
@@ -168,40 +162,35 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
             }
             item("theme") {
                 Head("Theme")
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp)) {
-                    for (theme in ChatTheme.entries) TintedTheme(theme.tint ?: synced ?: usual, theme.scene) {
-                        Preview(ChatLook(scene = theme.scene), theme.title, theme.tint == look.tint && theme.scene == look.scene) {
-                            repaint { app.looks.change(key) { it.copy(tint = theme.tint, scene = theme.scene) } }
-                        }
-                    }
-                }
+                ThemePicker(chat)
+                Text("Everybody in this chat sees its theme, in Messenger too.", Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
+                OwnLook(look) { app.looks.change(key) { it.copy(tint = null, scene = Scene.THEME) } }
             }
             item("colour") {
-                Head("Color")
+                Head("Your own color")
                 Card(Modifier.padding(horizontal = 16.dp)) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 10.dp, vertical = 10.dp)) {
-                        // The colour that the chat has in Messenger comes first, where it has one.
-                        if (synced != null) Swatch(synced, "The color from Messenger", look.tint == null) { repaint { app.looks.change(key) { it.copy(tint = null) } } }
-                        for (tint in Tint.entries) Swatch(tint, tint.name.lowercase(), tint == (look.tint ?: usual.takeIf { synced == null })) {
-                            repaint { app.looks.change(key) { it.copy(tint = tint) } }
-                        }
+                        // The way back to the color that the chat has in Messenger comes first.
+                        Swatch(remember(theme, chat.themeColor, palette) { dressOf(theme, chat.themeColor, null, Scene.THEME, palette).own }, "The color of the theme", look.tint == null) { app.looks.change(key) { it.copy(tint = null) } }
+                        for (tint in Tint.entries) Swatch(listOf(tint.from, tint.to), tint.name.lowercase(), tint == look.tint) { app.looks.change(key) { it.copy(tint = tint) } }
                     }
                 }
             }
             item("ground") {
-                Head("Background")
+                Head("Your own background")
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp), Arrangement.spacedBy(10.dp),
                 ) {
                     val pick = { gallery.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
-                    for (scene in Scene.entries) TintedTheme(LocalTint.current, scene) {
-                        Preview(look.copy(scene = scene), scene.title, scene == look.scene) {
+                    for (scene in Scene.entries) {
+                        val dress = remember(theme, chat.themeColor, look.tint, palette) { dressOf(theme, chat.themeColor, look.tint, scene, palette) }
+                        Preview(look.copy(scene = scene), dress, scene.title, scene == look.scene) {
                             // The own picture is chosen anew when it is already there.
-                            if (scene == Scene.PHOTO && (look.photo.isEmpty() || look.scene == Scene.PHOTO)) pick() else repaint { app.looks.change(key) { it.copy(scene = scene) } }
+                            if (scene == Scene.PHOTO && (look.photo.isEmpty() || look.scene == Scene.PHOTO)) pick() else app.looks.change(key) { it.copy(scene = scene) }
                         }
                     }
                 }
-                Text("Theme, color and background are only for you, on this phone.", Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
+                Text("Your own color and background are only for you, on this phone.", Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
             }
             item("emoji") {
                 Head("Quick emoji")
@@ -246,26 +235,26 @@ private fun Deed(icon: ImageVector, name: String, on: Boolean = false, tap: () -
 }
 
 @Composable
-private fun Swatch(shade: Shade, name: String, on: Boolean, tap: () -> Unit) = Box(
+private fun Swatch(colors: List<Color>, name: String, on: Boolean, tap: () -> Unit) = Box(
     Modifier.size(48.dp).selectable(on, role = Role.RadioButton, onClick = tap).semantics { contentDescription = name }.padding(4.dp)
         .border(2.dp, if (on) LocalPalette.current.ink else Color.Transparent, CircleShape).padding(5.dp).clip(CircleShape)
-        .background(Brush.linearGradient(listOf(shade.from, shade.to))),
+        .background(Brush.linearGradient(if (colors.size == 1) colors + colors else colors)),
 )
 
 /** A ground as a small chat of its own. */
 @Composable
-private fun Preview(look: ChatLook, name: String, on: Boolean, tap: () -> Unit) {
+private fun Preview(look: ChatLook, dress: Dress, name: String, on: Boolean, tap: () -> Unit) {
     val palette = LocalPalette.current
     val shape = RoundedRectangle(20.dp)
     Column(Modifier.selectable(on, null, null, role = Role.RadioButton, onClick = tap), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         Box(Modifier.size(84.dp, 118.dp).clip(shape).border(if (on) 2.5.dp else 1.dp, if (on) palette.ink else palette.rule, shape)) {
             if (look.scene == Scene.PHOTO && look.photo.isEmpty()) {
                 Box(Modifier.fillMaxSize().background(palette.card), Alignment.Center) { Icon(Icons.Plus, null) }
-            } else {
+            } else DressedTheme(dress) {
                 ChatGround(look)
                 Column(Modifier.fillMaxSize().padding(10.dp), Arrangement.spacedBy(6.dp, Alignment.Bottom)) {
-                    Box(Modifier.size(38.dp, 13.dp).clip(Capsule()).background(palette.bubble))
-                    Box(Modifier.size(28.dp, 13.dp).clip(Capsule()).background(palette.bubble))
+                    Box(Modifier.size(38.dp, 13.dp).clip(Capsule()).background(LocalPalette.current.bubble))
+                    Box(Modifier.size(28.dp, 13.dp).clip(Capsule()).background(LocalPalette.current.bubble))
                     Box(Modifier.align(Alignment.End).size(42.dp, 13.dp).clip(Capsule()).background(ownBubbleBrush))
                 }
             }

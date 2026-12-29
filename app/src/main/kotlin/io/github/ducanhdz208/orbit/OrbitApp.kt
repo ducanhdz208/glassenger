@@ -2,6 +2,7 @@ package io.github.ducanhdz208.orbit
 
 import io.github.ducanhdz208.orbit.call.Ringer
 import io.github.ducanhdz208.orbit.call.CallBrowser
+import io.github.ducanhdz208.orbit.call.CallLine
 import coil3.SingletonImageLoader
 import coil3.ImageLoader
 import java.time.ZoneId
@@ -16,11 +17,13 @@ import android.os.Build
 import android.os.Bundle
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.core.SkinTone
+import io.github.ducanhdz208.orbit.core.Tell
 import io.github.ducanhdz208.orbit.data.Accounts
 import io.github.ducanhdz208.orbit.data.JsonStore
 import io.github.ducanhdz208.orbit.data.Looks
 import io.github.ducanhdz208.orbit.notify.Bell
 import io.github.ducanhdz208.orbit.notify.Stay
+import io.github.ducanhdz208.orbit.ui.media.Voices
 import io.github.ducanhdz208.orbit.ui.theme.Look
 import io.github.ducanhdz208.orbit.update.UpdateJob
 import io.github.ducanhdz208.orbit.update.Updates
@@ -28,7 +31,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -46,6 +48,7 @@ data class Settings(
     val light: Light = Light.PHONE,
     val autoUpdate: Boolean = true,
     val notify: Boolean = false,
+    val tell: Tell = Tell(),
     val active: Boolean = true, // seen by others as active, and sees them
     val skinTone: SkinTone = SkinTone.LIGHT,
     val pinLater: Set<String> = emptySet(), // the accounts whose reminder in the chat list was put away
@@ -64,7 +67,9 @@ class OrbitApp : Application() {
     val updates by lazy { Updates(this, scope) }
     val bell by lazy { Bell(this) }
     val ringer by lazy { Ringer(this) }
+    val line by lazy { CallLine(this) }
     val looks by lazy { Looks(this, scope) }
+    val voices by lazy { Voices(this) }
     val settings by lazy { JsonStore(File(filesDir, "settings.json"), Settings.serializer(), Settings(), scope) }
 
     /** Android keeps this and starts the app with it, so that nothing flashes in the wrong colour. */
@@ -116,7 +121,7 @@ class OrbitApp : Application() {
 
     fun setNotify(on: Boolean) {
         settings.update { it.copy(notify = on) }
-        if (on) bell.begin()
+        if (on) bell.begin() else bell.end()
         accounts.staying = on
         Stay.follow(this, on)
     }
@@ -127,13 +132,13 @@ class OrbitApp : Application() {
     fun note(line: String) = synchronized(notes) {
         notes += "${LocalTime.now().withNano(0)} $line"
         while (notes.size > 60) notes.removeFirst()
-        if (BuildConfig.APPLICATION_ID.endsWith(".demo")) android.util.Log.i("Orbit", line)
+        if (BuildConfig.DEBUG || BuildConfig.APPLICATION_ID.endsWith(".demo")) android.util.Log.i("Orbit", line)
     }
 
     fun technicalLog(): String {
         val app = "Orbit ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER}, Android ${Build.VERSION.RELEASE}, accounts: ${accounts.book.value.list.size}"
         val link = messenger.link.value
-        val state = "${link.state} ${link.detail}, notifications ${settings.value.notify} ${Bell.allowed(this)} ${Stay.mayStay(this)} (${Stay.report()}), active ${settings.value.active}, encrypted ${link.encrypted} ${link.trouble}, history ${link.history}"
+        val state = "${link.state} ${link.detail}, notifications ${settings.value.notify} ${Bell.allowed(this)} ${Stay.mayStay(this)} (${Stay.report()}; ${bell.report()}), active ${settings.value.active}, encrypted ${link.encrypted} ${link.trouble}, history ${link.history}"
         return listOf(app, state, "ended: ${endings()}", synchronized(notes) { notes.joinToString("\n") }, messenger.journal()).filter { it.isNotBlank() }.joinToString("\n")
     }
 
@@ -159,6 +164,7 @@ class OrbitApp : Application() {
         override fun onActivityStopped(activity: Activity) {
             if (--pages > 0 || activity.isChangingConfigurations) return
             inView = false
+            voices.pause()
             accounts.inView = false
             updates.whenLeft()
         }
@@ -178,13 +184,12 @@ class OrbitApp : Application() {
             return
         }
         ringer
+        line
         registerActivityLifecycleCallbacks(visitors)
         accounts.staying = settings.value.notify
         if (settings.value.notify) Stay.follow(this, true)
         accounts // opens the database while the first picture is drawn
-        scope.launch {
-            settings.state.map { it.notify }.distinctUntilChanged().collectLatest { on -> if (on) bell.run() }
-        }
+        scope.launch { bell.run() }
         scope.launch {
             settings.state.map { it.autoUpdate }.distinctUntilChanged().collect { UpdateJob.follow(this@OrbitApp, it) }
         }

@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.2.0 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.3.0 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -66,6 +66,44 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Replies, mentions, editing, unsending, forwarding, themes, swiping through photos (1.2.0) | tests and demo |
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
+## New in 1.3.0
+
+Seven areas were begun at once and stopped halfway. What is listed here is merged, passes the tests of both sides and was seen in the made-up
+chats, unless it says otherwise. **None of it has met the real Facebook yet.**
+
+- **Calls** (`Opener.kt`, `res/raw/call_page.js`): the button to start was pressed once, maybe before the page's scripts had it, and never
+  again. Now it waits until the button works, presses up to five times (script and real touch in turn), never once a connection stands,
+  and gives up with a sentence. While it hangs, the log says which known buttons, questions, connections and microphone answers there are.
+  Orbit rings and vibrates itself (`RingSound.kt`), has the tones of a call (`Tones.kt`), and a bar leads back to a running one (`CallBar.kt`).
+  To try it without Facebook: a file `trycall` in the files folder of the debug or demo app with `late`, `off`, `finger`, `question`, `deaf`,
+  `silent` or `slow` in it (`Stand.kt`), then call from an encrypted chat. That the lost press was the reason is likely, not proven.
+- **Unsending** (`changes.go`): only the author's counts, in the backup too, also when it comes before the message.
+- **Answers to notes and stories** (`stories.go`): the words, and above them what they answer, with the picture of a story. Old ones are read
+  again once. Whether an open chat gives the words of the note is a guess: look for "A card:" in the log.
+- **Unread** (`unread.go`): a chat is unread when `news` > `read_to`, and only live messages of others or Facebook's own mark raise `news`.
+  Whatever comes out of the past is stored with `Past: true`. Chats that seemed unread for more than 7 days were marked read once, on the phone only.
+- **Active status** (`here.go`): looks once a minute, on opening and on refresh, and hangs up in between. Nothing while nobody looks.
+- **Themes** (`themes.go`, `Dress.kt`, `ChatDress.kt`, `ThemePicker.kt`): Messenger's own, by `ThemeFbid`; choosing one changes it for everybody
+  in the chat. The made-up ones are gone. Look for "themes: told for" and "last themes:" in the log. If the list is refused, its doc ID
+  24474714052117636 may be old; 27551405017886475 was seen too. Asking for encrypted chats in sync group 95 and setting themes in communities (104) are
+  weakly sourced. Contents of bubbles belong inside `InBubble {}`, or they can't be read on some themes.
+- **The heart** (`Hearts.kt`, `Reacted.kt`): one, which flies from the finger into the pill.
+- **Notifications** (`Bell.kt`, `Channels.kt`, `Chime.kt`, `Tell.kt`, `Telling.kt`): a new channel with sound, vibration and lock screen, conversations,
+  own sound where the phone stays silent, reactions to own messages, names only if wanted, a banner while Orbit is open, and a page that
+  leads through the settings with a test. vivo and others have switches of their own that no app can flip or read.
+- **Voice messages play** (`ui/media`, `files.go`). Winding by finger, the earpiece and pausing for a call were not tried.
+- `app/src/release` was left out of the repository by `.gitignore`, so nobody else could build a release. It is in now.
+
+### Begun, and where to go on
+
+| What | State |
+|---|---|
+| Photos that fly out of their bubble and back, like the avatars; drag to dismiss | not begun. `Viewer.kt` is a Dialog and has to become an overlay in the root |
+| Liquid Glass and motion for Auto / Light / Dark (`Segments` in `ui/parts/Parts.kt`) | not begun. Take the lens of `ui/glass/LiquidBottomTabs.kt` |
+| Sending voice, video, files, GIFs; playing videos; saving and sharing | engine done and tested (`outgoing.go`, `SendMedia`, `File`), no interface |
+| Requests, archive, delete, mark unread, block, groups, new chats, search in messages, own typing | engine written, on the local branch `work/manage`, NOT merged or reviewed: `manage.go`, `people.go`, `requests.go`, `search.go`, `typing.go`. "Mark as unread" has to raise `news` |
+| A clock shared by all rows of the chat list, joining bursts of news in `EngineMessenger` | not begun |
+
 ## New in 1.2.0
 
 Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real account yet.
@@ -88,14 +126,13 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 
 ## Not there yet
 
-- Sending videos, files, voice messages and GIFs (a GIF goes out as a still picture); playing videos and voice messages in the app.
-- An encrypted message can be unsent here by anybody in the chat, since `takeSecret` does not look at who asks. Edits are checked.
+- Sending videos, files, voice messages and GIFs (a GIF goes out as a still picture); playing videos in the app. See "Begun" above.
 - Trying again loses the mentions of a message that failed: they are not stored.
 - Group calls and calls in chats that are not encrypted: they open Messenger.
 - Music in notes, stories, message requests, making groups.
-- A bar in the app that leads back to a running call. Now only its notification, or the call button of a chat, does.
+- A second caller during a call is dropped without a word.
 
-First thing to do: ask the user how calls, sending pictures, and editing and unsending went on the real account, and read the technical log (You →
+First thing to do: ask the user how calls, themes, answers to stories and notes, unread chats and notifications went on the real account, and read the technical log (You →
 Copy technical log; lines with "Call:" are about calls).
 
 ## Things that cost time once

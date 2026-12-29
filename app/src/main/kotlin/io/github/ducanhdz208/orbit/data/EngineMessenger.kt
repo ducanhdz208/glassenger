@@ -9,12 +9,16 @@ import android.os.SystemClock
 import android.util.Log
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.ChatInfo
+import io.github.ducanhdz208.orbit.core.Fetched
 import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Messenger
+import io.github.ducanhdz208.orbit.core.Reacted
+import io.github.ducanhdz208.orbit.core.MessengerTheme
+import io.github.ducanhdz208.orbit.core.Piece
 import io.github.ducanhdz208.orbit.core.Reader
 import io.github.ducanhdz208.orbit.core.Steady
 import io.github.ducanhdz208.orbit.core.Typist
@@ -94,7 +98,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                 }
             loggedIn.value = login.exists()
             if (engine.isCompleted) learnMe()
-            if (loggedIn.value == true) readFriends()
+            if (loggedIn.value == true) { readFriends(); readThemes() }
             if (awake) connect()
         }
         scope.launch(Dispatchers.IO) {
@@ -133,11 +137,13 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                 arrivals.tryEmit(arrivalTick.incrementAndGet())
             }
             "people" -> readFriends()
+            "themes" -> readThemes()
             "ring voice" -> context.orbit.ringer.heard(account, chat, video = false)
             "ring video" -> context.orbit.ringer.heard(account, chat, video = true)
             "ring over" -> context.orbit.ringer.over(chat)
             "typing" -> typing(chat, true)
             "quiet" -> typing(chat, false)
+            "progress" -> progressed(chat)
             else -> {
                 news.tryEmit(chat)
                 arrivals.tryEmit(arrivalTick.incrementAndGet())
@@ -318,6 +324,39 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         runCatching { engine.await().sendPictures(chat, files.joinToString("\n"), replyTo) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
+    // ---- What messages carry ----
+
+    override val progress = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** "chat/message percent", see tellProgress in files.go. */
+    private fun progressed(news: String) {
+        val message = news.substringBeforeLast(' ').substringAfter('/')
+        val share = news.substringAfterLast(' ').toIntOrNull() ?: return
+        progress.update { if (share >= 100) it - message else it + (message to share) }
+    }
+
+    override suspend fun sendMedia(chat: String, pieces: List<Piece>, words: String, replyTo: String, mentions: List<Mention>): String? = withContext(Dispatchers.IO) {
+        if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
+        val list = json.encodeToString(ListSerializer(Piece.serializer()), pieces)
+        val named = if (mentions.isEmpty()) "" else json.encodeToString(ListSerializer(Mention.serializer()), mentions)
+        runCatching { engine.await().sendMedia(chat, list, words, replyTo, named) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun file(chat: String, message: String): Fetched = withContext(Dispatchers.IO) {
+        runCatching { Fetched(engine.await().file(chat, message)) }.getOrElse {
+            Log.w("Orbit", "No file: ${it.message}")
+            Fetched(problem = it.message.orEmpty().ifEmpty { "That did not work" })
+        }
+    }
+
+    override suspend fun kept(chat: String, message: String): String? = withContext(Dispatchers.IO) { runCatching { engine.await().kept(chat, message) }.getOrNull()?.ifEmpty { null } }
+
+    override fun cancel(chat: String, message: String) {
+        scope.launch(Dispatchers.IO) { runCatching { engine.await().cancel(chat, message) } }
+    }
+
+    override suspend fun mostBytes(chat: String): Long = withContext(Dispatchers.IO) { runCatching { engine.await().mostBytes(chat) }.getOrDefault(25_000_000) }
+
     override suspend fun again(chat: String, message: String) = quietly {
         if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
         engine.await().again(chat, message)
@@ -362,12 +401,44 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         runCatching { engine.await().mute(chat, on) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
+    // ---- For notifications, see Telling ----
+
+    override suspend fun reacted(since: Long): List<Reacted> = withContext(Dispatchers.IO) {
+        runCatching { json.decodeFromString<List<Reacted>>(engine.await().reacted(since)) }.getOrDefault(emptyList())
+    }
+
+    override suspend fun muteFor(chat: String, minutes: Int): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().muteFor(chat, minutes.toLong()) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
     override suspend fun react(chat: String, message: String, emoji: String): String? = withContext(Dispatchers.IO) {
         runCatching { engine.await().react(chat, message, emoji) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
     override suspend fun nickname(chat: String, person: String, name: String): String? = withContext(Dispatchers.IO) {
         runCatching { engine.await().nickname(chat, person, name) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    // ---- Themes ----
+
+    override val themes = MutableStateFlow<Map<String, MessengerTheme>>(emptyMap())
+
+    private fun readThemes() {
+        scope.launch(Dispatchers.IO) { runCatching { themes.value = json.decodeFromString<List<MessengerTheme>>(engine.await().themes()).associateBy { it.id } }.onFailure { Log.w("Orbit", "Unreadable themes: ${it.message}") } }
+    }
+
+    override suspend fun lookForThemes(): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().lookForThemes() }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun lookAtTheme(chat: String) = quietly { engine.await().lookAtTheme(chat) }
+
+    override suspend fun themePicture(theme: String, night: Boolean): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().themePicture(theme, night) }.onFailure { Log.w("Orbit", "No picture of a theme: ${it.message}") }.getOrNull()
+    }
+
+    override suspend fun setTheme(chat: String, theme: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().setTheme(chat, theme) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
     override fun info(chat: String): Flow<ChatInfo> =
@@ -389,6 +460,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             link.value = Link()
             me.value = Me()
             friends.value = emptyList()
+            themes.value = emptyMap()
         }
     }
 

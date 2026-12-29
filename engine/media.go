@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,14 +21,24 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/securehistory"
 )
 
-// Pictures in encrypted chats lie at Facebook as unreadable files. The message brings the key, and the phone
-// fetches and opens a picture when it is looked at.
+// Pictures, voice messages, videos and files in encrypted chats lie at Facebook as unreadable files. The message brings the key,
+// and the phone fetches and opens a picture when it is looked at, and everything else when it is tapped: see files.go.
 
 // secretURL marks a picture that the app has to ask Media for.
 const secretURL = "orbit:"
 
+// The kinds of media, as Facebook calls them when it is asked for a new address.
+const (
+	mediaImage   = "image"
+	mediaSticker = "sticker"
+	mediaGIF     = "gif"
+	mediaVideo   = "video"
+	mediaAudio   = "audio"
+	mediaFile    = "file"
+)
+
 type media struct {
-	Kind   string `json:"kind"` // image or sticker, as Facebook calls them
+	Kind   string `json:"kind"`
 	Path   string `json:"path,omitempty"`
 	Object string `json:"object,omitempty"`
 	Fetch  string `json:"fetch,omitempty"` // stickers from Facebook's shop have only a number
@@ -37,11 +46,35 @@ type media struct {
 	Key    []byte `json:"key,omitempty"`
 	SHA    []byte `json:"sha,omitempty"`
 	Enc    []byte `json:"enc,omitempty"`
+	Still  []byte `json:"still,omitempty"` // a small picture that came with a video
+	Poster *media `json:"poster,omitempty"`
 	Width  int64  `json:"-"`
 	Height int64  `json:"-"`
+	details
 }
 
-// openMedia finds the picture in a message, or gives nil. files are newer addresses that came with the history.
+// lock is what the key of a file is made for. Whoever takes another one can't open it.
+func (m *media) lock() whatsmeow.MediaType {
+	switch m.Kind {
+	case mediaVideo, mediaGIF:
+		return whatsmeow.MediaVideo
+	case mediaAudio:
+		return whatsmeow.MediaAudio
+	case mediaFile:
+		return whatsmeow.MediaDocument
+	}
+	return whatsmeow.MediaImage // stickers are opened like images
+}
+
+// isPicture tells whether the whole of it can be shown as a picture.
+func (m *media) isPicture() bool {
+	return m.Kind == mediaImage || m.Kind == mediaSticker || m.Kind == mediaGIF && strings.HasPrefix(m.Mime, "image/")
+}
+
+// pictured tells whether there is anything to look at before it is played.
+func (m *media) pictured() bool { return m.isPicture() || len(m.Still) > 0 || m.Poster != nil }
+
+// openMedia finds what a message carries besides words, or gives nil. files are newer addresses that came with the history.
 func openMedia(content *waConsumerApplication.ConsumerApplication_Content, files []securehistory.ArchiveAttachment) *media {
 	var found *media
 	var transport *waMediaTransport.WAMediaTransport
@@ -51,7 +84,7 @@ func openMedia(content *waConsumerApplication.ConsumerApplication_Content, files
 			return nil
 		}
 		transport = opened.GetIntegral().GetTransport()
-		found = &media{Kind: "image", Width: int64(opened.GetAncillary().GetWidth()), Height: int64(opened.GetAncillary().GetHeight())}
+		found = &media{Kind: mediaImage, Width: int64(opened.GetAncillary().GetWidth()), Height: int64(opened.GetAncillary().GetHeight())}
 	} else if sticker := content.GetStickerMessage(); sticker != nil {
 		opened, err := sticker.Decode()
 		if err != nil {
@@ -59,18 +92,56 @@ func openMedia(content *waConsumerApplication.ConsumerApplication_Content, files
 		}
 		transport = opened.GetIntegral().GetTransport()
 		found = &media{
-			Kind: "sticker", Fetch: opened.GetAncillary().GetReceiverFetchID(),
+			Kind: mediaSticker, Fetch: opened.GetAncillary().GetReceiverFetchID(),
 			Width: int64(opened.GetAncillary().GetWidth()), Height: int64(opened.GetAncillary().GetHeight()),
 		}
+	} else if video := content.GetVideoMessage(); video != nil {
+		opened, err := video.Decode()
+		if err != nil {
+			return nil
+		}
+		about := opened.GetAncillary()
+		transport = opened.GetIntegral().GetTransport()
+		found = &media{Kind: mediaVideo, Width: int64(about.GetWidth()), Height: int64(about.GetHeight()), details: details{Duration: int64(about.GetSeconds()) * 1000}}
+		// A GIF travels as a video, and sometimes a picture does too.
+		if about.GetGifPlayback() || strings.HasPrefix(transport.GetAncillary().GetMimetype(), "image/") {
+			found.Kind = mediaGIF
+		}
+	} else if audio := content.GetAudioMessage(); audio != nil {
+		opened, err := audio.Decode()
+		if err != nil {
+			return nil
+		}
+		about := opened.GetAncillary()
+		transport = opened.GetIntegral().GetTransport()
+		found = &media{Kind: mediaAudio, details: details{Duration: int64(about.GetSeconds()) * 1000, Wave: firstOf(waveOfBytes(about.GetWaveform()), drawWave(readWave(about.GetWaveformData())))}}
+	} else if document := content.GetDocumentMessage(); document != nil {
+		opened, err := document.Decode()
+		if err != nil {
+			return nil
+		}
+		transport = opened.GetIntegral().GetTransport()
+		found = &media{Kind: mediaFile, details: details{Name: document.GetFileName()}}
 	} else {
 		return nil
 	}
 	whole := transport.GetIntegral()
 	found.Path, found.Key, found.SHA, found.Enc = whole.GetDirectPath(), whole.GetMediaKey(), whole.GetFileSHA256(), whole.GetFileEncSHA256()
-	found.Object = transport.GetAncillary().GetObjectID()
+	about := transport.GetAncillary()
+	found.Object, found.Mime, found.Size = about.GetObjectID(), about.GetMimetype(), int64(about.GetFileLength())
+	if found.Kind == mediaVideo || found.Kind == mediaGIF {
+		found.Still = about.GetThumbnail().GetJPEGThumbnail()
+		if small := about.GetThumbnail().GetDownloadableThumbnail(); small.GetDirectPath() != "" && len(small.GetMediaKey()) > 0 {
+			found.Poster = &media{
+				Kind: mediaImage, Path: small.GetDirectPath(), Object: small.GetObjectID(), Key: small.GetMediaKey(), SHA: small.GetFileSHA256(), Enc: small.GetFileEncSHA256(),
+			}
+		}
+	}
 	for _, file := range files {
 		if file.URL != "" && file.ObjectID == found.Object {
 			found.Path = onlyPath(file.URL)
+		} else if file.URL != "" && found.Poster != nil && file.ObjectID == found.Poster.Object {
+			found.Poster.Path = onlyPath(file.URL)
 		}
 	}
 	if found.Fetch == "" && (found.Path == "" || len(found.Key) == 0) {
@@ -91,7 +162,7 @@ func onlyPath(address string) string {
 
 var fetching = make(chan struct{}, 3) // no more than three at a time
 
-// Media fetches and opens the picture of an encrypted message and tells the name of the file with it.
+// Media fetches and opens the picture of a message, or the one that stands for a video, and tells the name of the file with it.
 func (e *Engine) Media(chat, id string) (string, error) {
 	file := e.pictureFile(chat, id)
 	lock, _ := e.opening.LoadOrStore(file, &sync.Mutex{})
@@ -102,28 +173,60 @@ func (e *Engine) Media(chat, id string) (string, error) {
 		_ = os.Chtimes(file, now, now) // it was looked at, so it is kept longer
 		return file, nil
 	}
-	var text, detour string
-	if err := e.store.db.QueryRow(`SELECT data FROM orbit_media WHERE chat = ? AND id = ?`, number(chat), id).Scan(&text); err != nil {
-		text = "{}"
-		if e.store.db.QueryRow(`SELECT url FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), id).Scan(&detour) != nil || !strings.HasPrefix(detour, detourPath) {
-			return "", errors.New("this picture is not known")
-		}
-	}
-	var m media
-	if err := json.Unmarshal([]byte(text), &m); err != nil {
+	m, err := e.known(chat, id)
+	if err != nil {
 		return "", err
 	}
-	m.Detour = detour
+	if m == nil {
+		var address string
+		of, story := strings.CutSuffix(id, thumbMark)
+		if e.store.db.QueryRow(`SELECT CASE WHEN ? THEN thumb ELSE url END FROM orbit_messages WHERE chat = ? AND id = ?`, story, number(chat), of).Scan(&address) != nil || address == "" || strings.HasPrefix(address, secretURL) {
+			return "", errors.New("this picture is not known")
+		}
+		m = &media{Detour: address}
+	}
 	fetching <- struct{}{}
 	defer func() { <-fetching }()
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 60*time.Second)
 	defer cancel()
-	data, err := e.download(ctx, chat, id, &m)
+	data, err := e.downloadPicture(ctx, chat, id, m)
 	if err != nil {
 		e.log.Err(err).Msg("Could not fetch a picture")
 		return "", errors.New(plain(err))
 	}
 	return file, e.keepPicture(file, data)
+}
+
+// known is how something encrypted can be opened, or nil where nothing is.
+func (e *Engine) known(chat, id string) (*media, error) {
+	var text string
+	if e.store.db.QueryRow(`SELECT data FROM orbit_media WHERE chat = ? AND id = ?`, number(chat), id).Scan(&text) != nil {
+		return nil, nil
+	}
+	m := &media{}
+	return m, json.Unmarshal([]byte(text), m)
+}
+
+// downloadPicture gives what is shown of a message: the picture itself, or the small one that came with a video.
+func (e *Engine) downloadPicture(ctx context.Context, chat, id string, m *media) ([]byte, error) {
+	if m.Kind == "" || m.isPicture() {
+		return e.download(ctx, chat, id, m)
+	}
+	if len(m.Still) > 0 && m.Poster == nil {
+		return m.Still, nil
+	}
+	if m.Poster == nil {
+		return nil, errors.New("there is no picture of it")
+	}
+	_, secret := e.clients()
+	if secret == nil || !secret.WaitForConnection(15*time.Second) {
+		return nil, errors.New("encrypted chats are not connected")
+	}
+	data, err := secret.DownloadMediaWithPath(ctx, m.Poster.Path, m.Poster.Enc, m.Poster.SHA, m.Poster.Key, m.Poster.lock(), "", false)
+	if err != nil && len(m.Still) > 0 {
+		return m.Still, nil
+	}
+	return data, err
 }
 
 func (e *Engine) download(ctx context.Context, chat, id string, m *media) ([]byte, error) {
@@ -135,6 +238,21 @@ func (e *Engine) download(ctx context.Context, chat, id string, m *media) ([]byt
 		return fetchSticker(ctx, client, m.Fetch)
 	}
 	if m.Detour != "" {
+		if expired(m.Detour, time.Now()) {
+			of, story := strings.CutSuffix(id, thumbMark)
+			what := "url"
+			if story {
+				what = "thumb"
+			}
+			fresh, err := e.renewed(ctx, client, chat, of, what)
+			if err != nil {
+				return nil, err
+			}
+			m.Detour = fresh
+		}
+		if !strings.HasPrefix(m.Detour, detourPath) {
+			return fetchPlain(ctx, m.Detour)
+		}
 		address, picture, err := e.followDetour(ctx, client, m.Detour)
 		if err != nil || picture != nil {
 			return picture, err
@@ -144,28 +262,35 @@ func (e *Engine) download(ctx context.Context, chat, id string, m *media) ([]byt
 	if secret == nil || !secret.WaitForConnection(15*time.Second) {
 		return nil, errors.New("encrypted chats are not connected")
 	}
-	kind := whatsmeow.MediaImage // stickers are opened like images
-	data, err := secret.DownloadMediaWithPath(ctx, m.Path, m.Enc, m.SHA, m.Key, kind, "", false)
+	data, err := secret.DownloadMediaWithPath(ctx, m.Path, m.Enc, m.SHA, m.Key, m.lock(), "", false)
+	if again, resignErr := e.resign(ctx, client, chat, id, m, err); !again {
+		return data, resignErr
+	}
+	return secret.DownloadMediaWithPath(ctx, m.Path, m.Enc, m.SHA, m.Key, m.lock(), "", false)
+}
+
+// resign looks why a download failed. Addresses expire, and the backup, once it was unlocked, gives out a new one: then it says true.
+func (e *Engine) resign(ctx context.Context, client *messagix.Client, chat, id string, m *media, err error) (again bool, _ error) {
 	gone := errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith403) || errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) ||
 		errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410)
 	device := e.historyDevice()
 	if !gone || m.Object == "" || device == nil || device.ID == "" {
-		return data, err
+		return false, err
 	}
-	// Addresses expire. The backup, once it was unlocked, gives out a new one.
 	var ts int64
-	if err = e.store.db.QueryRow(`SELECT ts FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), id).Scan(&ts); err != nil {
-		return nil, err
+	of := strings.TrimSuffix(id, thumbMark)
+	if err = e.store.db.QueryRow(`SELECT ts FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), of).Scan(&ts); err != nil {
+		return false, err
 	}
-	path, err := client.GetSecureHistoryClient().ResignAttachmentPath(ctx, device, chat, id, m.Object, m.Kind, time.UnixMilli(ts))
+	path, err := client.GetSecureHistoryClient().ResignAttachmentPath(ctx, device, chat, of, m.Object, m.Kind, time.UnixMilli(ts))
 	if err != nil {
-		return nil, fmt.Errorf("the address has expired: %w", err)
+		return false, fmt.Errorf("the address has expired: %w", err)
 	}
 	m.Path = onlyPath(path)
 	if text, err := json.Marshal(m); err == nil {
 		_, _ = e.store.db.Exec(`UPDATE orbit_media SET data = ? WHERE chat = ? AND id = ?`, string(text), number(chat), id)
 	}
-	return secret.DownloadMediaWithPath(ctx, m.Path, m.Enc, m.SHA, m.Key, kind, "", false)
+	return true, nil
 }
 
 func fetchSticker(ctx context.Context, client *messagix.Client, id string) ([]byte, error) {
@@ -191,14 +316,4 @@ func fetchPlain(ctx context.Context, address string) ([]byte, error) {
 		return nil, errors.New("the picture's server said " + strconv.Itoa(answer.StatusCode))
 	}
 	return io.ReadAll(io.LimitReader(answer.Body, 24<<20))
-}
-
-// tidyPictures deletes opened pictures that nobody has looked at for a while. They can be fetched again.
-func (e *Engine) tidyPictures() {
-	files, _ := os.ReadDir(e.pictures)
-	for _, file := range files {
-		if info, err := file.Info(); err == nil && time.Since(info.ModTime()) > 21*24*time.Hour {
-			_ = os.Remove(filepath.Join(e.pictures, file.Name()))
-		}
-	}
 }

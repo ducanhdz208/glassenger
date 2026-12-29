@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -56,7 +55,10 @@ func (e *Engine) SendWith(chat, text, replyToID, mentionsJSON string) error {
 // Again sends a message that failed. It keeps its ID, so it can't arrive twice.
 func (e *Engine) Again(chat, id string) error {
 	m := message{Chat: number(chat), ID: id, Sender: e.store.self, State: stateSending}
-	err := e.store.db.QueryRow(`SELECT kind, text, otid, width, height, reply_id FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).Scan(&m.Kind, &m.Text, &m.OTID, &m.Width, &m.Height, &m.ReplyID)
+	err := e.store.db.QueryRow(`SELECT kind, text, url, otid, width, height, reply_id FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).Scan(&m.Kind, &m.Text, &m.URL, &m.OTID, &m.Width, &m.Height, &m.ReplyID)
+	if err == nil {
+		m.details, err = e.store.detailsOf(m.Chat, id)
+	}
 	if err != nil {
 		return errors.New("nothing to send again")
 	}
@@ -86,11 +88,11 @@ func (e *Engine) meet(id int64) {
 }
 
 func (e *Engine) deliver(m message, kind table.ThreadType) {
-	patience := 45 * time.Second
-	if m.Kind == kindPhoto {
-		patience = 3 * time.Minute
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 45*time.Second)
+	if carried := m.Kind != kindText; carried {
+		cancel()
+		ctx, cancel = e.working(strconv.FormatInt(m.Chat, 10), m.ID, 3*time.Minute+time.Duration(m.Size/40_000)*time.Second)
 	}
-	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), patience)
 	defer cancel()
 	newID, at, err := "", int64(0), error(nil)
 	if kind.IsWhatsApp() {
@@ -99,10 +101,7 @@ func (e *Engine) deliver(m message, kind table.ThreadType) {
 		newID, err = e.deliverOpen(ctx, m, kind)
 		if err == nil {
 			at, _ = methods.ParseMessageID(newID)
-			if m.Kind == kindPhoto { // it is looked for under its new name now
-				chat := strconv.FormatInt(m.Chat, 10)
-				_ = os.Link(e.pictureFile(chat, m.ID), e.pictureFile(chat, newID))
-			}
+			e.settled(m, newID)
 		}
 	}
 	state := stateSent
@@ -196,12 +195,15 @@ func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadTy
 			task.MentionData = openMentions.ToData()
 		}
 	}
-	if m.Kind == kindPhoto {
-		picture, err := e.uploadOpen(ctx, client, m)
+	if m.Kind != kindText {
+		number, err := e.uploadOpen(ctx, client, m)
 		if err != nil {
 			return "", err
 		}
-		task.SendType, task.AttachmentFBIds = table.MEDIA, []int64{picture}
+		task.SendType, task.AttachmentFBIds = table.MEDIA, []int64{number}
+		if m.Kind == kindFile && m.Text == m.Name { // the name is no words
+			task.Text = ""
+		}
 	}
 	answer, err := client.ExecuteTasks(ctx, task,
 		&socket.ThreadMarkReadTask{ThreadId: m.Chat, LastReadWatermarkTs: time.Now().UnixMilli(), SyncGroup: syncGroup},
@@ -249,7 +251,7 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 			MessageText: &waCommon.MessageText{Text: proto.String(wireText), MentionedJID: mentionedJIDs},
 		},
 	}
-	if m.Kind == kindPhoto {
+	if m.Kind != kindText {
 		var err error
 		if said, err = e.uploadSecret(ctx, secret, m); err != nil {
 			return 0, err
@@ -283,49 +285,6 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 	return answer.Timestamp.UnixMilli(), nil
 }
 
-// Seen marks a chat as read, here and for the others in it.
-func (e *Engine) Seen(chat string) {
-	id := number(chat)
-	go e.guard("faces", func() { e.fetchFaces(id) })
-	go e.guard("cards", func() { e.lookAgain(id) })
-	e.nowReading(id)
-	kind, fbKey := e.store.chatType(id)
-	unread := make(map[waTypes.JID][]waTypes.MessageID)
-	var latest int64
-	rows, err := e.store.db.Query(`
-		SELECT m.id, m.sender, m.ts FROM orbit_messages m JOIN orbit_chats c ON c.id = m.chat
-		WHERE m.chat = ? AND m.ts > c.read_to AND m.sender <> ? ORDER BY m.ts`, id, e.store.self)
-	if err != nil {
-		return
-	}
-	for rows.Next() {
-		var message string
-		var sender int64
-		if rows.Scan(&message, &sender, &latest) == nil {
-			var from waTypes.JID // stays empty between two people
-			if kind == table.ENCRYPTED_OVER_WA_GROUP {
-				from = waTypes.JID{User: strconv.FormatInt(sender, 10), Server: waTypes.MessengerServer}
-			}
-			unread[from] = append(unread[from], message)
-		}
-	}
-	_ = rows.Close()
-	if latest == 0 {
-		_ = e.store.db.QueryRow(`SELECT activity FROM orbit_chats WHERE id = ? AND activity > read_to`, id).Scan(&latest)
-	}
-	if latest == 0 {
-		return
-	}
-	e.writing.Lock()
-	err = e.store.markRead(id, latest)
-	e.writing.Unlock()
-	if err != nil {
-		return
-	}
-	e.listener.Changed("chats", "")
-	go e.guard("reading", func() { e.tellSeen(id, fbKey, latest, kind, unread) })
-}
-
 func (e *Engine) tellSeen(chat, fbKey, latest int64, kind table.ThreadType, unread map[waTypes.JID][]waTypes.MessageID) {
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
 	defer cancel()
@@ -350,7 +309,9 @@ func (e *Engine) tellSeen(chat, fbKey, latest int64, kind table.ThreadType, unre
 	}
 	if _, err := client.ExecuteTasks(ctx, &socket.ThreadMarkReadTask{ThreadId: key, LastReadWatermarkTs: latest, SyncGroup: group}); err != nil {
 		e.log.Err(err).Msg("Could not mark a chat as read")
+		return
 	}
+	e.toldFacebook(chat, latest)
 }
 
 // Older asks for what came before the oldest stored message. It arrives like any other news.

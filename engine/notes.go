@@ -383,6 +383,7 @@ func (e *Engine) keepOwnNote(status *richStatus, audience string) {
 
 // People are the row as JSON. Notes older than a day are left out, however long ago Facebook was asked.
 func (e *Engine) People() (string, error) {
+	e.wearOff(time.Now())
 	usual := e.store.note("note audience")
 	rows, err := e.store.db.Query(`
 		SELECT p.id, p.name, p.picture, p.seen, coalesce(t.note, ''), coalesce(t.at, 0), coalesce(t.story, '') <> '', coalesce(t.audience, '') FROM orbit_people p LEFT JOIN orbit_tray t ON t.person = p.id
@@ -409,7 +410,7 @@ func (e *Engine) People() (string, error) {
 			f.Usual = usual
 		}
 		if e.present[id] {
-			f.Seen = now + here
+			f.Seen = e.presentAt.UnixMilli() + here
 		}
 		list = append(list, f)
 	}

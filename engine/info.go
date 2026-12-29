@@ -56,20 +56,25 @@ func (e *Engine) Info(chat string) (string, error) {
 
 // Mute turns the notifications and calls of a chat off or on again, in Messenger as well.
 func (e *Engine) Mute(chat string, on bool) error {
+	if on {
+		return e.muteUntil(chat, -1)
+	}
+	return e.muteUntil(chat, 0)
+}
+
+// muteUntil takes the time in milliseconds, 0 for not at all and -1 for ever.
+func (e *Engine) muteUntil(chat string, until int64) error {
 	id := number(chat)
 	client, _ := e.clients()
 	if client == nil {
 		return errors.New("Not connected")
 	}
 	kind, fbKey := e.store.chatType(id)
-	key, group, until := id, int64(1), int64(0)
+	key, group := id, int64(1)
 	if kind.IsWhatsApp() {
 		if key, group = fbKey, 95; key == 0 {
 			return errors.New("Messenger has not told enough about this chat yet")
 		}
-	}
-	if on {
-		until = -1
 	}
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
 	defer cancel()

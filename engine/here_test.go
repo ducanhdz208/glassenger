@@ -33,7 +33,7 @@ func TestWhoIsThere(t *testing.T) {
 	_ = e.store.putMessage(message{Chat: group, ID: "2", Sender: me, TS: 60, Kind: kindText, Text: "all?"}, table.GROUP_THREAD)
 	e.take(&table.LSTable{LSAddParticipantIdToGroupThread: []*table.LSAddParticipantIdToGroupThread{{ThreadKey: group, ContactId: me}, {ThreadKey: group, ContactId: tuan}}})
 	say := func(news string) {
-		if _, _, err := e.takePresence([]byte(news)); err != nil {
+		if _, _, _, err := e.takePresence([]byte(news)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -54,11 +54,20 @@ func TestWhoIsThere(t *testing.T) {
 			t.Error("it is known when she left", c.Seen)
 		}
 	}
-	e.nobodyHere()
-	if active(t, e, group) {
-		t.Error("without a connection nobody is known to be there")
+	e.presentAt = e.presentAt.Add(-4 * time.Minute)
+	if !active(t, e, group) {
+		t.Error("between two looks people stay where they are")
 	}
-	if _, _, err := e.takePresence([]byte("?")); err == nil {
+	e.presentAt = e.presentAt.Add(-2 * time.Minute)
+	was := e.presentAt.UnixMilli()
+	if active(t, e, group) {
+		t.Error("when nobody could be asked for long, nobody is known to be there")
+	}
+	var seen int64
+	if _ = e.store.db.QueryRow(`SELECT seen FROM orbit_people WHERE id = ?`, tuan).Scan(&seen); seen != was {
+		t.Error("he was there at the last look, and that is all that is known", seen-was)
+	}
+	if _, _, _, err := e.takePresence([]byte("?")); err == nil {
 		t.Error("nonsense was accepted")
 	}
 }
@@ -85,6 +94,9 @@ func facebook(t *testing.T, line net.Conn, code byte) {
 	if kind, body, _ = readPacket(in); kind != 0x40 || string(body) != "\x07\x08" {
 		t.Error("the news was not acknowledged", kind, body)
 	}
+	if kind, _, _ = readPacket(in); kind != 0xE0 {
+		t.Error("did not hang up", kind)
+	}
 	_ = line.Close()
 }
 
@@ -94,7 +106,7 @@ func TestListening(t *testing.T) {
 		here, there := net.Pipe()
 		go facebook(t, there, code)
 		err := e.converse(here, hello(me, 1, "device"))
-		if err == nil || errors.Is(err, errNotWelcome) == welcome {
+		if (err == nil) != welcome || errors.Is(err, errNotWelcome) == welcome {
 			t.Error(code, err)
 		}
 		if welcome != e.present[mai] {

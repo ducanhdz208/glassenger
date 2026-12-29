@@ -39,7 +39,30 @@ func (e *Engine) census() string {
 		told = append(told, fmt.Sprintf("%06x: %d", colour, count))
 	}
 	sort.Strings(told)
-	return fmt.Sprintf("chats shown: %d, others: %s, colors: %s", len(list), strings.Join(others, ", "), strings.Join(told, ", "))
+	return fmt.Sprintf("chats shown: %d, others: %s, colors: %s, %s", len(list), strings.Join(others, ", "), strings.Join(told, ", "), e.themeCensus()) + e.carried()
+}
+
+// carried counts what lies in messages besides words, and what is known of it: whether Facebook names addresses, lengths and loudness.
+func (e *Engine) carried() string {
+	rows, err := e.store.db.Query(`
+		SELECT m.kind, count(*), sum(m.play <> '' OR k.data IS NOT NULL), sum(m.duration > 0), sum(m.wave <> '') FROM orbit_messages m LEFT JOIN orbit_media k ON k.chat = m.chat AND k.id = m.id
+		WHERE m.kind IN ('GIF', 'Video', 'Voice message', 'File') GROUP BY 1 ORDER BY 1`)
+	if err != nil {
+		return ""
+	}
+	defer rows.Close()
+	var told []string
+	for rows.Next() {
+		var kind string
+		var all, there, long, loud int
+		if rows.Scan(&kind, &all, &there, &long, &loud) == nil {
+			told = append(told, fmt.Sprintf("%s: %d (can be fetched %d, length %d, loudness %d)", kind, all, there, long, loud))
+		}
+	}
+	if len(told) == 0 {
+		return ""
+	}
+	return "\ncarried: " + strings.Join(told, ", ")
 }
 
 // moreAtOnce asks for two more pages of the list by itself. The first page is short, and a chat that is not in it seems to be missing.

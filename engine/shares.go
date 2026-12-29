@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,6 +16,8 @@ import (
 )
 
 // Whatever Messenger shows as a card: posts, reels, places, calls. Orbit shows its words, its picture and where it leads.
+
+const unknownCard = "Shared something"
 
 // share is what a card says. Its picture is only known in chats that are not encrypted.
 type share struct {
@@ -85,7 +88,8 @@ func describeArmadillo(content *waArmadilloApplication.Armadillo_Content) (share
 	case *waArmadilloApplication.Armadillo_Content_ExtendedContentMessage:
 		return describeExtended(c.ExtendedContentMessage), true
 	case *waArmadilloApplication.Armadillo_Content_ExtendedMessageContentWithSear:
-		return share{kind: kindLink, text: "Shared from Facebook"}, true
+		_, words, _ := describeEncrypted(unwrap(c.ExtendedMessageContentWithSear.GetSearAssociatedMessage()))
+		return share{kind: kindLink, text: twoLines(words, "Shared from Facebook"), link: cleanLink(c.ExtendedMessageContentWithSear.GetNativeURL())}, true
 	case *waArmadilloApplication.Armadillo_Content_ImageGalleryMessage_:
 		return share{kind: kindAlbum}, true
 	case *waArmadilloApplication.Armadillo_Content_RavenMessage_, *waArmadilloApplication.Armadillo_Content_RavenMessageMsgr:
@@ -111,6 +115,9 @@ func describeExtended(c *waArmadilloXMA.ExtendedContentMessage) share {
 			break
 		}
 	}
+	if about := answers[c.GetTargetType()]; about != "" { // the words are inside, see said; these are for when they can't be opened
+		return share{kind: kindText, text: firstOf(c.GetMessageText(), "Answered a "+about), link: s.link}
+	}
 	name := ""
 	switch target := c.GetTargetType(); target {
 	case waArmadilloXMA.ExtendedContentMessage_RTC_AUDIO_CALL, waArmadilloXMA.ExtendedContentMessage_RTC_GROUP_AUDIO_CALL, waArmadilloXMA.ExtendedContentMessage_RTC_ONGOING_AUDIO_CALL:
@@ -121,8 +128,13 @@ func describeExtended(c *waArmadilloXMA.ExtendedContentMessage) share {
 		return share{kind: kindCall, text: callName(false, true)}
 	case waArmadilloXMA.ExtendedContentMessage_RTC_MISSED_VIDEO_CALL, waArmadilloXMA.ExtendedContentMessage_RTC_MISSED_GROUP_VIDEO_CALL:
 		return share{kind: kindCall, text: callName(true, true)}
-	case waArmadilloXMA.ExtendedContentMessage_FB_STORY_REPLY, waArmadilloXMA.ExtendedContentMessage_FB_PRODUCER_STORY_REPLY, waArmadilloXMA.ExtendedContentMessage_IG_STORY_REPLY:
-		return share{kind: kindText, text: firstOf(c.GetMessageText(), "Answered a story"), link: s.link}
+	case waArmadilloXMA.ExtendedContentMessage_FB_STORY_SHARE:
+		name = "A story on Facebook"
+	case waArmadilloXMA.ExtendedContentMessage_FB_STORY_MENTION, waArmadilloXMA.ExtendedContentMessage_IG_STORY_PHOTO_MENTION, waArmadilloXMA.ExtendedContentMessage_IG_STORY_VIDEO_MENTION:
+		name = "Mentioned in a story"
+	case waArmadilloXMA.ExtendedContentMessage_MSG_NOTE_MENTION:
+		s.text = twoLines("Mentioned in a note", firstOf(c.GetMessageText(), c.GetTitleText(), c.GetSubtitleText(), c.GetHeaderTitle()))
+		return s
 	case waArmadilloXMA.ExtendedContentMessage_FB_FEED_SHARE, waArmadilloXMA.ExtendedContentMessage_FB_GROUP_POST:
 		name = "A post on Facebook"
 	case waArmadilloXMA.ExtendedContentMessage_FB_SHORT:
@@ -146,7 +158,7 @@ func describeExtended(c *waArmadilloXMA.ExtendedContentMessage) share {
 	if to, err := url.Parse(s.link); err == nil {
 		host = strings.TrimPrefix(to.Hostname(), "www.")
 	}
-	s.text = twoLines(firstOf(c.GetMessageText(), c.GetTitleText(), c.GetHeaderTitle(), name, "Shared something"), firstOf(c.GetSubtitleText(), c.GetHeaderSubtitle(), host))
+	s.text = twoLines(firstOf(c.GetMessageText(), c.GetTitleText(), c.GetHeaderTitle(), name, unknownCard), firstOf(c.GetSubtitleText(), c.GetHeaderSubtitle(), host))
 	return s
 }
 
@@ -166,8 +178,10 @@ func (e *Engine) lookAgain(chat int64) {
 		return
 	}
 	var at int64
-	const empty = `SELECT max(ts) FROM orbit_messages WHERE chat = ? AND (kind = 'Link' AND text = '' AND link = '' OR kind = 'Sticker') AND id LIKE 'mid.%'`
-	if e.store.db.QueryRow(empty, chat).Scan(&at) != nil || at == 0 {
+	// Answers to notes and stories were stored up to 1.2.0 as empty cards, or with the number of the story as if it were a message.
+	const empty = `SELECT max(ts) FROM orbit_messages WHERE chat = ? AND (kind = 'Link' AND text = '' OR kind = 'Sticker' OR about = '' AND reply_id <> '' AND reply_id NOT LIKE 'mid.%') AND id LIKE 'mid.%'`
+	looked := "looked again " + strconv.FormatInt(chat, 10)
+	if e.store.note(looked) != "" || e.store.db.QueryRow(empty, chat).Scan(&at) != nil || at == 0 {
 		return
 	}
 	thread := chat
@@ -186,5 +200,6 @@ func (e *Engine) lookAgain(chat int64) {
 		e.log.Err(err).Msg("Could not look at shared things again")
 	} else {
 		e.take(news)
+		_ = e.store.setNote(looked, "1") // what is still empty then stays so
 	}
 }

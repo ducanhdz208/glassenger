@@ -1,6 +1,6 @@
 // From Pigeon (github.com/DavidScann/pigeon), GNU AGPL 3.0, with the names changed.
 // Runs in Meta's web call page, for CallBrowser. Shows the pictures of a call over the page, which nobody sees, and
-// answers for its camera. It knows the page's connections only (CallPage.WATCH), not its layout.
+// answers for its camera. It knows the page's connections only (call_page.js), not its layout.
 (function () {
   if (window.orbitVideo || !navigator.mediaDevices) return;
   var media = navigator.mediaDevices, ask = media.getUserMedia.bind(media);

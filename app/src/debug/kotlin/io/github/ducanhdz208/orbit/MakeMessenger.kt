@@ -8,8 +8,10 @@ import android.graphics.Color
 import android.graphics.Paint
 import io.github.ducanhdz208.orbit.core.Account
 import io.github.ducanhdz208.orbit.core.AccountBook
+import io.github.ducanhdz208.orbit.core.Carrier
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.ChatInfo
+import io.github.ducanhdz208.orbit.core.Fetched
 import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Me
@@ -17,14 +19,20 @@ import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Messenger
+import io.github.ducanhdz208.orbit.core.Reacted
+import io.github.ducanhdz208.orbit.core.MessengerTheme
+import io.github.ducanhdz208.orbit.core.Piece
 import io.github.ducanhdz208.orbit.core.Reaction
 import io.github.ducanhdz208.orbit.core.Reader
 import io.github.ducanhdz208.orbit.core.Typist
 import io.github.ducanhdz208.orbit.core.Unlocked
 import io.github.ducanhdz208.orbit.data.EngineMessenger
+import io.github.ducanhdz208.orbit.ui.withMine
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,7 +47,7 @@ import java.io.File
  */
 fun makeMessenger(context: Context, scope: CoroutineScope, account: String): Messenger =
     File(context.getExternalFilesDir(null), "real").let { real ->
-        if (!real.exists()) Pretend(account, drawPage(context), scope).also {
+        if (!real.exists()) Pretend(context, account, drawPage(context), scope, drawViews(context), File(real.parentFile, "write"), makeThemes(context)).also {
             // With a file of the name "ring" somebody calls after a while.
             if (account.isEmpty() && File(real.parentFile, "ring").exists()) scope.launch {
                 delay(6_000)
@@ -66,7 +74,10 @@ private fun drawPage(context: Context): String {
 }
 
 /** Invented people and messages. Nothing here is real, and nothing goes over the network. */
-private class Pretend(private val account: String, private val page: String, private val scope: CoroutineScope) : Messenger {
+private class Pretend(
+    private val context: Context, private val account: String, private val page: String, private val scope: CoroutineScope, private val views: List<String>, private val write: File,
+    private val drawn: List<MessengerTheme>,
+) : Messenger {
     private val now = System.currentTimeMillis()
     private val minute = 60_000L
 
@@ -90,7 +101,8 @@ private class Pretend(private val account: String, private val page: String, pri
                 close = if (index in listOf(3, 6, 8, 2, 4, 9)) 30.0 - index else 1.0,
                 encrypted = index % 3 != 1, group = name in groups, mine = index % 4 == 2, muted = index in listOf(5, 10), pinned = index == 0,
                 sender = if (name in groups) "Linh" else "",
-                themeColor = if (index == 2) 0xFFE8A33D else 0, // as if somebody had chosen it in Messenger
+                themeColor = if (index == 2) 0xFFE8A33D else 0, // as if somebody had chosen it in Messenger, and nobody could tell more about it
+                theme = when (index) { 0 -> "9001"; 1 -> "9003"; 2 -> "9999"; 4 -> "9011"; 5 -> "9012"; 6 -> "9002"; 8 -> "9090"; else -> "" },
                 seen = when (index) { 0 -> now + 10 * minute; 2 -> now - 12 * minute; 1, 4 -> now + 10 * minute; 6 -> now - 180 * minute; else -> 0 },
                 // Dead addresses, as Facebook gives them: the spare one, or the faces, have to step in.
                 picture = if (index in listOf(2, 3, 5)) "http://127.0.0.1:9/dead" else "", spare = if (index == 2) page else "",
@@ -111,10 +123,13 @@ private class Pretend(private val account: String, private val page: String, pri
             say(1600, false, "did you finish the lab?"), say(1597, true, "almost"), say(1596, true, "question 4 makes no sense to me"),
             say(1590, false, "same, I just guessed and moved on"), say(1589, false, "the notes are at https://example.com/notes"),
             say(212, true, "you free tonight?"), say(208, false, "yeah, 8?"), say(207, true, "perfect. same place as last time, or somewhere closer to you?"),
-            say(205, false, "closer to me 🙏"), say(204, false, "", "Voice message"),
+            say(205, false, "closer to me 🙏"), say(204, false, "", Message.VOICE).copy(id = "${chat.id}-voice-7", duration = 7_000, wave = "02468acegikmnoqsuvutsrqomkigeca86420468acegikmoqsuvsqomkige"),
+            say(204, false, "", Message.VOICE).copy(id = "${chat.id}-voice-3", duration = 3_000), say(203, true, "", Message.VOICE).copy(id = "${chat.id}-voice-12", duration = 12_000),
             say(204, false, "Missed voice call", Message.CALL), say(204, false, "Ten quiet places to study\nexample.com", Message.LINK).copy(link = "https://example.com/places"),
-            Message("${chat.id}-s", who, chat.id, "", false, chat.activity - 204 * minute, Message.PHOTO, url = "orbit:s", width = 540, height = 900), say(203, true, "😂😂"), say(0, false, chat.snippet),
-        )
+            Message("${chat.id}-s", who, chat.id, "", false, chat.activity - 204 * minute, Message.PHOTO, url = "orbit:s", width = 540, height = 900), say(203, true, "😂😂"),
+            say(150, false, "where is that?").copy(about = "story", thumb = page, link = "https://example.com/story"), say(149, true, "😍").copy(about = "story"),
+            say(148, false, "good luck!").copy(about = "note", quote = "exam week 😭"), say(147, true, "you can do it").copy(about = "note", quote = "one more page"),
+        ) + (if (chat.name == "Tuấn Lê") toTouch(chat, views) else emptyList()) + say(0, false, chat.snippet)
     }
 
     private fun group(chat: Chat): List<Message> {
@@ -149,7 +164,7 @@ private class Pretend(private val account: String, private val page: String, pri
     override suspend fun answerNote(person: String, text: String, reaction: Boolean): String? {
         delay(500)
         if (text == "fail") return "That was not sent"
-        val message = Message("new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis(), text = text, quote = friends.value.first { it.id == person }.note)
+        val message = Message("new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis(), text = text, quote = friends.value.first { it.id == person }.note, about = "note")
         said.update { it + (person to it[person].orEmpty() + message) }
         return null
     }
@@ -172,23 +187,60 @@ private class Pretend(private val account: String, private val page: String, pri
     override val typists = MutableStateFlow(mapOf("${100200300L + 3 * 7717L}" to Typist("${100200300L + 3 * 7717L}", "Dad", "")))
     override val arrivals = MutableSharedFlow<Long>(extraBufferCapacity = 16)
     override fun login(cookies: String) { loggedIn.value = true }
-    override fun wake() = Unit
     override fun visible(on: Boolean) = Unit
 
     private var calls: Job? = null
+    private var writes: Job? = null
 
-    /** Two people write a little after the app was left. */
+    private fun hear(index: Int, text: String, named: Boolean = false): Message {
+        val chat = chats.value.orEmpty().first { it.id == "${100200300L + index * 7717L}" }
+        val message = Message("in-${System.nanoTime()}", if (chat.group) "Kiên" else chat.short, if (chat.group) "Kiên!" else chat.id, if (index == 3) page else "", false, System.currentTimeMillis(), text = text, named = named)
+        said.update { it + (chat.id to it[chat.id].orEmpty() + message) }
+        chats.update { list -> list?.map { if (it.id == chat.id) it.copy(snippet = text, mine = false, activity = message.ts, unread = true) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
+        return message
+    }
+
+    /** With a file of the name "write" some people write while Orbit is open. */
+    override fun wake() {
+        if (account.isNotEmpty() || writes?.isActive == true || !write.exists()) return
+        writes = scope.launch {
+            for ((index, text) in listOf(3 to "are you there?", 6 to "look who I met today, you will never guess who it was and what they said", 1 to "found the notes")) {
+                delay(6_000)
+                hear(index, text)
+            }
+        }
+    }
+
+    /** A few people write a little after the app was left, one likes what was said, and two change their mind. */
     override fun doze() {
         if (calls?.isActive == true || account.isNotEmpty()) return
         calls = scope.launch {
-            for ((index, text) in listOf(3 to "are you up?", 3 to "call me back", 1 to "found the notes")) {
-                delay(4_000)
-                val chat = "${100200300L + index * 7717L}"
-                val group = index == 1
-                val message = Message("in-${System.nanoTime()}", if (group) "Kiên" else "Dad", if (group) "Kiên!" else chat, page, false, System.currentTimeMillis(), text = text)
-                said.update { it + (chat to it[chat].orEmpty() + message) }
-                chats.update { list -> list?.map { if (it.id == chat) it.copy(snippet = text, mine = false, activity = message.ts, unread = true) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
+            delay(4_000)
+            hear(3, "are you up?")
+            delay(4_000)
+            val second = hear(3, "call me back")
+            delay(4_000)
+            hear(1, "found the notes")
+            delay(4_000)
+            val mai = "${100200300L}"
+            val own = said.value[mai].orEmpty().last { it.mine }
+            said.update { all -> all + (mai to all[mai].orEmpty().map { if (it.id == own.id) it.copy(reactions = listOf(Reaction("❤️", who = "Mai"))) else it }) }
+            loved.update { it + Reacted(mai, own.id, mai, "Mai", "", "❤️", own.text, System.currentTimeMillis()) }
+            chats.update { list -> list?.map { if (it.id == mai) it.copy(close = it.close + 0.01) else it } }
+            delay(4_000)
+            hear(10, "somebody forgot the rackets") // muted, so nobody hears of it
+            delay(1_000)
+            hear(10, "@Main bring yours?", named = true)
+            delay(4_000)
+            fun change(chat: String, change: (Message) -> Message, which: String) {
+                said.update { all -> all + (chat to all[chat].orEmpty().map { if (it.id == which) change(it) else it }) }
+                arrivals.tryEmit(System.nanoTime())
             }
+            change("${100200300L + 3 * 7717L}", { it.copy(text = "call me back when you can") }, second.id)
+            delay(4_000)
+            val wrong = hear(4, "that was not for you")
+            delay(4_000)
+            change("${100200300L + 4 * 7717L}", { it.copy(kind = Message.UNSENT, text = "") }, wrong.id)
         }
     }
     override fun rest(atOnce: Boolean) = Unit
@@ -244,6 +296,39 @@ private class Pretend(private val account: String, private val page: String, pri
         return null
     }
 
+    override val progress = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private val stopped = HashSet<String>()
+
+    /** What Facebook would send, after as long as it would take. What has "fail" in its name does not come. */
+    override suspend fun file(chat: String, message: String): Fetched {
+        kept(chat, message)?.let { return Fetched(it) }
+        stopped -= message
+        for (share in listOf(-1, 8, 25, 40, 62, 80, 95)) {
+            progress.update { it + (message to share) }
+            delay(160)
+            if (message in stopped) break
+        }
+        progress.update { it - message }
+        if (message in stopped) return Fetched(problem = Carrier.STOPPED)
+        val one = said.value[chat].orEmpty().firstOrNull { it.id == message } ?: return Fetched(problem = "Messenger doesn't give this out any more")
+        val made = withContext(Dispatchers.IO) { make(one) } ?: return Fetched(problem = "Could not load it. Try again.")
+        fetched[message] = made.path
+        return Fetched(made.path)
+    }
+
+    private val fetched = HashMap<String, String>()
+
+    private fun make(message: Message): File? = when {
+        message.kind == Message.VOICE -> MakeMedia.voice(context, "voice-${message.duration}", (message.duration / 1000).toInt(), 3.0 + message.duration % 5000 / 1000.0)
+        message.url.startsWith("file://") -> File(message.url.removePrefix("file://"))
+        else -> null
+    }
+
+    override suspend fun kept(chat: String, message: String): String? = fetched[message]
+    override fun cancel(chat: String, message: String) { stopped += message }
+    override suspend fun mostBytes(chat: String): Long = if (chats.value.orEmpty().any { it.id == chat && it.encrypted }) 100_000_000 else 25_000_000
+    override suspend fun sendMedia(chat: String, pieces: List<Piece>, words: String, replyTo: String, mentions: List<Mention>): String? = "Not yet"
+
     override suspend fun again(chat: String, message: String) {
         settle(chat, message, Message.SENDING)
         delay(500)
@@ -263,6 +348,7 @@ private class Pretend(private val account: String, private val page: String, pri
 
     override suspend fun media(chat: String, message: String): String? {
         delay(700)
+        if (message.endsWith("-t4")) return views[1].removePrefix("file://")
         return if (looked.add(message)) null else page.removePrefix("file://")
     }
 
@@ -284,17 +370,49 @@ private class Pretend(private val account: String, private val page: String, pri
         return null
     }
 
+    private val loved = MutableStateFlow<List<Reacted>>(emptyList())
+
+    override suspend fun reacted(since: Long): List<Reacted> = loved.value.filter { it.ts > since }
+
+    override suspend fun muteFor(chat: String, minutes: Int): String? = mute(chat, minutes != 0)
+
+    /** Like the engine, it shows the reaction at once and takes it back when Facebook refuses. What a message says may change that. */
     override suspend fun react(chat: String, message: String, emoji: String): String? {
-        said.update { all ->
-            all + (chat to all[chat].orEmpty().map { one ->
-                if (one.id != message) one else {
-                    val others = one.reactions.mapNotNull { if (!it.mine) it else if (it.count > 1) it.copy(count = it.count - 1, mine = false) else null }
-                    val same = others.firstOrNull { it.emoji == emoji }
-                    one.copy(reactions = if (emoji.isEmpty()) others else if (same != null) others.map { if (it === same) it.copy(count = it.count + 1, mine = true) else it } else others + Reaction(emoji, mine = true))
-                }
-            })
-        }
+        val one = said.value[chat].orEmpty().firstOrNull { it.id == message } ?: return "Message not found"
+        if ("late" in one.text) delay(2_500)
+        carry(chat, message, emoji)
+        if ("refused" !in one.text || emoji.isEmpty()) return null
+        delay(1_300)
+        carry(chat, message, "")
+        return "The reaction was not sent"
+    }
+
+    private fun carry(chat: String, message: String, emoji: String) =
+        said.update { all -> all + (chat to all[chat].orEmpty().map { one -> if (one.id == message) one.copy(reactions = one.reactions.withMine(emoji)) else one }) }
+    /** At first only what the chats wear is known. The others come in when somebody wants to choose. */
+    override val themes = MutableStateFlow(drawn.filter { it.id in listOf("9001", "9002", "9003", "9011", "9012", "9090", MessengerTheme.USUAL) }.associateBy { it.id })
+
+    override suspend fun lookForThemes(): String? {
+        delay(if (themes.value.size < drawn.size) 900 else 50)
+        themes.value = drawn.associateBy { it.id }
         return null
+    }
+
+    override suspend fun lookAtTheme(chat: String) = Unit
+    override suspend fun themePicture(theme: String, night: Boolean): String? {
+        delay(120)
+        return themes.value[theme]?.side(night)?.picture?.removePrefix("file://")?.takeIf { it.isNotEmpty() }
+    }
+
+    /** The theme with the name "Refused" shows what happens when Messenger does not want it. */
+    override suspend fun setTheme(chat: String, theme: String): String? {
+        val before = chats.value.orEmpty().firstOrNull { it.id == chat }?.theme.orEmpty()
+        fun wear(id: String) = chats.update { list -> list?.map { if (it.id == chat) it.copy(theme = id) else it } }
+        wear(theme)
+        delay(1_400)
+        if (themes.value[theme]?.name != "Refused") return null
+        wear(before)
+        return "Messenger refused the theme"
     }
 
     private val nicks = MutableStateFlow(mapOf("21" to "Linh", "22" to "Captain"))

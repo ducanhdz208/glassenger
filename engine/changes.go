@@ -1,0 +1,138 @@
+package engine
+
+import (
+	"database/sql"
+	"errors"
+	"os"
+	"strings"
+
+	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
+	waTypes "go.mau.fi/whatsmeow/types"
+)
+
+// What happens to a message after it was said: it is taken back, or put in other words. In a normal chat Facebook has looked at who
+// asks. In an encrypted one nobody can, so it is done here: only the author counts, in groups as well. Neither whatsmeow nor
+// mautrix-meta knows of admins who could take back the words of others in an encrypted chat of Messenger.
+
+// changes holds what came before the message that it is about. The encrypted connection and the backup deliver at the same time, and a
+// message that could not be decrypted comes a second time, maybe after it was taken back. sender is who asked, so that it still only
+// counts for a message of theirs.
+const changes = `CREATE TABLE IF NOT EXISTS orbit_changes (chat INTEGER NOT NULL, id TEXT NOT NULL, sender INTEGER NOT NULL,
+	gone INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat, id, sender));`
+
+// errNotTheirs is no trouble with the storage: the message was not from the one who wanted to change it.
+var errNotTheirs = errors.New("the message is from somebody else")
+
+// takeBack obeys the author of a message who does not want it to be read any more.
+func takeBack(tx *sql.Tx, chat int64, id string, sender, at int64) error {
+	var author int64
+	switch err := tx.QueryRow(`SELECT sender FROM orbit_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&author); {
+	case errors.Is(err, sql.ErrNoRows):
+		_, err = tx.Exec(`INSERT INTO orbit_changes (chat, id, sender, gone, at) VALUES (?, ?, ?, 1, ?) ON CONFLICT DO UPDATE SET gone = 1, text = '', at = excluded.at`, chat, id, sender, at)
+		return err
+	case err != nil:
+		return err
+	case author != sender:
+		return errNotTheirs
+	}
+	return erase(tx, chat, id)
+}
+
+// erase leaves nothing of a message but the fact that there was one.
+func erase(tx *sql.Tx, chat int64, id string) error {
+	for _, query := range []string{
+		`DELETE FROM orbit_media WHERE chat = ?1 AND (id = ?2 OR substr(id, 1, length(?2) + 1) = ?2 || '#')`,
+		`DELETE FROM orbit_messages WHERE chat = ?1 AND substr(id, 1, length(?2) + 1) = ?2 || '#'`, // more pictures of the same message
+		`DELETE FROM orbit_reactions WHERE chat = ?1 AND id = ?2`,
+		`UPDATE orbit_messages SET kind = '` + kindUnsent + `', text = '', url = '', link = '', quote = '', about = '', thumb = '', reply_id = '', reply_sender = '', reply_text = '',
+			width = 0, height = 0 WHERE chat = ?1 AND id = ?2`,
+	} {
+		if _, err := tx.Exec(query, chat, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rewrite puts a message of an encrypted chat in the new words of its author. Of several edits the latest stays, in whatever order they come.
+func rewrite(tx *sql.Tx, chat int64, id string, sender int64, text string, at int64) error {
+	var author int64
+	var kind string
+	err := tx.QueryRow(`SELECT sender, kind FROM orbit_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&author, &kind)
+	switch {
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return err
+	case err == nil && author != sender:
+		return errNotTheirs
+	case err != nil || kind == kindLocked:
+		_, err = tx.Exec(`INSERT INTO orbit_changes (chat, id, sender, text, at) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT DO UPDATE SET text = excluded.text, at = excluded.at WHERE gone = 0 AND excluded.at >= at`, chat, id, sender, text, at)
+		return err
+	}
+	_, err = tx.Exec(`UPDATE orbit_messages SET text = ?, edited = ? WHERE chat = ? AND id = ? AND kind <> ? AND edited <= ?`, text, at, chat, id, kindUnsent, at)
+	return err
+}
+
+// editedAt is when somebody changed their words. at is when that arrived.
+func editedAt(edit *waConsumerApplication.ConsumerApplication_EditMessage, at int64) int64 {
+	if edit.GetTimestampMS() > 0 {
+		return edit.GetTimestampMS()
+	}
+	return at
+}
+
+// asItIs brings a message that is about to be stored in line with what is known about it already. stays tells that the stored one is
+// better and is to be left alone.
+func asItIs(tx *sql.Tx, m message) (now message, stays bool, err error) {
+	var author, edited int64
+	var kind, text string
+	err = tx.QueryRow(`SELECT sender, kind, text, edited FROM orbit_messages WHERE chat = ? AND id = ?`, m.Chat, m.ID).Scan(&author, &kind, &text, &edited)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return m, false, err
+	}
+	if err == nil {
+		switch {
+		case author != 0 && author != m.Sender && !strings.HasPrefix(m.ID, "mid."): // the sender chooses the ID of an encrypted message
+			return m, false, errNotTheirs
+		case kind == kindUnsent: // it does not come back out of the backup
+			return m.takenBack(), true, nil
+		case m.Kind == kindLocked && kind != kindLocked: // it came out of the backup first, and could be read there
+			return m, true, nil
+		case edited > m.Edited && m.Kind != kindUnsent:
+			m.Text, m.Edited = text, edited
+		}
+	}
+	var gone bool
+	switch err = tx.QueryRow(`SELECT gone, text, at FROM orbit_changes WHERE chat = ? AND id = ? AND sender = ?`, m.Chat, m.ID, m.Sender).Scan(&gone, &text, &edited); {
+	case errors.Is(err, sql.ErrNoRows):
+		return m, false, nil
+	case err != nil:
+		return m, false, err
+	case gone:
+		m = m.takenBack()
+	case m.Kind == kindLocked: // goes on waiting for the message itself
+		return m, false, nil
+	case edited >= m.Edited && m.Kind != kindUnsent:
+		m.Text, m.Edited = text, edited
+	}
+	_, err = tx.Exec(`DELETE FROM orbit_changes WHERE chat = ? AND id = ?`, m.Chat, m.ID)
+	return m, false, err
+}
+
+func (m message) takenBack() message {
+	return message{Chat: m.Chat, ID: m.ID, Sender: m.Sender, TS: m.TS, OTID: m.OTID, Kind: kindUnsent, Past: m.Past}
+}
+
+// alter does something to an encrypted message for the one who sent news about it. What they may not do is not done, and not asked for again.
+func (e *Engine) alter(info waTypes.MessageInfo, do func(tx *sql.Tx) error) bool {
+	e.writing.Lock()
+	err := e.store.write(do)
+	e.writing.Unlock()
+	return e.told(info, err)
+}
+
+// forgetPictures removes the opened pictures of a message that was taken back.
+func (e *Engine) forgetPictures(chat, id string) {
+	_ = os.Remove(e.pictureFile(chat, id))
+	_ = os.Remove(e.pictureFile(chat, id+thumbMark))
+}

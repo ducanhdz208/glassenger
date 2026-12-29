@@ -26,8 +26,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.Crossfade
 import android.app.Activity
-import io.github.ducanhdz208.orbit.ui.theme.syncedShade
-import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -51,6 +49,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -65,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.ducanhdz208.orbit.Wanted
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Crowd
 import io.github.ducanhdz208.orbit.core.Member
@@ -72,7 +72,7 @@ import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.theme.GlowTheme
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Tint
-import io.github.ducanhdz208.orbit.ui.theme.TintedTheme
+import io.github.ducanhdz208.orbit.ui.theme.DressedTheme
 import io.github.ducanhdz208.orbit.ui.theme.ground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -109,7 +109,7 @@ fun Root() {
         val wanted by app.wanted.collectAsStateWithLifecycle()
         LaunchedEffect(wanted) { wanted?.let { if (it.account != seat.key) app.accounts.show(it.account) } }
         // Another account is another app: nothing of the first may be left on the screen.
-        key(seat.key) {
+        Announced { key(seat.key) {
             val loggedIn by seat.messenger.loggedIn.collectAsStateWithLifecycle()
             Crossfade(loggedIn, Modifier.fillMaxSize().ground(LocalPalette.current), tween(260), "login") { known ->
                 when (known) {
@@ -118,7 +118,7 @@ fun Root() {
                     true -> Pages(seat.key)
                 }
             }
-        }
+        } }
     } }
 }
 
@@ -148,10 +148,17 @@ private fun Pages(account: String) {
         wanted?.takeIf { it.account == account }?.let {
             info = false
             unlocking = false
+            note = null
+            held = null
             flying = it.chat
             open = it.chat
             app.wanted.value = null
         }
+    }
+    // What is said in the chat that is open needs no banner.
+    DisposableEffect(open) {
+        app.bell.open.value = open?.let { Wanted(account, it) }
+        onDispose { app.bell.open.value = null }
     }
     // There may be no chat yet with somebody from the row of people.
     fun chatOf(id: String) = chats?.firstOrNull { it.id == id } ?: friends.firstOrNull { it.id == id }?.let(Crowd::asChat) ?: Chat(id)
@@ -196,7 +203,7 @@ private fun Pages(account: String) {
                         }
                     } else {
                         val chat = chatOf(id)
-                        TintedTheme(lookOf(id).tint ?: syncedShade(chat) ?: tintOf(id), lookOf(id).scene) {
+                        ChatDress(chat, covered = info || open != id) {
                             Conversation(chat, { info = true }) { open = null }
                         }
                     }
@@ -208,7 +215,7 @@ private fun Pages(account: String) {
     val about = remember { mutableStateOf(open) }.apply { if (open != null) value = open }.value
     val share by animateFloatAsState(if (info && open != null) 1f else 0f, spring(0.9f, 330f, 0.002f), label = "about")
     hero.share = share.coerceIn(0f, 1f)
-    if (about != null && (share > 0f || info && open != null)) TintedTheme(lookOf(about).tint ?: syncedShade(chatOf(about)) ?: tintOf(about), lookOf(about).scene) {
+    if (about != null && (share > 0f || info && open != null)) DressedTheme(rememberDress(chatOf(about), gently = info), whole = false) {
         val chat = chatOf(about)
         val leave = { if (info) info = false else open = null }
         CompositionLocalProvider(LocalHero provides hero) {

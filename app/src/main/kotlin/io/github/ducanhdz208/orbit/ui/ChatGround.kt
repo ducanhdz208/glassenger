@@ -5,7 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,13 +31,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kyant.shapes.Capsule
 import io.github.ducanhdz208.orbit.core.ChatLook
+import io.github.ducanhdz208.orbit.core.MessengerTheme
 import io.github.ducanhdz208.orbit.core.Scene
+import io.github.ducanhdz208.orbit.core.ThemeSide
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
+import io.github.ducanhdz208.orbit.ui.theme.LocalDress
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.LocalTint
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
 @Composable
@@ -46,14 +54,38 @@ fun lookOf(chat: String): ChatLook {
 /** Whether something other than a plain colour lies behind the messages. Small print then needs a ground of its own. */
 val LocalBusy = staticCompositionLocalOf { false }
 
+/** The files of themes that were found since the app was started, so that a chat is there at once with everything when it is opened again. */
+private val found = ConcurrentHashMap<String, String>()
+
+@Composable
+private fun rememberThemePicture(theme: MessengerTheme, night: Boolean): String? {
+    val messenger = LocalContext.current.orbit.messenger
+    val key = "${theme.id} $night ${theme.side(night).picture.substringBefore('?')}"
+    var file by remember(key) { mutableStateOf(found[key]) }
+    val link by messenger.link.collectAsStateWithLifecycle()
+    LaunchedEffect(key, link.state) { if (file == null) file = messenger.themePicture(theme.id, night)?.also { found[key] = it } }
+    return file
+}
+
+/** What a theme of Messenger puts behind the messages: a colour, or several from above to below, and often a picture. */
+@Composable
+private fun ThemeGround(theme: MessengerTheme, side: ThemeSide, night: Boolean, whole: Modifier) = Box(
+    if (side.ground.isEmpty()) whole else whole.background(Brush.verticalGradient(side.ground.map(::Color).let { if (it.size == 1) it + it else it })),
+) {
+    val file = if (side.picture.isEmpty()) null else rememberThemePicture(theme, night)
+    if (file != null) AsyncImage(rememberPicture("file://$file"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+}
+
 /** What lies behind the messages of a chat. The graphics chip keeps it as one picture, since all glass looks at it. */
 @Composable
 fun ChatGround(look: ChatLook, modifier: Modifier = Modifier) {
     val palette = LocalPalette.current
     val tint = LocalTint.current
+    val dress = LocalDress.current
     val whole = modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.background(palette.ground)
     when (look.scene) {
         Scene.PLAIN -> Box(whole)
+        Scene.THEME -> if (dress.theme != null && dress.ground != null) ThemeGround(dress.theme, dress.ground, dress.ground === dress.theme.dark, whole) else Box(whole)
         Scene.PHOTO -> Box(whole) {
             AsyncImage(rememberPicture("file://${look.photo}"), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(if (palette.dark) Color.Black.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.12f)))

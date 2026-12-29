@@ -6,9 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -337,36 +334,15 @@ func (e *Engine) DeleteForMe(chat, id string) error {
 	return err
 }
 
-// Forward sends a copy of a message (text, link, or photo) to another chat.
+// Forward sends a copy of a message to another chat, with what it carries.
 func (e *Engine) Forward(fromChat, id, toChat string) error {
-	fromID := number(fromChat)
-	var kindStr, text, urlStr, link string
-	if err := e.store.db.QueryRow(`SELECT kind, text, url, link FROM orbit_messages WHERE chat = ? AND id = ?`, fromID, id).Scan(&kindStr, &text, &urlStr, &link); err != nil {
+	var kindStr, text, link string
+	if err := e.store.db.QueryRow(`SELECT kind, text, CASE WHEN about = '' THEN link ELSE '' END FROM orbit_messages WHERE chat = ? AND id = ?`, number(fromChat), id).Scan(&kindStr, &text, &link); err != nil {
 		return errors.New("Message not found")
 	}
-	if kindStr == kindPhoto && urlStr != "" {
-		var file string
-		var err error
-		if strings.HasPrefix(urlStr, secretURL) || strings.HasPrefix(urlStr, detourPath) {
-			file, err = e.Media(fromChat, id)
-		} else if strings.HasPrefix(urlStr, "file://") {
-			file = strings.TrimPrefix(urlStr, "file://")
-		} else if strings.HasPrefix(urlStr, "https://") {
-			file, err = e.downloadTempPhoto(urlStr)
-			if err == nil {
-				defer os.Remove(file)
-			}
-		}
-		if err != nil || file == "" {
-			return errors.New("Could not prepare photo to forward")
-		}
-		if err := e.SendPictures(toChat, file, ""); err != nil {
-			return err
-		}
-		if strings.TrimSpace(text) != "" {
-			return e.Send(toChat, text)
-		}
-		return nil
+	switch kindStr {
+	case kindPhoto, kindGIF, kindVideo, kindVoice, kindFile:
+		return e.forwardMedia(fromChat, id, toChat)
 	}
 	body := strings.TrimSpace(text)
 	if link != "" && !strings.Contains(body, link) {
@@ -380,40 +356,4 @@ func (e *Engine) Forward(fromChat, id, toChat string) error {
 		return fmt.Errorf("Cannot forward %s", strings.ToLower(kindStr))
 	}
 	return e.Send(toChat, body)
-}
-
-func (e *Engine) downloadTempPhoto(rawURL string) (string, error) {
-	client, _ := e.clients()
-	if client == nil {
-		return "", errors.New("not connected")
-	}
-	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := client.GetHTTP().HTTP.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("status %d", resp.StatusCode)
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 25<<20))
-	if err != nil {
-		return "", err
-	}
-	tmp, err := os.CreateTemp("", "orbit-fwd-*.jpg")
-	if err != nil {
-		return "", err
-	}
-	name := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(name)
-		return "", err
-	}
-	return name, tmp.Close()
 }

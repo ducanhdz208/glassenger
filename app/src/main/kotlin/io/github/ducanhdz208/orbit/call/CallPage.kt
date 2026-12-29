@@ -14,24 +14,51 @@ import java.security.SecureRandom
 object CallPage {
     const val HOME = "https://www.facebook.com/"
 
+    /** Where Facebook sends people instead in some countries, Vietnam among them. */
+    const val WEB = "https://web.facebook.com/"
+
     /** In the order of a call. */
     enum class Phase { OPENING, CALLING, TALKING, ENDED }
 
-    enum class Tap(val label: String, val asked: Boolean = false) {
-        START("(start|join) call|bắt đầu cuộc gọi|tham gia cuộc gọi"),
-        END("(end|leave) call|kết thúc cuộc gọi|rời khỏi cuộc gọi"),
-        MUTE("mute mic.*|tắt tiếng mic.*"),
-        UNMUTE("unmute mic.*|bật tiếng mic.*"),
-        CAMERA_ON("turn on video|bật video|bật camera"),
-        CAMERA_OFF("turn off video|tắt video|tắt camera"),
-        ACCEPT("accept|chấp nhận|trả lời", true),
-        DECLINE("decline|từ chối", true),
+    /** [key] is its name in `call_page.js`. */
+    enum class Tap(val key: String, val label: String, val asked: Boolean = false) {
+        START("start", "(start|join) call|bắt đầu cuộc gọi|tham gia cuộc gọi"),
+        END("end", "(end|leave) call|kết thúc cuộc gọi|rời khỏi cuộc gọi"),
+        MUTE("mute", "mute mic.*|tắt tiếng mic.*"),
+        UNMUTE("unmute", "unmute mic.*|bật tiếng mic.*"),
+        CAMERA_ON("cameraOn", "turn on video|bật video|bật camera"),
+        CAMERA_OFF("cameraOff", "turn off video|tắt video|tắt camera"),
+        ACCEPT("accept", "accept|chấp nhận|trả lời", true),
+        DECLINE("decline", "decline|từ chối", true),
     }
+
+    private const val REDIAL = "redial|gọi lại"
+
+    /** Puts a question away without a yes to anything. */
+    private const val CLOSE = "close|not now|dismiss|đóng|để sau|lúc khác|bỏ qua"
+
+    /** The same, but only where there is nothing else to say. */
+    private const val NOTED = "ok|got it|đã hiểu"
+
+    /** Other buttons that such pages can have. Only for the technical log, which may hold these names and nothing that the page says. */
+    private val SIGNS = linkedMapOf(
+        "redial" to REDIAL, "close" to CLOSE, "noted" to NOTED, "cancel" to "cancel|hủy|huỷ", "continue" to "continue|tiếp tục", "allow" to "allow.*|cho phép.*", "retry" to "(try again|retry|reload.*|refresh.*)|thử lại|tải lại.*",
+        "login" to "log ?in|đăng nhập", "settings" to ".*settings|cài đặt.*", "more" to "more.*|xem thêm|khác", "share" to "(share|present).*screen.*|chia sẻ màn hình.*", "cookies" to ".*cookies.*",
+    )
+
+    /** The one button that has to be pressed for the call to go on. [taken] is whether the page's scripts have it yet, [free] whether nothing lies over it. [x] and [y] are in widths of the page. */
+    data class Door(val ready: Boolean, val taken: Boolean, val free: Boolean, val x: Float = 0f, val y: Float = 0f)
+
+    /** The page around that button, in words known beforehand. */
+    data class Sight(
+        val door: Door? = null, val aside: Boolean = false, val live: Int = 0, val asked: Int = 0, val given: Int = 0, val refused: Int = 0, val why: String = "", val host: String = "", val lang: String = "",
+        val loaded: Boolean = false, val dialogs: Int = 0, val strange: Int = 0, val signs: List<String> = emptyList(), val states: List<String> = emptyList(),
+    )
 
     /** What the page shows. */
     data class Reading(
         val phase: Phase, val start: Boolean = false, val login: Boolean = false, val muted: Boolean = false, val reason: String? = null, val rings: Boolean = false,
-        val camera: Boolean = false, val cameraReady: Boolean = false, val theirs: Boolean = false, val mine: Boolean = false,
+        val camera: Boolean = false, val cameraReady: Boolean = false, val theirs: Boolean = false, val mine: Boolean = false, val sight: Sight = Sight(),
     )
 
     private val random = SecureRandom()
@@ -53,6 +80,9 @@ object CallPage {
             h == "meta.com" || h.endsWith(".meta.com")
     }
 
+    /** An empty page of our own at an address of Facebook that makes the same note there: the call may open at either. */
+    fun seeds(nonce: String): String = "<!DOCTYPE html><link rel=icon href=\"data:,\"><body bgcolor=black><script>${seedE2ee(nonce)}</script>"
+
     /**
      * A page of our own at Facebook's address that goes on to the call. Messenger notes that a call is encrypted before it opens
      * one, and the server refuses a call of which the page knows nothing.
@@ -71,11 +101,6 @@ object CallPage {
         require(isAccount(peer))
         return HOME + "messages/e2ee/t/$peer/?locale=en_US"
     }
-
-    /** Once in each page: remembers its connections, whose state no language changes. */
-    const val WATCH = "(function(){if(window.orbitCalls)return;var all=window.orbitCalls=[],Own=window.RTCPeerConnection;" +
-        "if(!Own)return;var Kept=function(a,b){var c=new Own(a,b);all.push(c);return c};" +
-        "Kept.prototype=Own.prototype;Object.setPrototypeOf(Kept,Own);window.RTCPeerConnection=Kept})()"
 
     /**
      * A page of our own that hears the ring, beside [rings]: Facebook says it at once, again after five seconds, and then not for
@@ -111,25 +136,17 @@ object CallPage {
     /** Hands on what [HEARD] gave, or null when that was nothing. */
     fun handOn(heard: String?): String? = heard?.takeIf { sound.matches(it) }?.let { "window.orbitRing&&window.orbitRing($it)" }
 
-    private const val BUTTONS = "var b=[].slice.call(document.querySelectorAll('[role=button],button'))," +
-        "f=function(r){return b.find(function(e){return r.test((e.getAttribute('aria-label')||e.innerText||'').trim())})}," +
-        // Only those of a question: a chat of its own can have "Accept" too.
-        "r=function(x){return b.find(function(e){return e.closest('[role=dialog],[role=alertdialog]')" +
-        "&&x.test((e.getAttribute('aria-label')||e.innerText||'').trim())})};"
+    private fun said(label: String) = "/^($label)$/i"
 
-    const val LOOK = "(function(){" + BUTTONS +
-        "return{start:!!f(/^((start|join) call|bắt đầu cuộc gọi|tham gia cuộc gọi)$/i)," +
-        "end:!!f(/^((end|leave) call|kết thúc cuộc gọi|rời khỏi cuộc gọi)$/i)," +
-        "login:!!document.querySelector('input[type=password]')," +
-        "redial:!!f(/^(redial|gọi lại)$/i)," +
-        "muted:!!f(/^(unmute mic.*|bật tiếng mic.*)$/i)," +
-        "camera:!!f(/^(turn off video|tắt video|tắt camera)$/i)," +
-        "cameraReady:!!f(/^(turn on video|bật video|bật camera)$/i)," +
-        "rings:!!r(/^(accept|chấp nhận|trả lời)$/i)," +
-        "on:(window.orbitCalls||[]).some(function(c){return c.connectionState==='connected'})," +
-        "text:document.body?document.body.innerText.slice(0,400):'',video:window.orbitVideo?orbitVideo.look():{}}})()"
+    /** The labels, for `call_page.js`. Run before it. */
+    val WORDS: String = "window.orbitSaid={" + Tap.entries.joinToString("") { "${it.key}:${said(it.label)}," } + "redial:${said(REDIAL)},close:${said(CLOSE)},noted:${said(NOTED)}," +
+        "call:${said(listOf(Tap.START, Tap.END, Tap.ACCEPT, Tap.DECLINE).joinToString("|") { it.label })}," +
+        "signs:{" + (Tap.entries.map { it.key to it.label } + SIGNS.toList()).joinToString(",") { (name, label) -> "$name:${said(label)}" } + "}};"
 
-    fun tap(what: Tap): String = "(function(){" + BUTTONS + "var e=${if (what.asked) "r" else "f"}(/^(${what.label})$/i);if(e)e.click();return !!e})()"
+    const val LOOK = "window.orbitPage?orbitPage.look(orbitSaid):null"
+    const val CLEAR = "window.orbitPage?orbitPage.clear(orbitSaid):false"
+
+    fun tap(what: Tap): String = "window.orbitPage?orbitPage.tap(${said(what.label)},${what.asked}):false"
 
     /** [was] is the phase so far: a call that has begun is never opening again. */
     fun read(json: String?, was: Phase): Reading {
@@ -143,19 +160,84 @@ object CallPage {
             val reason = reason(page.optString("text"))
             return Reading(Phase.ENDED, muted = muted, reason = reason ?: "The call could not be started".takeIf { was == Phase.OPENING })
         }
-        val on = page.optBoolean("end")
+        val start = page.optBoolean("start")
+        // A connection that stands is a call, whatever the button to end it is called.
+        val on = page.optBoolean("end") || page.optBoolean("on") && !start
         val video = page.optJSONObject("video")
         return Reading(
             if (!on) was else if (page.optBoolean("on") || was == Phase.TALKING) Phase.TALKING else Phase.CALLING,
-            start = !on && was == Phase.OPENING && page.optBoolean("start"), login = page.optBoolean("login"), muted = muted, rings = !on && page.optBoolean("rings"),
+            start = !on && was == Phase.OPENING && start, login = page.optBoolean("login"), muted = muted, rings = !on && page.optBoolean("rings"),
             camera = page.optBoolean("camera"), cameraReady = page.optBoolean("cameraReady"), theirs = video?.optBoolean("theirs") == true, mine = video?.optBoolean("mine") == true,
+            sight = sight(page),
         )
     }
 
-    private fun reason(text: String): String? = text.lines().map { it.trim() }.firstNotNullOfOrNull {
+    private val STATES = listOf("new", "connecting", "connected", "disconnected", "failed", "closed")
+    private val PROBLEMS = listOf("NotAllowedError", "NotFoundError", "NotReadableError", "OverconstrainedError", "SecurityError", "AbortError", "InvalidStateError", "TypeError")
+
+    private fun sight(page: JSONObject): Sight {
+        val door = page.optJSONObject("door")?.let {
+            Door(it.optBoolean("ready"), it.optBoolean("taken"), it.optBoolean("free"), it.optDouble("x", 0.0).toFloat(), it.optDouble("y", 0.0).toFloat())
+        }
+        val mic = page.optJSONObject("mic") ?: JSONObject()
+        val signs = page.optJSONArray("signs")
+        val states = page.optJSONObject("states") ?: JSONObject()
+        val known = Tap.entries.map { it.key } + SIGNS.keys
+        val why = mic.optString("why")
+        return Sight(
+            door, page.optBoolean("aside"), page.optInt("live"), mic.optInt("asked"), mic.optInt("given"), mic.optInt("refused"), if (why.isEmpty() || why in PROBLEMS) why else "another problem",
+            place(page.optString("host")), page.optString("lang").lowercase().take(2).takeIf { it.length == 2 && it.all { c -> c in 'a'..'z' } }.orEmpty(), page.optBoolean("loaded"),
+            page.optInt("dialogs"), page.optInt("strange"), (0 until (signs?.length() ?: 0)).map { signs!!.optString(it) }.filter { it in known }.distinct(),
+            STATES.filter { states.optInt(it) > 0 }.map { "${states.optInt(it)} $it" },
+        )
+    }
+
+    /** Which of the addresses of Facebook this is. */
+    fun place(host: String): String = when (host.lowercase()) {
+        "" -> ""
+        "www.facebook.com" -> "www"
+        "web.facebook.com" -> "web"
+        "m.facebook.com" -> "m"
+        "www.messenger.com" -> "messenger"
+        else -> if (isAllowedHost(host)) "another of Facebook's" else "elsewhere"
+    }
+
+    /** What a page that does not get on looks like, for the technical log. Never a word of the page itself. */
+    fun tells(sight: Sight): String = listOfNotNull(
+        "on ${sight.host.ifEmpty { "nothing" }}" + (if (sight.lang.isEmpty()) "" else " in ${sight.lang}") + if (sight.loaded) "" else ", still loading",
+        "buttons: ${sight.signs.joinToString(" ").ifEmpty { "none known" }} and ${sight.strange} others",
+        sight.door?.let { door ->
+            "the button is " + listOfNotNull(if (door.ready) "ready" else "off", if (door.taken) null else "not taken by the scripts yet", if (door.free) null else "covered").joinToString(", ")
+        },
+        "${sight.dialogs} questions".takeIf { sight.dialogs > 0 },
+        if (sight.asked == 0) "microphone not asked for" else "microphone asked for ${sight.asked}, given ${sight.given}, refused ${sight.refused}" + if (sight.why.isEmpty()) "" else " (${sight.why})",
+        "connections: ${sight.states.joinToString(", ").ifEmpty { "none" }}",
+    ).joinToString("; ")
+
+    private val REACT = Regex("react(?:js\\.org| error).{0,40}?(\\d{2,4})", RegexOption.IGNORE_CASE)
+    private val POLICY = Regex("policy violation: ?([a-z-]{3,30})", RegexOption.IGNORE_CASE)
+    private val POLICIES = listOf("microphone", "camera", "autoplay", "unload", "compute-pressure", "display-capture", "speaker-selection", "bluetooth", "storage-access", "encrypted-media", "local-network-access")
+    private val MISHAPS = listOf(
+        "NotAllowedError", "NotFoundError", "NotReadableError", "SecurityError", "TypeError", "ReferenceError", "SyntaxError", "RangeError", "InvalidStateError", "OperationError", "DataCloneError", "QuotaExceededError",
+        "AbortError", "NetworkError", "ChunkLoadError", "Content Security Policy", "CORS policy", "Failed to load resource", "WebSocket", "Permissions policy violation", "WebAssembly", "Mixed Content",
+    )
+
+    /** What kind of mistake the page complains of, or null when it is of no known kind. */
+    fun mishap(message: String): String? {
+        REACT.find(message)?.let { return "React ${it.groupValues[1]}" }
+        POLICY.find(message)?.groupValues?.get(1)?.lowercase()?.let { return "not allowed: ${it.takeIf { name -> name in POLICIES } ?: "something else"}" }
+        return MISHAPS.firstOrNull { message.contains(it, ignoreCase = true) }
+    }
+
+    /** Why a call is over, where Orbit makes a difference between them. */
+    const val OVER = "Call ended"
+    const val UNHEARD = "No answer"
+    const val BUSY = "In another call"
+
+    private fun reason(text: String): String? = text.lines().map { it.trim().replace('\u2019', '\'') }.firstNotNullOfOrNull {
         when {
-            it.equals("No answer", true) || it.equals("Không trả lời", true) -> "No answer"
-            it.contains("in another call", true) || it.contains("trong cuộc gọi khác", true) || it.contains("đang bận", true) -> "In another call"
+            it.equals("No answer", true) || it.equals("Không trả lời", true) || it.contains("didn't answer", true) -> UNHEARD
+            it.contains("in another call", true) || it.contains("trong cuộc gọi khác", true) || it.contains("đang bận", true) || it.contains("on another call", true) -> BUSY
             else -> null
         }
     }

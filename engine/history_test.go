@@ -221,7 +221,7 @@ func TestADatabaseOfTheFirstVersionIsKept(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if list := chats(t, e); len(list) != 1 || list[0].Name != "Mai Pham" || list[0].Snippet != "hi" || !list[0].Unread {
+		if list := chats(t, e); len(list) != 1 || list[0].Name != "Mai Pham" || list[0].Snippet != "hi" || list[0].Unread {
 			t.Errorf("%+v", list)
 		}
 		if m := messages(t, e, mai); len(m) != 1 || m[0].Text != "hi" {
