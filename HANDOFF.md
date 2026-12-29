@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.5.3 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.5.4 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -68,6 +68,15 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.5.4
+
+- **The list stayed aside** (a mistake of 1.5.3): whoever went back while a chat was still sliding in was left with the list pushed to the left and dimmed. Its place was an `animateFloat` of the
+  seekable transition, which is not brought to its end when the transition turns round. It is an `animateFloatAsState` of its own now (`Root.kt`, `aside`). Five quick
+  swipes in and out of one chat, with 0.15 to 0.2 s between them, brought it about in 5 of 10 rounds with 1.5.3 and in none of 10 since. To repeat that on an emulator, pin the app first
+  (`am task lock <task>`), or the swipes leave it.
+- **App icon**: a speech bubble with a bolt, close to Messenger's but drawn for Orbit, in violet (`#A855F7` to `#6D28D9`) on white. `icon_front.xml`, `icon_ground.xml`, `icon_mono.xml` (for themed
+  icons) and `bell.xml` (status bar and notifications) hold the same two shapes. The orb with its ring is gone from there.
 
 ## New in 1.5.3
 

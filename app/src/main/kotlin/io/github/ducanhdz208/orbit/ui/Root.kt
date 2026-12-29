@@ -16,7 +16,6 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.SeekableTransitionState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
@@ -230,8 +229,9 @@ private fun Pages(account: String) {
             LocalFlight provides Flight(this@SharedTransitionLayout, flying, open == null, inChat = false),
             LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHeldLine provides heldLine, LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey,
         ) {
-            // The list gives way a little to the page that comes over it.
-            val aside by pages.animateFloat({ tween(if (targetState != null) SLIDE else HOME, easing = if (targetState != null) Sliding else FastOutSlowInEasing) }, "aside") { if (it != null) 1f else 0f }
+            // The list gives way a little to the page that comes over it. Not a part of [pages]: there the value stayed where it was, and the list
+            // aside for good, when somebody went back while the chat was still coming in.
+            val aside by animateFloatAsState(if (open != null) 1f else 0f, tween(if (open != null) SLIDE else HOME, easing = if (open != null) Sliding else FastOutSlowInEasing), label = "aside")
             // Keep Home mounted so returning from a chat is instant (zero recomposition), skipping GPU draw while fully covered.
             Box(
                 Modifier.fillMaxSize().graphicsLayer { translationX = -0.22f * size.width * aside }
