@@ -79,7 +79,7 @@ fun OrbitPage(chats: List<Chat>?, onYou: () -> Unit, onOpen: (Chat) -> Unit) {
     val palette = LocalPalette.current
     val link by LocalContext.current.orbit.messenger.link.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().padding(top = topRoom(), bottom = bottomRoom())) {
-        PageTitle(headline(chats, link), Modifier.padding(horizontal = 20.dp))
+        PageTitle(headline(chats, link), Modifier.padding(horizontal = 20.dp), maxLines = 1)
         Trouble(Modifier.padding(horizontal = 16.dp).padding(top = 14.dp))
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp, vertical = 6.dp), Alignment.Center) {
             val width = maxWidth.value
@@ -88,7 +88,7 @@ fun OrbitPage(chats: List<Chat>?, onYou: () -> Unit, onOpen: (Chat) -> Unit) {
                 chats.orEmpty().sortedByDescending { it.close }.take(Field.room(width, height))
             }
             val spots = remember(shown.map { it.id }, width, height) { Field.place(shown.map { it.id }, width, height) }
-            val time = rememberDrift()
+            val time = rememberDrift(paused = LocalFlight.current?.chat != null)
             Paths(time)
             val now = rememberNow()
             You(link, onYou)
@@ -129,17 +129,14 @@ private fun Floating(chat: Chat, spot: Spot, now: Long, time: FloatState, onOpen
     val press = animateFloatAsState(if (pressed) 0.93f else 1f, spring(0.6f, 900f), label = "press")
     Column(
         Modifier
-            .offset { IntOffset((x.value * density).roundToInt(), (y.value * density).roundToInt()) }
+            .offset {
+                val driftX = sin(time.floatValue + own) * 4.dp.toPx()
+                val driftY = cos(time.floatValue * 2 + own * 1.7f) * 3.5.dp.toPx()
+                IntOffset((x.value * density + driftX).roundToInt(), (y.value * density + driftY).roundToInt())
+            }
             .graphicsLayer {
-                val scale = press.value * (0.7f + 0.3f * arrival.value)
-                scaleX = scale
-                scaleY = scale
                 alpha = arrival.value.coerceIn(0f, 1f)
-                compositingStrategy = CompositingStrategy.ModulateAlpha // or the glow is cut off square while it appears
-                // Everybody floats a little, at their own pace.
-                translationX = sin(time.floatValue + own) * 4.dp.toPx()
-                translationY = cos(time.floatValue * 2 + own * 1.7f) * 3.5.dp.toPx()
-                clip = false
+                compositingStrategy = CompositingStrategy.ModulateAlpha
             }
             .clickable(touch, null, role = Role.Button) { onOpen(chat) }
             .clearAndSetSemantics {
@@ -152,7 +149,13 @@ private fun Floating(chat: Chat, spot: Spot, now: Long, time: FloatState, onOpen
         // The orb is laid out in its final size and scaled while it grows, so nothing around it is measured again.
         LiveOrb(
             chat, spot.size.dp, now,
-            Modifier.graphicsLayer { (size.value / spot.size).let { scaleX = it; scaleY = it }; clip = false }.flies(chat.id), lit = chat.unread,
+            modifier = Modifier.graphicsLayer {
+                val scale = (size.value / spot.size) * press.value * (0.7f + 0.3f * arrival.value)
+                scaleX = scale
+                scaleY = scale
+            },
+            lit = chat.unread,
+            around = Modifier.flies(chat.id),
         )
         Text(
             chat.short, Modifier.width(Field.LABEL_WIDTH.dp), if (chat.unread) Type.subheadStrong else Type.subhead,
@@ -163,12 +166,17 @@ private fun Floating(chat: Chat, spot: Spot, now: Long, time: FloatState, onOpen
 
 /** Goes round once in twenty seconds. Thirty steps a second are enough for something this slow, and spare the battery. */
 @Composable
-private fun rememberDrift(): FloatState {
+private fun rememberDrift(paused: Boolean): FloatState {
     val time = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        if (!ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect // somebody wants everything to stand still
+    LaunchedEffect(paused) {
+        if (paused || !ValueAnimator.areAnimatorsEnabled()) return@LaunchedEffect
+        var previous = withFrameMillis { it }
+        val cycle = 2f * PI.toFloat()
         while (true) {
-            withFrameMillis { time.floatValue = (it % 20_000) / 20_000f * 2 * PI.toFloat() }
+            withFrameMillis { now ->
+                time.floatValue = (time.floatValue + (now - previous) * (cycle / 20_000f)) % cycle
+                previous = now
+            }
             delay(26)
         }
     }

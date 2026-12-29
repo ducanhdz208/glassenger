@@ -6,6 +6,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -40,6 +41,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +54,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +64,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
@@ -83,6 +89,7 @@ import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.LocalTint
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.spoken
+import java.io.File
 
 /** Where one writes: the field in its glass bar, what is answered or changed, and what goes along with the words. */
 @Composable
@@ -100,7 +107,7 @@ internal fun Composer(
     onClearReply: () -> Unit,
     onCancelEdit: () -> Unit,
     onPhotos: () -> Unit,
-    onCamera: () -> Unit,
+    onCameraFallback: () -> Unit,
     onWriting: (Boolean) -> Unit,
     emoji: String,
     modifier: Modifier,
@@ -115,8 +122,44 @@ internal fun Composer(
     val scope = rememberCoroutineScope()
     val recorder = remember(chat.id) { VoiceRecorder(context, scope) }
     DisposableEffect(chat.id) { onDispose { recorder.cancel() } }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var pendingCameraFile by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
+    val takeSystemPhoto = rememberLauncherForActivityResult(TakePicture()) { ok ->
+        val file = pendingCameraFile?.let { File(context.cacheDir, it) }
+        pendingCameraFile = null
+        if (file != null) {
+            if (ok && file.length() > 0L && pictures.size < MOST_PICTURES) {
+                pictures += Uri.fromFile(file)
+            } else {
+                file.delete()
+                if (ok) Toast.makeText(context, "Could not add that photo", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    fun launchStockCamera() {
+        if (pendingCameraFile != null) return
+        if (pictures.size >= MOST_PICTURES) {
+            Toast.makeText(context, "You can attach up to $MOST_PICTURES photos", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (panel.open) panel.close()
+        keyboard?.hide()
+        focus.clearFocus()
+        val launched = runCatching {
+            val file = File.createTempFile("orbit-camera-", ".jpg", context.cacheDir)
+            pendingCameraFile = file.name
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            takeSystemPhoto.launch(uri)
+        }
+        if (launched.isFailure) {
+            pendingCameraFile?.let { File(context.cacheDir, it).delete() }
+            pendingCameraFile = null
+            onCameraFallback()
+        }
+    }
     val askCamera = rememberLauncherForActivityResult(RequestPermission()) { granted ->
-        if (granted) onCamera() else Toast.makeText(context, "Camera permission is needed to take a photo", Toast.LENGTH_SHORT).show()
+        if (granted) launchStockCamera() else Toast.makeText(context, "Camera permission is needed to take a photo", Toast.LENGTH_SHORT).show()
     }
     val askMic = rememberLauncherForActivityResult(RequestPermission()) { granted ->
         if (granted) {
@@ -245,7 +288,7 @@ internal fun Composer(
                             Box(
                                 Modifier.size(38.dp, 54.dp)
                                     .clickable(null, null, role = Role.Button) {
-                                        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) onCamera()
+                                        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchStockCamera()
                                         else askCamera.launch(Manifest.permission.CAMERA)
                                     }
                                     .semantics { contentDescription = "Take photo" },
@@ -263,7 +306,7 @@ internal fun Composer(
                             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
                             decorator = { field ->
                                 Box(contentAlignment = Alignment.CenterStart) {
-                                    if (draft.text.isEmpty()) Text(if (editing != null) "Edit message" else "Message ${chat.short}", color = palette.secondary, maxLines = 1)
+                                    if (draft.text.isEmpty()) Text(if (editing != null) "Edit message" else "Message", color = palette.secondary, maxLines = 1)
                                     field()
                                 }
                             },

@@ -1,19 +1,16 @@
 package io.github.ducanhdz208.orbit.ui
 
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.AnimatedContent
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +33,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,8 +86,8 @@ val BarRoom = 84.dp
 /** [here] is false while a chat is above it, or on its way. */
 @Composable
 fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
-    val palette = LocalPalette.current
     val page = rememberLayerBackdrop()
+    val saved = rememberSaveableStateHolder()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // The bar watches this reader for changes, so it has to stay the same object on every recomposition.
     val current by rememberUpdatedState(tab)
@@ -108,25 +107,36 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {
             Ground()
-            // -1 is the search. A page comes from the side on which its tab lies.
-            val last = remember { mutableStateOf(emptyList<Chat>()) }.apply { if (found != null) value = found }.value
+            val destination = if (searching) -1 else tab
+            val flight = LocalFlight.current
             AnimatedContent(
-                if (searching) -1 else tab, Modifier.widthIn(max = 640.dp),
+                destination,
+                Modifier.widthIn(max = 640.dp).fillMaxSize(),
                 transitionSpec = {
-                    if (targetState < 0 || initialState < 0) (fadeIn(tween(200)) + scaleIn(tween(240), 0.97f)) togetherWith fadeOut(tween(120))
+                    val enter = fadeIn(tween(200))
+                    if (targetState < 0 || initialState < 0) enter togetherWith fadeOut(tween(140))
                     else {
-                        val side = if (targetState > initialState) 1 else -1
-                        (fadeIn(tween(200)) + slideInHorizontally(spring(0.9f, 480f)) { side * it / 10 }) togetherWith (fadeOut(tween(120)) + slideOutHorizontally(spring(0.9f, 480f)) { -side * it / 10 })
+                        val direction = if (targetState > initialState) 1 else -1
+                        (enter + slideInHorizontally(tween(230)) { direction * it / 15 }) togetherWith fadeOut(tween(140))
                     }
                 },
                 label = "tabs",
             ) { shown ->
+                CompositionLocalProvider(LocalFlight provides flight.takeIf { shown == destination }) {
                     when (shown) {
-                        -1 -> SearchPage(last, words.text.toString(), chats.orEmpty(), Modifier.imePadding()) { stopSearching(); onOpen(it) }
-                        0 -> ChatsPage(chats, onOpen)
-                        1 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
-                        else -> YouPage()
+                        -1 -> SearchPage(found.orEmpty(), words.text.toString(), chats.orEmpty(), Modifier.imePadding()) {
+                            stopSearching()
+                            onOpen(it)
+                        }
+                        else -> saved.SaveableStateProvider(shown) {
+                            when (shown) {
+                                0 -> ChatsPage(chats, onOpen)
+                                1 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
+                                else -> YouPage()
+                            }
+                        }
                     }
+                }
             }
         }
         val edge by animateFloatAsState(if (searching || tab != 1) 1f else 0f, tween(220), label = "edge")
@@ -146,7 +156,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                 LiquidBottomTabs(selected, { tab = it }, page, 3, Modifier.weight(1f)) {
                     listOf(Icons.Chats to "Chats", Icons.Orbit to "Orbit", Icons.You to "You").forEachIndexed { index, (icon, name) ->
                         LiquidBottomTab(index == tab, { tab = index }) {
-                            Icon(icon, null)
+                            Icon(icon, null, size = 23.dp)
                             Text(name, style = Type.tab, maxLines = 1)
                         }
                     }
@@ -185,7 +195,8 @@ private fun SearchField(
 
 /** The large title of a page. */
 @Composable
-fun PageTitle(text: String, modifier: Modifier = Modifier) = Text(text, modifier.semantics { heading() }, Type.largeTitle, maxLines = 2)
+fun PageTitle(text: String, modifier: Modifier = Modifier, maxLines: Int = 2) =
+    Text(text, modifier.semantics { heading() }, Type.largeTitle, maxLines = maxLines)
 
 /** Room for the status bar above the title, and for the floating bar below the last row. */
 @Composable

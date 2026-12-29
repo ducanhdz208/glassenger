@@ -2,10 +2,6 @@
 
 package io.github.ducanhdz208.orbit.ui
 
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.activity.compose.BackHandler
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Icon
@@ -60,6 +56,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
@@ -76,6 +74,7 @@ import io.github.ducanhdz208.orbit.ui.theme.Tint
 import io.github.ducanhdz208.orbit.ui.theme.DressedTheme
 import io.github.ducanhdz208.orbit.ui.theme.ground
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Lets the orb that was tapped fly into the chat, and back. */
@@ -96,8 +95,7 @@ val LocalOpenPhotoKey = staticCompositionLocalOf<String?> { null }
 fun Modifier.flies(chat: String): Modifier {
     val flight = LocalFlight.current
     if (flight == null || flight.chat != chat) return this
-    // On the way home it takes its time and swings a little into its place.
-    val path = remember(flight.home) { if (flight.home) spring<Rect>(0.78f, 280f) else spring(0.86f, 420f) }
+    val path = remember { spring<Rect>(0.93f, 440f) }
     val visible = if (flight.inChat) !flight.home else flight.home
     return with(flight.stage) { this@flies.sharedElementWithCallerManagedVisibility(rememberSharedContentState(chat), visible = visible, boundsTransform = { _, _ -> path }) }
 }
@@ -150,9 +148,9 @@ private fun Pages(account: String) {
     var note by remember { mutableStateOf<NotePage?>(null) }
     val notes = remember { { page: NotePage -> note = page } }
     val unlock = remember { { unlocking = true } }
-    var openGallery by remember { mutableStateOf<Gallery?>(null) }
-    var hiddenPhotoKey by remember { mutableStateOf<String?>(null) }
-    val showGallery = remember { { g: Gallery -> openGallery = g } }
+    val gallery = remember { GalleryMotion() }
+    val showGallery = remember(gallery) { gallery::open }
+    val hiddenPhotoKey = gallery.hiddenKey
 
     val wanted by app.wanted.collectAsStateWithLifecycle()
     LaunchedEffect(wanted) {
@@ -175,8 +173,6 @@ private fun Pages(account: String) {
     fun chatOf(id: String) = chats?.firstOrNull { it.id == id } ?: friends.firstOrNull { it.id == id }?.let(Crowd::asChat) ?: Chat(id)
     LaunchedEffect(open) {
         if (motion.currentState != open || motion.targetState != open) motion.animateTo(open)
-        // It has landed. Still marked, it would fly between the tabs, which both have an orb for this chat.
-        if (open == null) flying = null
     }
     PredictiveBackHandler(open != null) { progress ->
         try {
@@ -193,6 +189,14 @@ private fun Pages(account: String) {
 
     Box(Modifier.fillMaxSize()) {
     SharedTransitionLayout(Modifier.fillMaxSize().background(LocalPalette.current.ground)) {
+        val stage = this
+        LaunchedEffect(open, flying) {
+            if (open == null && flying != null) {
+                withFrameNanos { }
+                snapshotFlow { motion.currentState == null && motion.targetState == null && !stage.isTransitionActive }.first { it }
+                flying = null
+            }
+        }
         val homeCovered = open != null && motion.currentState == open && motion.targetState == open
         CompositionLocalProvider(
             LocalFlight provides Flight(this@SharedTransitionLayout, flying, open == null, inChat = false),
@@ -201,8 +205,7 @@ private fun Pages(account: String) {
             // Keep Home mounted so returning from a chat is instant (zero recomposition), skipping GPU draw while fully covered.
             Box(
                 Modifier.fillMaxSize()
-                    .drawWithContent { if (!homeCovered) drawContent() }
-                    .onTouch { if (open == null) flying = null },
+                    .drawWithContent { if (!homeCovered || stage.isTransitionActive) drawContent() },
             ) {
                 Home(chats, open == null && motion.currentState == null) { chat ->
                     flying = chat.id
@@ -263,15 +266,7 @@ private fun Pages(account: String) {
         open = id
     }
     AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)) + slideInVertically(spring(0.9f, 420f)) { it / 6 }, exit = fadeOut(tween(200)) + slideOutVertically(spring(1f, 600f)) { it / 6 }) { PinPage(unlocking) { unlocking = false } }
-    PhotoGalleryViewer(openGallery, onHiddenKeyChanged = { hiddenPhotoKey = it }) { openGallery = null }
-    }
-}
-
-/** Tells when a finger comes down, without taking anything from whoever is below. */
-private fun Modifier.onTouch(begins: () -> Unit): Modifier = pointerInput(Unit) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        begins()
+    PhotoGalleryViewer(gallery)
     }
 }
 

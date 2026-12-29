@@ -9,7 +9,6 @@ package io.github.ducanhdz208.orbit.ui.glass
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -30,7 +29,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -198,9 +196,7 @@ fun LiquidBottomTabs(
             content = content
         )
 
-        // At rest the pill is a plain shape. The glass, and the copy of the tabs that it bends, are only there while it moves.
-        val moves by remember(dampedDragAnimation) { derivedStateOf { dampedDragAnimation.pressProgress > 0.002f } }
-        if (moves) CompositionLocalProvider(
+        CompositionLocalProvider(
             LocalLiquidBottomTabScale provides {
                 lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
             }
@@ -241,19 +237,7 @@ fun LiquidBottomTabs(
             )
         }
 
-        if (!moves) Box(
-            Modifier
-                .padding(horizontal = 4f.dp)
-                .graphicsLayer {
-                    translationX =
-                        if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
-                        else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
-                }
-                .clip(Capsule())
-                .background(if (isLightTheme) Color.Black.copy(0.1f) else Color.White.copy(0.1f))
-                .height(56f.dp)
-                .fillMaxWidth(1f / tabsCount)
-        ) else Box(
+        Box(
             Modifier
                 .padding(horizontal = 4f.dp)
                 .graphicsLayer {

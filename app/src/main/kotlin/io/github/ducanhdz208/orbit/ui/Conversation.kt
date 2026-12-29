@@ -316,7 +316,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         }
     }
 
-    val openPhoto = { clicked: Message, resolved: String, origin: Rect -> showGallery(galleryOf(chat.id, messages.orEmpty(), clicked, resolved, origin)) }
+    val openPhoto = { clicked: Message, resolved: String, origin: Rect -> showGallery(galleryOf(chat.id, messages.orEmpty(), clicked, resolved, origin,
+        originCropped = clicked.width > 0 && clicked.height > 0)) }
 
     val scrollToMessage: (String) -> Unit = { targetId ->
         val offset = if (isOtherTyping) 1 else 0
@@ -423,12 +424,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             onClearReply = { replying = null },
             onCancelEdit = { editing = null },
             onPhotos = openPhotos,
-            onCamera = {
-                if (panel.open) panel.close()
-                keyboard?.hide()
-                focus.clearFocus()
-                cameraOpen = true
-            },
+            onCameraFallback = { cameraOpen = true },
             onWriting = { writing = it },
             emoji = look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } },
             modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).navigationBarsPadding().offset { IntOffset(0, -extraLift()) }.padding(horizontal = 12.dp).padding(bottom = 8.dp)
@@ -587,7 +583,7 @@ private fun Header(chat: Chat, page: com.kyant.backdrop.Backdrop, onBack: () -> 
                 val now = rememberNow()
                 val typing by context.orbit.messenger.typing.collectAsStateWithLifecycle()
                 val typists by context.orbit.messenger.typists.collectAsStateWithLifecycle()
-                Box(Modifier.padding(6.dp)) { LiveOrb(chat, 40.dp, now, Modifier.flies(chat.id), around = Modifier.heroPlace(large = false)) }
+                Box(Modifier.padding(6.dp)) { LiveOrb(chat, 40.dp, now, around = Modifier.heroPlace(large = false).flies(chat.id)) }
                 Column(Modifier.padding(start = 4.dp, end = 18.dp).padding(vertical = 5.dp)) {
                     Text(chat.title, style = Type.subheadStrong, maxLines = 1)
                     val typingLabel = if (chat.id in typing) {

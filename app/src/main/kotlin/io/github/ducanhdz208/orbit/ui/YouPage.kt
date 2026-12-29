@@ -94,9 +94,6 @@ fun YouPage() {
 
         Trouble()
 
-        Section("Notifications")
-        NotificationCard()
-
         Section("Active status")
         Card {
             Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -138,6 +135,9 @@ fun YouPage() {
                 UpdateState.Idle -> Action("Version ${BuildConfig.VERSION_NAME}", "Check now", app.updates::look)
             }
         }
+
+        Section("Notifications")
+        NotificationCard()
 
         Section("Connection")
         Card {

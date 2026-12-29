@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,13 +22,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,28 +36,36 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Precision
-import coil3.size.Size
+import coil3.size.Size as CoilSize
 import com.kyant.shapes.Capsule
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.orbit
@@ -69,9 +76,11 @@ import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlin.math.max
+import kotlin.math.min
 
 private const val CLOSEST = 6f
 
@@ -93,7 +102,10 @@ data class Gallery(
     val origin: Rect? = null,
     val originCornerDp: Float = 20f,
     val originKey: String = "",
-)
+    val originCropped: Boolean = true,
+) {
+    internal val flightOrigin get() = origin?.takeIf { it.width > 1f && it.height > 1f }
+}
 
 /** All [photos] of a chat, beginning with the one that was tapped, which is already open at [address]. */
 fun galleryOf(
@@ -103,6 +115,7 @@ fun galleryOf(
     address: String,
     origin: Rect? = null,
     originCornerDp: Float = 20f,
+    originCropped: Boolean = true,
 ): Gallery {
     val all = photos.filter { it.kind == Message.PHOTO && it.url.isNotEmpty() }
     val start = all.indexOfFirst { it.id == tapped.id }
@@ -113,6 +126,7 @@ fun galleryOf(
             origin = origin,
             originCornerDp = originCornerDp,
             originKey = tapped.key,
+            originCropped = originCropped,
         )
     }
     return Gallery(
@@ -124,141 +138,125 @@ fun galleryOf(
         origin = origin,
         originCornerDp = originCornerDp,
         originKey = tapped.key,
+        originCropped = originCropped,
     )
 }
 
-/** Root-level full-screen photo gallery overlay: zero-recomposition rect-to-rect hero flight from [Gallery.origin], full-res viewing, pinch/double-tap zoom, vertical drag-to-dismiss. */
-@Composable
-fun PhotoGalleryViewer(
-    gallery: Gallery?,
-    onHiddenKeyChanged: (String?) -> Unit = {},
-    onClose: () -> Unit,
-) {
-    val kept = remember { mutableStateOf<Gallery?>(null) }.apply { if (gallery != null && gallery.items.isNotEmpty()) value = gallery }.value
-    val visible = gallery != null && gallery.items.isNotEmpty()
-    val progress = remember { Animatable(0f, 0.001f) }
+@Stable
+internal class GalleryMotion {
+    var gallery by mutableStateOf<Gallery?>(null)
+        private set
+    var visible by mutableStateOf(false)
+        private set
+    private var returnToSource by mutableStateOf(true)
+    val progress = Animatable(0f, 0.001f)
 
-    LaunchedEffect(visible, kept) {
+    val hiddenKey: String?
+        get() = gallery?.takeIf { it.flightOrigin != null && returnToSource }?.originKey?.ifEmpty { null }
+
+    fun open(gallery: Gallery) {
+        if (gallery.items.isEmpty()) return
+        this.gallery = gallery
+        returnToSource = true
+        visible = true
+    }
+
+    fun close(flyBack: Boolean) {
+        returnToSource = flyBack
+        visible = false
+    }
+
+    suspend fun animate() {
         if (visible) {
-            progress.animateTo(1f, spring(0.84f, 380f, 0.001f))
-        } else if (progress.value > 0f) {
-            progress.animateTo(0f, spring(0.9f, 440f, 0.001f))
+            progress.animateTo(1f, spring(0.95f, 380f, 0.001f))
+        } else {
+            progress.animateTo(0f, spring(1f, 440f, 0.001f))
+            gallery = null
         }
     }
-    val active by remember(visible, kept) { derivedStateOf { kept != null && (visible || progress.value > 0.004f) } }
-    LaunchedEffect(active, kept?.originKey) {
-        onHiddenKeyChanged(if (active) kept?.originKey?.ifEmpty { null } else null)
-    }
-    if (!active || kept == null) return
-    WholeGallery(kept, visible, { progress.value }, onClose)
 }
 
 @Composable
-private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: () -> Float, onClose: () -> Unit) {
+internal fun PhotoGalleryViewer(motion: GalleryMotion) {
+    val gallery = motion.gallery ?: return
+    LaunchedEffect(motion.visible, gallery) { motion.animate() }
+    key(gallery) { WholeGallery(gallery, motion) }
+}
+
+@Composable
+private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val initial = gallery.start.coerceIn(0, (gallery.items.size - 1).coerceAtLeast(0))
+    val initial = gallery.start.coerceIn(gallery.items.indices)
     val pager = rememberPagerState(initialPage = initial, pageCount = { gallery.items.size })
-    var pageZoom by remember(gallery) { mutableFloatStateOf(1f) }
-    val dragY = remember(gallery) { Animatable(0f) }
-    var measuredRatio by remember(gallery) { mutableFloatStateOf(0f) }
-    var dismissStartDragY by remember(gallery) { mutableFloatStateOf(0f) }
-    var dismissStartScale by remember(gallery) { mutableFloatStateOf(1f) }
+    val visible = motion.visible
+    val zoomed = remember { mutableStateOf(false) }
+    val dragY = remember { mutableStateOf(0f) }
+    var dragReturn by remember { mutableStateOf<Job?>(null) }
+    var returning by remember { mutableStateOf(false) }
     val dismissDistPx = with(density) { 110.dp.toPx() }
+    val dismissSpeedPx = with(density) { 900.dp.toPx() }
     val fadeRangePx = with(density) { 260.dp.toPx() }
-
-    LaunchedEffect(pager.currentPage) { pageZoom = 1f }
-
-    // Capture the exact dragged position when close begins so the hero flies back in one continuous arc.
-    LaunchedEffect(visible) {
-        if (!visible) {
-            val curDrag = dragY.value
-            dismissStartDragY = curDrag
-            dismissStartScale = lerp(1f, 0.82f, (abs(curDrag) / fadeRangePx).coerceIn(0f, 1f))
-        } else {
-            dismissStartDragY = 0f
-            dismissStartScale = 1f
-            dragY.snapTo(0f)
+    val origin = gallery.flightOrigin
+    val interactive by remember { derivedStateOf { motion.visible && motion.progress.value >= 0.995f } }
+    val close = {
+        if (motion.visible) {
+            returning = origin != null && pager.currentPage == initial &&
+                !pager.isScrollInProgress && !zoomed.value
+            dragReturn?.cancel()
+            motion.close(returning)
         }
     }
-    BackHandler(visible, onClose)
+    BackHandler(onBack = close)
 
-    val origin = gallery.origin
-    val initialItem = gallery.items[initial]
-    val hasHero = origin != null && origin.width > 1f && origin.height > 1f && pager.currentPage == initial && pageZoom <= 1.02f
-    val flying by remember(hasHero, visible) { derivedStateOf { hasHero && (!visible || openProgress() < 0.995f) } }
-
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val screenW = with(density) { maxWidth.toPx() }
-        val screenH = with(density) { maxHeight.toPx() }
-
-        // Black scrim driven purely in graphicsLayer.
+    Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer {
-                    val p = openProgress()
-                    val dragP = if (visible) (abs(dragY.value) / fadeRangePx).coerceIn(0f, 1f) else (abs(dismissStartDragY) / fadeRangePx).coerceIn(0f, 1f) * p
-                    alpha = (p * (1f - dragP * 0.72f)).coerceIn(0f, 1f)
+                    val p = motion.progress.value
+                    val drag = (abs(dragY.value) / fadeRangePx).coerceIn(0f, 1f)
+                    alpha = (p * (1f - drag * 0.72f)).coerceIn(0f, 1f)
                 }
                 .background(Color.Black),
         )
 
-        // Interactive swipeable/zoomable pager (visible once hero lands, hidden cleanly while hero is in flight).
         Box(
             Modifier.fillMaxSize()
-                .graphicsLayer {
-                    if (flying) {
-                        alpha = 0f
-                    } else {
-                        val p = openProgress()
-                        val dragP = (abs(dragY.value) / fadeRangePx).coerceIn(0f, 1f)
-                        val dragScale = lerp(1f, 0.82f, dragP)
-                        val s = if (hasHero) dragScale else lerp(0.86f, 1f, p) * dragScale
-                        scaleX = s
-                        scaleY = s
-                        translationY = dragY.value
-                        alpha = p.coerceIn(0f, 1f)
-                    }
-                }
-                .pointerInput(gallery, pageZoom, visible) {
-                    if (!visible) return@pointerInput
+                .pointerInput(motion, interactive) {
+                    if (!interactive) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        if (pageZoom > 1.02f) return@awaitEachGesture
-                        val touchSlop = viewConfiguration.touchSlop
+                        if (zoomed.value || pager.isScrollInProgress) return@awaitEachGesture
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
-                        var lockedVertical = false
-                        var decided = false
-                        var totalX = 0f
-                        var totalY = 0f
+                        var dragging = false
+                        var distance = Offset.Zero
                         while (true) {
                             val event = awaitPointerEvent()
                             if (event.changes.count { it.pressed } > 1) break
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
-                                if (lockedVertical) {
-                                    val vy = tracker.calculateVelocity().y
-                                    if (abs(dragY.value) > dismissDistPx || abs(vy) > 900f) {
-                                        onClose()
-                                    } else {
-                                        scope.launch { dragY.animateTo(0f, spring(0.82f, 460f)) }
-                                    }
-                                }
+                                if (dragging && (abs(dragY.value) > dismissDistPx ||
+                                            abs(tracker.calculateVelocity().y) > dismissSpeedPx)) close()
                                 break
                             }
-                            tracker.addPosition(change.uptimeMillis, change.position)
                             val delta = change.position - change.previousPosition
-                            totalX += delta.x
-                            totalY += delta.y
-                            if (!decided && (abs(totalX) > touchSlop || abs(totalY) > touchSlop)) {
-                                decided = true
-                                lockedVertical = abs(totalY) > abs(totalX) * 1.25f
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            if (!dragging) {
+                                distance += delta
+                                if (abs(distance.x) > viewConfiguration.touchSlop &&
+                                    abs(distance.y) <= abs(distance.x) * 1.25f) break
+                                if (abs(distance.y) <= viewConfiguration.touchSlop) continue
+                                dragReturn?.cancel()
+                                dragging = true
                             }
-                            if (lockedVertical) {
-                                scope.launch { dragY.snapTo(dragY.value + delta.y) }
-                                change.consume()
+                            dragY.value += delta.y
+                            change.consume()
+                        }
+                        if (dragging && motion.visible) {
+                            dragReturn = scope.launch {
+                                Animatable(dragY.value).animateTo(0f, spring(0.88f, 460f)) { dragY.value = value }
                             }
                         }
                     }
@@ -266,60 +264,39 @@ private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: () ->
         ) {
             HorizontalPager(
                 state = pager,
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = visible && pageZoom <= 1.02f && abs(dragY.value) < 6f,
-                beyondViewportPageCount = 1,
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val p = motion.progress.value
+                    val flying = origin != null && (returning || visible && p < 1f)
+                    if (flying) {
+                        scaleX = 1f
+                        scaleY = 1f
+                        translationY = 0f
+                        alpha = 1f
+                    } else {
+                        val dragScale = photoDragScale(dragY.value, fadeRangePx)
+                        val s = lerp(0.94f, 1f, p) * dragScale
+                        scaleX = s
+                        scaleY = s
+                        translationY = dragY.value
+                        alpha = p.coerceIn(0f, 1f)
+                    }
+                },
+                userScrollEnabled = interactive && !zoomed.value && abs(dragY.value) < 6f,
             ) { page ->
-                val item = gallery.items[page]
+                val flyingPhoto = page == initial && origin != null && (visible || returning)
                 ZoomablePhotoPage(
-                    item = item,
+                    item = gallery.items[page],
                     active = page == pager.currentPage,
-                    onRatioMeasured = { r -> if (page == initial && r > 0f) measuredRatio = r },
-                    onZoomChanged = { if (page == pager.currentPage) pageZoom = it },
-                    onTap = onClose,
-                )
-            }
-        }
-
-        // Dedicated rect-to-rect hero layer driven inside layout/graphicsLayer (zero recomposition per frame).
-        if (flying && origin != null) {
-            val itemRatio = when {
-                measuredRatio > 0f -> measuredRatio
-                initialItem.width > 0 && initialItem.height > 0 -> initialItem.width / initialItem.height.toFloat()
-                else -> origin.width / origin.height
-            }.coerceIn(0.25f, 4f)
-            val screenRatio = (screenW / screenH).coerceAtLeast(0.1f)
-            val fittedW = if (itemRatio >= screenRatio) screenW else screenH * itemRatio
-            val fittedH = if (itemRatio >= screenRatio) screenW / itemRatio else screenH
-
-            val endScale = if (visible) 1f else dismissStartScale
-            val endW = fittedW * endScale
-            val endH = fittedH * endScale
-            val endLeft = (screenW - endW) / 2f
-            val endTop = (screenH - endH) / 2f + if (visible) 0f else dismissStartDragY
-
-            Box(
-                Modifier
-                    .layout { measurable, constraints ->
-                        val t = openProgress().coerceIn(0f, 1.04f)
-                        val curW = lerp(origin.width, endW, t).roundToInt().coerceAtLeast(1)
-                        val curH = lerp(origin.height, endH, t).roundToInt().coerceAtLeast(1)
-                        val curLeft = lerp(origin.left, endLeft, t).roundToInt()
-                        val curTop = lerp(origin.top, endTop, t).roundToInt()
-                        val placeable = measurable.measure(Constraints.fixed(curW, curH))
-                        layout(constraints.maxWidth, constraints.maxHeight) {
-                            placeable.placeWithLayer(curLeft, curTop) {
-                                clip = true
-                                shape = RoundedCornerShape(lerp(gallery.originCornerDp, 0f, openProgress().coerceIn(0f, 1f)).dp)
-                            }
-                        }
-                    },
-            ) {
-                AsyncImage(
-                    rememberPicture(initialItem.address),
-                    null,
-                    Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
+                    interactive = interactive,
+                    origin = origin.takeIf { flyingPhoto },
+                    returning = returning,
+                    originCornerDp = gallery.originCornerDp,
+                    originCropped = gallery.originCropped,
+                    flightProgress = { motion.progress.value },
+                    flightDrag = { dragY.value },
+                    fadeRangePx = fadeRangePx,
+                    onZoomChanged = { if (page == pager.currentPage) zoomed.value = it },
+                    onTap = close,
                 )
             }
         }
@@ -330,8 +307,8 @@ private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: () ->
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .graphicsLayer {
-                    val p = openProgress()
-                    val dragP = if (visible) (abs(dragY.value) / fadeRangePx).coerceIn(0f, 1f) else (abs(dismissStartDragY) / fadeRangePx).coerceIn(0f, 1f) * p
+                    val p = motion.progress.value
+                    val dragP = (abs(dragY.value) / fadeRangePx).coerceIn(0f, 1f)
                     alpha = (p * (1f - dragP * 2.5f)).coerceIn(0f, 1f)
                 },
             Arrangement.SpaceBetween,
@@ -339,7 +316,7 @@ private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: () ->
         ) {
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(role = Role.Button, onClick = onClose)
+                    .clickable(role = Role.Button, onClick = close)
                     .semantics { contentDescription = "Close" },
                 Alignment.Center,
             ) {
@@ -387,123 +364,188 @@ private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: () ->
 private fun ZoomablePhotoPage(
     item: PhotoItem,
     active: Boolean,
-    onRatioMeasured: (Float) -> Unit,
-    onZoomChanged: (Float) -> Unit,
+    interactive: Boolean,
+    origin: Rect?,
+    returning: Boolean,
+    originCornerDp: Float,
+    originCropped: Boolean,
+    flightProgress: () -> Float,
+    flightDrag: () -> Float,
+    fadeRangePx: Float,
+    onZoomChanged: (Boolean) -> Unit,
     onTap: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val zoom = remember(item) { Animatable(1f) }
-    var shift by remember(item) { mutableStateOf(Offset.Zero) }
+    var transform by remember(item) { mutableStateOf(PhotoTransform()) }
+    var zoomAnimation by remember(item) { mutableStateOf<Job?>(null) }
     var resolved by remember(item) { mutableStateOf(if (item.secret) null else item.address) }
     var fullRes by remember(item) { mutableStateOf<String?>(null) }
+    var ratio by remember(item) {
+        mutableStateOf(if (item.width > 0 && item.height > 0) item.width.toFloat() / item.height else 0f)
+    }
 
     LaunchedEffect(item) {
-        if (item.secret && resolved == null) {
+        if (item.secret) {
             resolved = context.orbit.messenger.media(item.chatId, item.messageId)?.let { "file://$it" }.orEmpty()
-        } else if (!item.secret && item.chatId.isNotEmpty() && item.messageId.isNotEmpty() && !item.address.startsWith("file://")) {
-            // Upgrade open-chat photos silently to their highest-resolution file (PlayableUrl / PreviewUrlLarge).
+        } else if (item.chatId.isNotEmpty() && item.messageId.isNotEmpty() && !item.address.startsWith("file://")) {
             val fetched = context.orbit.messenger.file(item.chatId, item.messageId).path
             if (fetched != null) fullRes = "file://$fetched"
         }
     }
     LaunchedEffect(active) {
-        if (!active && zoom.value > 1f) {
-            zoom.snapTo(1f)
-            shift = Offset.Zero
+        if (!active) {
+            zoomAnimation?.cancel()
+            transform = PhotoTransform()
+        } else {
+            onZoomChanged(transform.scale > 1f)
         }
-    }
-
-    fun held(at: Offset, scale: Float, size: IntSize): Offset {
-        val x = size.width * (scale - 1f) / 2
-        val y = size.height * (scale - 1f) / 2
-        return Offset(at.x.coerceIn(-x, x), at.y.coerceIn(-y, y))
     }
 
     val url = resolved
     Box(
         Modifier.fillMaxSize()
-            .pointerInput(item) {
+            .pointerInput(item, interactive, active, url) {
+                if (!interactive || !active) return@pointerInput
                 detectTapGestures(
                     onTap = { onTap() },
                     onDoubleTap = { at ->
-                        scope.launch {
-                            val closer = zoom.value < 1.5f
-                            val target = if (closer) 2.8f else 1f
-                            shift = if (closer) held((Offset(size.width / 2f, size.height / 2f) - at) * 1.8f, target, size) else Offset.Zero
-                            onZoomChanged(target)
-                            zoom.animateTo(target, spring(0.85f, 320f))
+                        if (url.isNullOrEmpty()) return@detectTapGestures
+                        zoomAnimation?.cancel()
+                        val start = transform
+                        val target = if (start.scale < 1.5f) 2.8f else 1f
+                        val viewport = size.toSize()
+                        val fit = fittedPhoto(viewport, ratio)
+                        val displacement = at - viewport.center
+                        val photoPoint = (displacement - start.shift) / start.scale
+                        val tappedPicture = photoPoint.coerceTo(fit.width / 2f, fit.height / 2f)
+                        val anchor = tappedPicture * start.scale + start.shift
+                        onZoomChanged(true)
+                        zoomAnimation = scope.launch {
+                            Animatable(0f).animateTo(1f, spring(0.93f, 420f)) {
+                                val s = lerp(start.scale, target, value.coerceIn(0f, 1f))
+                                transform = keepPhotoInView(s, anchor - tappedPicture * s, viewport, fit)
+                            }
+                            onZoomChanged(transform.scale > 1f)
                         }
                     },
                 )
             }
-            // One finger turns the page or drags to dismiss when zoomed out. Two fingers, or one on a zoomed photo, pan/zoom the photo.
-            .pointerInput(item) {
+            .pointerInput(item, interactive, active, url) {
+                if (!interactive || !active || url.isNullOrEmpty()) return@pointerInput
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    var scale = zoom.value
-                    do {
+                    val viewport = size.toSize()
+                    var panDistance = Offset.Zero
+                    var moving = false
+                    while (true) {
                         val event = awaitPointerEvent()
                         val fingers = event.changes.count { it.pressed }
-                        if (fingers >= 2 || fingers == 1 && scale > 1.02f) {
-                            val middle = event.calculateCentroid(useCurrent = false)
-                            val before = scale
-                            scale = (scale * event.calculateZoom()).coerceIn(1f, CLOSEST)
-                            if (middle != Offset.Unspecified) {
-                                val from = middle - Offset(size.width / 2f, size.height / 2f)
-                                shift = held(from - (from - shift) * (scale / before) + event.calculatePan(), scale, size)
-                            }
-                            val now = scale
-                            scope.launch { zoom.snapTo(now) }
-                            onZoomChanged(now)
-                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        if (fingers == 0) break
+                        if (fingers < 2 && transform.scale <= 1f) continue
+                        val middle = event.calculateCentroid(useCurrent = false)
+                        if (middle == Offset.Unspecified || event.changes.none { it.positionChanged() }) continue
+                        val pan = event.calculatePan()
+                        if (!moving) {
+                            panDistance += pan
+                            if (fingers == 1 && panDistance.getDistance() < viewConfiguration.touchSlop) continue
+                            moving = true
                         }
-                    } while (event.changes.any { it.pressed })
+                        zoomAnimation?.cancel()
+                        val before = transform
+                        val s = (before.scale * event.calculateZoom()).coerceIn(1f, CLOSEST)
+                        val anchor = middle - viewport.center
+                        val shift = anchor - (anchor - before.shift) * (s / before.scale) + pan
+                        transform = keepPhotoInView(s, shift, viewport, fittedPhoto(viewport, ratio))
+                        onZoomChanged(s > 1f)
+                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                    }
                 }
             },
         Alignment.Center,
     ) {
-        val layerMod = Modifier.fillMaxSize().graphicsLayer {
-            scaleX = zoom.value
-            scaleY = zoom.value
-            translationX = shift.x
-            translationY = shift.y
-        }
         when {
             url == null -> Text("Opening…", style = Type.subhead, color = Color.White.copy(alpha = 0.7f))
             url.isEmpty() -> Text("Can't open this photo right now", style = Type.subhead, color = Color.White.copy(alpha = 0.7f))
-            else -> {
-                // Base image stays visible while full-res loads seamlessly over it (zero blank flash).
+            else -> Box(
+                Modifier.fillMaxSize().drawWithCache {
+                    val viewport = size
+                    val corners = Path()
+                    val cornerPx = originCornerDp.dp.toPx()
+                    onDrawWithContent {
+                        val p = flightProgress().coerceIn(0f, 1f)
+                        val fit = fittedPhoto(viewport, ratio)
+                        if (origin != null && (returning || p < 1f)) {
+                            val drag = flightDrag()
+                            val photoScale = photoDragScale(drag, fadeRangePx)
+                            val destination = Rect(viewport.center + Offset(0f, drag) -
+                                Offset(fit.width, fit.height) * (photoScale / 2f), fit * photoScale)
+                            val rect = lerp(origin, destination, p)
+                            val startScale = if (originCropped) max(origin.width / fit.width, origin.height / fit.height)
+                                else min(origin.width / fit.width, origin.height / fit.height)
+                            val s = lerp(startScale, photoScale, p)
+                            val shift = rect.center - viewport.center
+                            corners.reset()
+                            corners.addRoundRect(RoundRect(rect, CornerRadius(lerp(cornerPx, 0f, p))))
+                            clipPath(corners) {
+                                translate(shift.x, shift.y) {
+                                    scale(s, s, viewport.center) { this@onDrawWithContent.drawContent() }
+                                }
+                            }
+                        } else {
+                            val (s, shift) = transform
+                            translate(shift.x, shift.y) {
+                                scale(s, s, viewport.center) { this@onDrawWithContent.drawContent() }
+                            }
+                        }
+                    }
+                },
+            ) {
                 AsyncImage(
                     remember(url) {
-                        ImageRequest.Builder(context).data(url).size(Size.ORIGINAL).precision(Precision.EXACT)
+                        ImageRequest.Builder(context).data(url).size(CoilSize.ORIGINAL).precision(Precision.EXACT)
+                            .placeholderMemoryCacheKey(url.substringBefore('?'))
                             .memoryCacheKey("whole ${url.substringBefore('?')}").build()
                     },
                     "Photo",
-                    layerMod,
+                    Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit,
                     onSuccess = { state ->
-                        val sz = state.painter.intrinsicSize
-                        if (sz.width > 0f && sz.height > 0f) onRatioMeasured(sz.width / sz.height)
+                        val dimensions = state.painter.intrinsicSize
+                        if (dimensions.width > 0f && dimensions.height > 0f) ratio = dimensions.width / dimensions.height
                     },
                 )
                 val hd = fullRes
                 if (!hd.isNullOrEmpty() && hd != url) {
                     AsyncImage(
                         remember(hd) {
-                            ImageRequest.Builder(context).data(hd).size(Size.ORIGINAL).precision(Precision.EXACT)
+                            ImageRequest.Builder(context).data(hd).size(CoilSize.ORIGINAL).precision(Precision.EXACT)
                                 .memoryCacheKey("hd $hd").build()
                         },
                         null,
-                        layerMod,
+                        Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit,
-                        onSuccess = { state ->
-                            val sz = state.painter.intrinsicSize
-                            if (sz.width > 0f && sz.height > 0f) onRatioMeasured(sz.width / sz.height)
-                        },
                     )
                 }
             }
         }
     }
 }
+
+private data class PhotoTransform(val scale: Float = 1f, val shift: Offset = Offset.Zero)
+
+private fun fittedPhoto(viewport: Size, ratio: Float): Size {
+    if (ratio <= 0f) return viewport
+    val width = min(viewport.width, viewport.height * ratio)
+    return Size(width, width / ratio)
+}
+
+private fun keepPhotoInView(scale: Float, shift: Offset, viewport: Size, photo: Size): PhotoTransform {
+    val x = ((photo.width * scale - viewport.width) / 2f).coerceAtLeast(0f)
+    val y = ((photo.height * scale - viewport.height) / 2f).coerceAtLeast(0f)
+    return PhotoTransform(scale, shift.coerceTo(x, y))
+}
+
+private fun Offset.coerceTo(x: Float, y: Float) = Offset(this.x.coerceIn(-x, x), this.y.coerceIn(-y, y))
+
+private fun photoDragScale(drag: Float, range: Float): Float = lerp(1f, 0.82f, (abs(drag) / range).coerceIn(0f, 1f))
