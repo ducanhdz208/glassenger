@@ -215,6 +215,40 @@ class LoginPageTest {
         assertEquals("www.facebook.com/messages/t", LoginPage.plain("https://www.facebook.com/messages/t/1234?token=secret"))
         assertEquals("www.facebook.com/checkpoint/#", LoginPage.plain("https://www.facebook.com/checkpoint/1501092823525282/?next=x"))
     }
+
+    @Test
+    fun `only Meta login hosts stay inside the login view`() {
+        for (url in listOf(
+            "https://www.facebook.com/messages/",
+            "https://web.facebook.com/two_step_verification/two_factor",
+            "https://facebook.com/login.php",
+            "https://auth.meta.com/verify",
+            "https://accountscenter.meta.com/two_factor",
+            "https://meta.com/",
+            "https://www.messenger.com/t/123",
+            "https://messenger.com/",
+        )) assertTrue(url, LoginPage.mayStay(url))
+
+        for (url in listOf(
+            "http://www.facebook.com/login.php",
+            "https://facebook.com.example.com/",
+            "https://notmeta.com/",
+            "https://example.com/",
+            "javascript:alert(1)",
+            "about:blank",
+            "",
+        )) assertFalse(url, LoginPage.mayStay(url))
+    }
+
+    @Test
+    fun `cookies from facebook subdomains merge without dropping valid values`() {
+        val merged = LoginPage.cookies(
+            "datr=abc; c_user=123; broken",
+            "xs=tok=en; c_user=; sb=xyz",
+            null,
+        )
+        assertEquals(mapOf("datr" to "abc", "c_user" to "123", "xs" to "tok=en", "sb" to "xyz"), merged)
+    }
 }
 
 class PresenceTest {

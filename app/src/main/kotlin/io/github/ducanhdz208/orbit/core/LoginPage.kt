@@ -21,6 +21,32 @@ object LoginPage {
         return first !in questions
     }
 
+    /** Hosts that belong to Facebook / Meta's own login and verification flow. */
+    private val allowedHosts = listOf("facebook.com", "meta.com", "messenger.com")
+
+    /** Whether [url] should stay inside the login WebView instead of opening an external browser. */
+    fun mayStay(url: String): Boolean {
+        val uri = parse(url) ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        return uri.scheme == "https" && allowedHosts.any { host == it || host.endsWith(".$it") }
+    }
+
+    /** Parses and merges `Cookie` header strings from Facebook subdomains without dropping valid values. */
+    fun cookies(vararg headers: String?): Map<String, String> {
+        val merged = LinkedHashMap<String, String>()
+        for (header in headers) {
+            if (header.isNullOrBlank()) continue
+            for (entry in header.split(';')) {
+                val pair = entry.trim().split('=', limit = 2)
+                if (pair.size != 2) continue
+                val name = pair[0].trim()
+                val value = pair[1].trim()
+                if (name.isNotEmpty() && value.isNotEmpty()) merged[name] = value
+            }
+        }
+        return merged
+    }
+
     /** The address without anything personal, for the technical log. */
     fun plain(url: String): String {
         val uri = parse(url) ?: return "?"

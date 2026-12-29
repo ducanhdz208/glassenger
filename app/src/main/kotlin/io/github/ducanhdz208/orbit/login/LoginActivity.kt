@@ -3,9 +3,12 @@ package io.github.ducanhdz208.orbit.login
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -74,8 +77,16 @@ class LoginActivity : ComponentActivity() {
             settings.userAgentString = Engine.browser()
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            // Facebook serves its page for computers here. This makes it as wide as the phone.
-            settings.useWideViewPort = false
+            // Facebook serves its desktop page here; wide viewport + overview mode fits modals on the phone screen.
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.javaScriptCanOpenWindowsAutomatically = true
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            webChromeClient = WebChromeClient()
             webViewClient = Guide()
         }
         setContent {
@@ -113,27 +124,41 @@ class LoginActivity : ComponentActivity() {
         // The login lives on in the engine alone, and there encrypted.
         CookieManager.getInstance().removeAllCookies(null)
         WebStorage.getInstance().deleteAllData()
+        (page.parent as? ViewGroup)?.removeView(page)
         page.destroy()
         super.onDestroy()
     }
 
     private inner class Guide : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (!request.isForMainFrame || isFacebook(request.url)) return false
-            if (request.url.scheme == "https") runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
+            if (!request.isForMainFrame || LoginPage.mayStay(request.url.toString())) return false
+            if (request.url.scheme == "https") try { startActivity(Intent(Intent.ACTION_VIEW, request.url)) } catch (_: Exception) {}
             return true
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = look(url)
 
         override fun onPageFinished(view: WebView, url: String) = look(url)
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) orbit.note("Login page error ${error.errorCode}: ${LoginPage.plain(request.url.toString())}")
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            orbit.note("Login page: renderer gone (crash=${detail.didCrash()})")
+            finish()
+            return true
+        }
     }
 
     /** The login is complete once Facebook lets somebody in and does not ask anything any more. */
     private fun look(url: String) {
         if (done) return
-        val cookies = CookieManager.getInstance().getCookie("https://www.facebook.com").orEmpty().split(';')
-            .mapNotNull { it.trim().split('=', limit = 2).takeIf { pair -> pair.size == 2 }?.let { (name, value) -> name to value } }.toMap()
+        val jar = CookieManager.getInstance()
+        val cookies = LoginPage.cookies(
+            jar.getCookie("https://www.facebook.com"),
+            if (LoginPage.mayStay(url)) jar.getCookie(url) else null,
+        )
         val missing = NEEDED.filter { cookies[it].isNullOrEmpty() }
         val where = "Login page: ${LoginPage.plain(url)}, missing ${missing.ifEmpty { "nothing" }}"
         if (where != seen) orbit.note(where)
@@ -145,11 +170,6 @@ class LoginActivity : ComponentActivity() {
             cookies.getValue("c_user"), Json.encodeToString(MapSerializer(String.serializer(), String.serializer()), cookies), intent.getBooleanExtra(ADDING, false),
         )
         finish()
-    }
-
-    private fun isFacebook(uri: Uri): Boolean {
-        val host = uri.host ?: return false
-        return uri.scheme == "https" && (host == "facebook.com" || host.endsWith(".facebook.com"))
     }
 
     companion object {
