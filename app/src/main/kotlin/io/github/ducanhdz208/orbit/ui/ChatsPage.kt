@@ -9,7 +9,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -64,6 +66,7 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Link
+import io.github.ducanhdz208.orbit.core.MessageHit
 import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
@@ -76,6 +79,7 @@ import io.github.ducanhdz208.orbit.ui.parts.rememberNow
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -94,6 +98,7 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
     val account = app.accounts.seat.collectAsStateWithLifecycle().value.key
     val list = rememberLazyListState()
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
+    var asideOpen by remember { mutableStateOf(false) }
     val now = rememberNow()
     val unread = remember(chats) { chats.orEmpty().count { it.unread } }
     val shown = remember(chats, filter) {
@@ -125,8 +130,9 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
             LockedCard(Modifier.animateItem().padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 4.dp)) { app.settings.update { it.copy(pinLater = it.pinLater + account) } }
         }
         if (!chats.isNullOrEmpty()) item("filters") {
-            Row(Modifier.animateItem().selectableGroup().padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.animateItem().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
                 for (one in Filter.entries) Chip(if (one == Filter.UNREAD && unread > 0) "Unread $unread" else one.label, one == filter) { filter = one }
+                Chip("Archived & Requests", false) { asideOpen = true }
             }
         }
         if (chats != null && shown.isEmpty()) item("empty") {
@@ -143,15 +149,133 @@ fun ChatsPage(chats: List<Chat>?, onOpen: (Chat) -> Unit) {
         rows(shown, onOpen)
     }
     }
+    AsideSheet(asideOpen, { asideOpen = false }) { chat -> asideOpen = false; onOpen(chat) }
 }
 
-/** What a search has found. */
+private enum class AsideTab(val key: String, val label: String) { REQUESTS("requests", "Requests"), ARCHIVED("archived", "Archived"), SPAM("spam", "Spam") }
+
+/** Message requests, spam, and archived chats. */
 @Composable
-fun SearchPage(found: List<Chat>, modifier: Modifier = Modifier, onOpen: (Chat) -> Unit) {
+private fun AsideSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> Unit) {
+    val context = LocalContext.current
+    val messenger = context.orbit.messenger
+    val palette = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var tab by remember { mutableStateOf(AsideTab.REQUESTS) }
+    var items by remember { mutableStateOf<List<Chat>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    val zone = remember { ZoneId.systemDefault() }
+
+    LaunchedEffect(shown, tab) {
+        if (!shown) return@LaunchedEffect
+        loading = true
+        items = messenger.aside()
+        messenger.fetchAside(tab.key, more = false)
+        items = messenger.aside()
+        loading = false
+    }
+
+    SheetOver(shown, onClose) {
+        val visible = remember(items, tab) { items.filter { it.folder == tab.key } }
+        Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp)) {
+            Text("Other chats", Modifier.padding(horizontal = 20.dp), Type.headline)
+            Row(Modifier.padding(horizontal = 16.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
+                for (t in AsideTab.entries) {
+                    val count = items.count { it.folder == t.key }
+                    Chip(if (count > 0) "${t.label} $count" else t.label, t == tab) { tab = t }
+                }
+            }
+            if (loading && visible.isEmpty()) {
+                Text("Loading…", Modifier.fillMaxWidth().padding(28.dp), Type.subhead, palette.secondary, TextAlign.Center)
+            } else if (visible.isEmpty()) {
+                Text("Nothing in ${tab.label.lowercase()}", Modifier.fillMaxWidth().padding(28.dp), Type.subhead, palette.secondary, TextAlign.Center)
+            } else {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
+                    items(visible, { it.id }) { chat ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(chat) }.padding(horizontal = 18.dp, vertical = 10.dp),
+                            Arrangement.spacedBy(12.dp),
+                            Alignment.CenterVertically,
+                        ) {
+                            LiveOrb(chat, 46.dp, rememberNow())
+                            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                                Text(chat.title, style = Type.subheadStrong, maxLines = 1)
+                                if (chat.line.isNotEmpty()) Text(chat.line, style = Type.footnote, color = palette.secondary, maxLines = 1)
+                                else Text(Talk.shortTime(chat.activity, zone, LocalDate.now(zone)), style = Type.footnote, color = palette.secondary)
+                            }
+                            if (tab == AsideTab.REQUESTS || tab == AsideTab.SPAM) {
+                                Box(
+                                    Modifier.clip(Capsule()).background(palette.accentBrush).clickable(role = Role.Button) {
+                                        scope.launch {
+                                            messenger.acceptRequest(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                                            items = messenger.aside()
+                                        }
+                                    }.padding(horizontal = 14.dp, vertical = 7.dp),
+                                ) { Text("Accept", style = Type.footnoteStrong, color = palette.onAccent) }
+                            } else if (tab == AsideTab.ARCHIVED) {
+                                Box(
+                                    Modifier.clip(Capsule()).background(palette.fill).clickable(role = Role.Button) {
+                                        scope.launch {
+                                            messenger.archive(chat.id, false)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                                            items = messenger.aside()
+                                        }
+                                    }.padding(horizontal = 14.dp, vertical = 7.dp),
+                                ) { Text("Unarchive", style = Type.footnoteStrong) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What a search has found: matching chats and matching messages. */
+@Composable
+fun SearchPage(found: List<Chat>, query: String, allChats: List<Chat>, modifier: Modifier = Modifier, onOpen: (Chat) -> Unit) {
+    val messenger = LocalContext.current.orbit.messenger
+    val palette = LocalPalette.current
+    var hits by remember { mutableStateOf<List<MessageHit>>(emptyList()) }
+    val trimmed = query.trim()
+    LaunchedEffect(trimmed) {
+        if (trimmed.length < 2) {
+            hits = emptyList()
+            return@LaunchedEffect
+        }
+        delay(250)
+        hits = messenger.searchMessages(trimmed, limit = 30)
+    }
+    val byId = remember(allChats) { allChats.associateBy { it.id } }
+    val zone = remember { ZoneId.systemDefault() }
     LazyColumn(modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = PaddingValues(top = topRoom(), bottom = bottomRoom())) {
         item("title") { PageTitle("Search", Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
-        if (found.isEmpty()) item("empty") { Text("Nobody by that name", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = LocalPalette.current.secondary) }
+        if (found.isEmpty() && hits.isEmpty()) item("empty") {
+            Text(if (trimmed.length < 2) "Nobody by that name" else "Nothing found", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = palette.secondary)
+        }
         rows(found, onOpen)
+        if (hits.isNotEmpty()) {
+            item("msg-head") {
+                Text("Messages", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), Type.title3)
+            }
+            items(hits, { "${it.chat}:${it.id}" }) { hit ->
+                val target = byId[hit.chat] ?: Chat(hit.chat)
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(target) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    Arrangement.spacedBy(12.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    LiveOrb(target, 42.dp, rememberNow())
+                    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                            Text(target.title, Modifier.weight(1f, fill = false), Type.subheadStrong, maxLines = 1)
+                            Text(Talk.shortTime(hit.ts, zone, LocalDate.now(zone)), style = Type.caption, color = palette.secondary)
+                        }
+                        val line = if (hit.sender.isNotEmpty() && target.group) "${hit.sender}: ${hit.text}" else hit.text
+                        Text(line, style = Type.footnote, color = palette.secondary, maxLines = 2)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -9,6 +9,7 @@ require (
 	go.mau.fi/mautrix-meta v0.2612.0
 	go.mau.fi/util v0.12.0
 	go.mau.fi/whatsmeow v0.0.0-20261216125811-64f1e9c15737
+	golang.org/x/text v0.45.0
 	google.golang.org/protobuf v1.36.12
 )
 
@@ -56,7 +57,6 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/tools v0.54.0 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect

@@ -89,6 +89,9 @@ func openStore(dir string) (*archive, error) {
 	if err == nil {
 		_, err = db.Exec(moved)
 	}
+	if err == nil {
+		_, err = db.Exec(manageSchema)
+	}
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("could not prepare the database: %w", err)
@@ -140,6 +143,11 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_messages", "edited", "INTEGER NOT NULL DEFAULT 0"},
 	{"orbit_chats", "told_to", "INTEGER NOT NULL DEFAULT 0"}, // up to where Facebook knows that it was read
 	{"orbit_chats", "news", "INTEGER NOT NULL DEFAULT 0"},    // see unread.go
+	{"orbit_chats", "unread_mark", "INTEGER NOT NULL DEFAULT 0"}, // how far it had come when the person marked it as unread
+	{"orbit_chats", "archived_at", "INTEGER NOT NULL DEFAULT 0"}, // the same for the archive, see manage.go
+	{"orbit_chats", "left_at", "INTEGER NOT NULL DEFAULT 0"},     // when the person left this group
+	{"orbit_members", "admin", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_people", "blocked", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 // askAgain forgets once whom 0.2.0 and 0.2.1 had asked for a picture: they noted it even when no answer came.
@@ -238,6 +246,9 @@ type message struct {
 // put stores a message. A message that was sent from here comes back from Facebook with an ID of
 // its own; the two are recognised by their otid and become one.
 func put(tx *sql.Tx, self int64, m message) error {
+	if isGone(tx, m) {
+		return nil
+	}
 	m, stays, err := asItIs(tx, m)
 	if err != nil {
 		return err
@@ -406,6 +417,13 @@ type Chat struct {
 	Theme      string   `json:"theme,omitempty"` // its number, see themes.go
 	Close      float64  `json:"close"`           // how much was said there lately, see close.go
 	Seen       int64    `json:"seen"`            // when the other one was there the last time, as far as is known
+
+	// These are added by adorn, see manage.go.
+	Folder     string `json:"folder,omitempty"`     // the list beside the chats that it lies in
+	MutedUntil int64  `json:"mutedUntil,omitempty"` // -1 for ever
+	ReadTo     int64  `json:"readTo,omitempty"`
+	Left       bool   `json:"left,omitempty"`    // the person is not in this group any more
+	Blocked    bool   `json:"blocked,omitempty"` // by the person
 }
 
 type Message struct {
@@ -449,7 +467,9 @@ const lonely = `(c.folder = 'community' AND c.type IN (18, 21, 23, 27) OR c.fold
 // hidden folders hold message requests, spam, archived chats and old chats that were replaced by an encrypted one.
 const hidden = `('other', 'spam', 'pending', 'montage', 'hidden', 'legacy', 'disabled', 'blocked', 'community', 'restricted', 'archived', 'e2ee_cutover', 'e2ee_cutover_archived', 'e2ee_cutover_pending', 'e2ee_cutover_other', 'salsa_restricted', 'messenger_marketing_message')`
 
-func (s *archive) chats() ([]Chat, error) {
+func (s *archive) chats() ([]Chat, error) { return s.chatsWhere(listed) }
+
+func (s *archive) chatsWhere(which string) ([]Chat, error) {
 	close := s.closest(time.Now())
 	rows, err := s.db.Query(`
 		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.news > c.read_to, c.muted, c.pinned, c.emoji, c.theme_color, coalesce(nullif(c.theme, 0), ''), coalesce(f.name, ''), coalesce(f.picture, ''),
@@ -471,7 +491,7 @@ func (s *archive) chats() ([]Chat, error) {
 				SELECT id FROM orbit_messages WHERE chat = c.id ORDER BY ts DESC, id DESC LIMIT 1)
 			LEFT JOIN orbit_people lp ON lp.id = l.sender
 			LEFT JOIN orbit_members ln ON ln.chat = c.id AND ln.person = l.sender
-		WHERE (c.folder NOT IN `+hidden+` OR `+lonely+`) AND c.activity > 0
+		WHERE `+which+` AND c.activity > 0
 			AND NOT (c.type IN (17, 27) AND EXISTS (SELECT 1 FROM orbit_chats child WHERE child.parent = c.id)) -- the community itself is no chat
 		ORDER BY c.pinned = 0, c.activity DESC`, s.self)
 	if err != nil {

@@ -18,6 +18,7 @@ import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.MessageHit
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.core.Reacted
 import io.github.ducanhdz208.orbit.core.MessengerTheme
@@ -436,6 +437,63 @@ private class Pretend(
     override fun noPicture(chat: String, why: String) = Unit
     override suspend fun more() = Unit
     override suspend fun seen(chat: String) { chats.update { list -> list?.map { if (it.id == chat) it.copy(unread = false) else it } } }
+
+    private val asideChats = MutableStateFlow(
+        listOf(
+            Chat("990001", "Minh Anh", snippet = "Hey, are we in the same CS lab?", activity = now - 45 * minute, unread = true, folder = "requests"),
+            Chat("990002", "Old dorm group", snippet = "keys returned", activity = now - 12 * 60 * minute, group = true, folder = "archived"),
+        ),
+    )
+
+    override fun sendTyping(chat: String, on: Boolean) = Unit
+    override suspend fun markUnread(chat: String): String? {
+        chats.update { list -> list?.map { if (it.id == chat) it.copy(unread = true) else it } }
+        return null
+    }
+    override suspend fun archive(chat: String, away: Boolean): String? {
+        if (away) {
+            val moved = chats.value.orEmpty().firstOrNull { it.id == chat }?.copy(folder = "archived")
+            chats.update { list -> list?.filterNot { it.id == chat } }
+            if (moved != null) asideChats.update { list -> list.filterNot { it.id == chat } + moved }
+        } else {
+            val restored = asideChats.value.firstOrNull { it.id == chat }?.copy(folder = "")
+            asideChats.update { list -> list.filterNot { it.id == chat } }
+            if (restored != null) chats.update { list -> (list.orEmpty() + restored).sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
+        }
+        return null
+    }
+    override suspend fun deleteChat(chat: String): String? {
+        chats.update { list -> list?.filterNot { it.id == chat } }
+        asideChats.update { list -> list.filterNot { it.id == chat } }
+        said.update { it - chat }
+        return null
+    }
+    override suspend fun block(person: String, on: Boolean): String? {
+        chats.update { list -> list?.map { if (it.id == person) it.copy(blocked = on) else it } }
+        return null
+    }
+    override suspend fun leaveGroup(chat: String): String? {
+        chats.update { list -> list?.map { if (it.id == chat) it.copy(left = true) else it } }
+        return null
+    }
+    override suspend fun aside(): List<Chat> = asideChats.value
+    override suspend fun fetchAside(which: String, more: Boolean): String? = null
+    override suspend fun acceptRequest(chat: String): String? {
+        val accepted = asideChats.value.firstOrNull { it.id == chat }?.copy(folder = "")
+        asideChats.update { list -> list.filterNot { it.id == chat } }
+        if (accepted != null) chats.update { list -> (list.orEmpty() + accepted).sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
+        return null
+    }
+    override suspend fun searchMessages(words: String, chat: String, limit: Int): List<MessageHit> {
+        val q = words.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        return said.value.entries
+            .filter { chat.isEmpty() || it.key == chat }
+            .flatMap { (cid, list) -> list.filter { it.text.lowercase().contains(q) }.map { MessageHit(cid, it.id, it.sender, it.text, it.ts) } }
+            .sortedByDescending { it.ts }
+            .take(limit)
+    }
+
     override suspend fun logout() { loggedIn.value = false }
     override fun journal() = "Pretend"
 }

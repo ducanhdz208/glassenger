@@ -62,7 +62,7 @@ func (e *Engine) MuteFor(chat string, minutes int) error {
 	} else if minutes < 0 {
 		until = -1
 	}
-	return e.muteUntil(chat, until)
+	return e.MuteUntil(chat, until)
 }
 
 // ---- Mentions ----

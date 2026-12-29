@@ -55,6 +55,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+private data class HoldAction(val icon: ImageVector, val name: String, val on: Boolean = false, val danger: Boolean = false, val tap: () -> Unit)
+
 /** A line of the chat list under the finger, and where it lies on the screen. */
 @Immutable
 data class Held(val chat: Chat, val time: String, val place: Rect)
@@ -91,12 +93,31 @@ fun HeldChat(held: Held, onOpen: (Chat) -> Unit, onGone: () -> Unit) {
         ) { ChatLine(chat, held.time) }
         val gap = with(density) { 14.dp.roundToPx() }
         val end = WindowInsets.navigationBars.getBottom(density) + gap
-        Row(
+        val actions = buildList {
+            add(HoldAction(Icons.Pin, if (chat.pinned) "Unpin" else "Pin", chat.pinned) { leave { messenger.pin(chat.id, !chat.pinned) } })
+            add(HoldAction(Icons.Muted, if (chat.muted) "Unmute" else "Mute", chat.muted) {
+                leave { messenger.mute(chat.id, !chat.muted)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+            })
+            if (chat.unread) add(HoldAction(Icons.Check, "Read") { leave { messenger.seen(chat.id) } })
+            else add(HoldAction(Icons.MarkUnread, "Unread") {
+                leave { messenger.markUnread(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+            })
+            add(HoldAction(Icons.Call, "Call") { leave(); if (CallActivity.canCall(context, chat)) CallActivity.call(context, chat, video = false) else openInMessenger(context, chat) })
+            val archived = chat.folder == "archived"
+            add(HoldAction(Icons.Archive, if (archived) "Unarchive" else "Archive", archived) {
+                leave { messenger.archive(chat.id, !archived)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+            })
+            add(HoldAction(Icons.Trash, "Delete", danger = true) {
+                leave { messenger.deleteChat(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+            })
+        }
+        val rows = actions.chunked(3)
+        Column(
             Modifier.layout { measurable, constraints ->
                 val tiles = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                 layout(constraints.maxWidth, constraints.maxHeight) {
                     val below = held.place.bottom.roundToInt() + gap
-                    val y = if (below + tiles.height <= constraints.maxHeight - end) below else held.place.top.roundToInt() - gap - tiles.height
+                    val y = if (below + tiles.height <= constraints.maxHeight - end) below else (held.place.top.roundToInt() - gap - tiles.height).coerceAtLeast(gap)
                     tiles.placeWithLayer((constraints.maxWidth - tiles.width) / 2, y) {
                         val size = 0.72f + 0.28f * rise.value
                         scaleX = size
@@ -106,24 +127,32 @@ fun HeldChat(held: Held, onOpen: (Chat) -> Unit, onGone: () -> Unit) {
                     }
                 }
             }.shadow(18.dp, RoundedRectangle(30.dp)).clip(RoundedRectangle(30.dp)).background(ground).padding(horizontal = 10.dp, vertical = 12.dp),
+            Arrangement.spacedBy(10.dp),
         ) {
-            Tile(Icons.Pin, if (chat.pinned) "Unpin" else "Pin", chat.pinned) { leave { messenger.pin(chat.id, !chat.pinned) } }
-            Tile(Icons.Muted, if (chat.muted) "Unmute" else "Mute", chat.muted) {
-                leave { messenger.mute(chat.id, !chat.muted)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+            for (row in rows) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (action in row) Tile(action.icon, action.name, action.on, action.danger, action.tap)
             }
-            if (chat.unread) Tile(Icons.Check, "Read") { leave { messenger.seen(chat.id) } }
-            Tile(Icons.Call, "Call") { leave(); if (CallActivity.canCall(context, chat)) CallActivity.call(context, chat, video = false) else openInMessenger(context, chat) }
         }
     }
 }
 
 @Composable
-private fun Tile(icon: ImageVector, name: String, on: Boolean = false, tap: () -> Unit) {
+private fun Tile(icon: ImageVector, name: String, on: Boolean = false, danger: Boolean = false, tap: () -> Unit) {
     val palette = LocalPalette.current
+    val bg = when {
+        danger -> palette.danger.copy(alpha = 0.12f)
+        on -> palette.ink
+        else -> palette.fill
+    }
+    val fg = when {
+        danger -> palette.danger
+        on -> palette.ground
+        else -> palette.ink
+    }
     Column(
-        Modifier.width(76.dp).clip(RoundedRectangle(20.dp)).clickable(role = Role.Button, onClick = tap).padding(vertical = 4.dp), Arrangement.spacedBy(7.dp), Alignment.CenterHorizontally,
+        Modifier.width(78.dp).clip(RoundedRectangle(20.dp)).clickable(role = Role.Button, onClick = tap).padding(vertical = 4.dp), Arrangement.spacedBy(7.dp), Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(50.dp).clip(CircleShape).background(if (on) palette.ink else palette.fill), Alignment.Center) { Icon(icon, null, color = if (on) palette.ground else palette.ink) }
-        Text(name, style = Type.footnoteStrong, maxLines = 1)
+        Box(Modifier.size(50.dp).clip(CircleShape).background(bg), Alignment.Center) { Icon(icon, null, color = fg) }
+        Text(name, style = Type.footnoteStrong, color = if (danger) palette.danger else palette.ink, maxLines = 1)
     }
 }

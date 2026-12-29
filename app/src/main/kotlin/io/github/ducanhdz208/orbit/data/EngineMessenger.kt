@@ -15,6 +15,7 @@ import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.MessageHit
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.core.Reacted
 import io.github.ducanhdz208.orbit.core.MessengerTheme
@@ -417,6 +418,48 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override suspend fun nickname(chat: String, person: String, name: String): String? = withContext(Dispatchers.IO) {
         runCatching { engine.await().nickname(chat, person, name) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    // ---- Chat management, requests & search ----
+
+    override fun sendTyping(chat: String, on: Boolean) {
+        scope.launch(Dispatchers.IO) { runCatching { engine.await().types(chat, on) } }
+    }
+
+    override suspend fun markUnread(chat: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().unread(chat) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun archive(chat: String, away: Boolean): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().archive(chat, away) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun deleteChat(chat: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().deleteChat(chat) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun block(person: String, on: Boolean): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().block(person, on) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun leaveGroup(chat: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().leave(chat) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun aside(): List<Chat> = withContext(Dispatchers.IO) {
+        runCatching { json.decodeFromString<List<Chat>>(engine.await().aside()) }.getOrDefault(emptyList())
+    }
+
+    override suspend fun fetchAside(which: String, more: Boolean): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().fetchAside(which, more) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun acceptRequest(chat: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().accept(chat) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun searchMessages(words: String, chat: String, limit: Int): List<MessageHit> = withContext(Dispatchers.IO) {
+        runCatching { json.decodeFromString<List<MessageHit>>(engine.await().search(words, chat, limit.toLong())) }.getOrDefault(emptyList())
     }
 
     // ---- Themes ----

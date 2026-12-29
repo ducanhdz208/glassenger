@@ -115,6 +115,7 @@ func (e *Engine) Seen(chat string) {
 	go e.guard("cards", func() { e.lookAgain(id) })
 	go e.guard("catch up", func() { e.catchUp(id) })
 	e.nowReading(id)
+	e.unmark(id)
 	kind, fbKey := e.store.chatType(id)
 	var readTo, toldTo, news, latest, answered int64
 	// Everything that is there was seen now. An own message that is still on its way has the time of this phone and does not count.

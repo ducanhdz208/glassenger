@@ -24,6 +24,7 @@ func (s *archive) apply(news *table.LSTable) (map[int64]bool, bool, error) {
 		a.quietMentions(news)
 		a.readers(news)
 		a.presence(news)
+		a.manage(news)
 		if a.err == nil {
 			a.err = tx.QueryRow(`SELECT total_changes()`).Scan(&after)
 		}

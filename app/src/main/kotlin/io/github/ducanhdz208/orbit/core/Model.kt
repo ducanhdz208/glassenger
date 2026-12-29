@@ -35,6 +35,10 @@ data class Chat(
     val seen: Long = 0,
     /** How much was said there lately, above all by oneself. */
     val close: Double = 0.0,
+    val folder: String = "",
+    val mutedUntil: Long = 0L,
+    val left: Boolean = false,
+    val blocked: Boolean = false,
 ) {
     val title: String get() = name.ifBlank { "Somebody" }
 
@@ -189,8 +193,26 @@ data class Mention(val id: String, val name: String, val everyone: Boolean = fal
 @Serializable
 data class Typist(val id: String = "", val name: String = "", val picture: String = "")
 
+@Immutable
+@Serializable
+data class MessageHit(val chat: String, val id: String, val sender: String = "", val text: String = "", val ts: Long = 0)
+
+/** Chat management, aside folders (requests/spam/archived), typing broadcast, and message search. */
+interface Manage {
+    fun sendTyping(chat: String, on: Boolean)
+    suspend fun markUnread(chat: String): String?
+    suspend fun archive(chat: String, away: Boolean): String?
+    suspend fun deleteChat(chat: String): String?
+    suspend fun block(person: String, on: Boolean): String?
+    suspend fun leaveGroup(chat: String): String?
+    suspend fun aside(): List<Chat>
+    suspend fun fetchAside(which: String, more: Boolean = false): String?
+    suspend fun acceptRequest(chat: String): String?
+    suspend fun searchMessages(words: String, chat: String = "", limit: Int = 30): List<MessageHit>
+}
+
 /** Where chats come from and messages go to. The app has one that talks to Messenger, and one with made-up chats for pictures. */
-interface Messenger : Telling, Themes, Carrier {
+interface Messenger : Telling, Themes, Carrier, Manage {
     /** Null until the phone's storage has been read. */
     val loggedIn: StateFlow<Boolean?>
     val link: StateFlow<Link>

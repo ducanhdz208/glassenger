@@ -93,6 +93,21 @@ object Icons {
         line("M13.2 2.4L9.2 7.6M16.2 11.4L19.2 10.2h-6.2l0.2 -7.8M4.8 13.4h6.1l-1 8.2 4.2 -5.2", 2f)
         line("M4 4L20 20", 2.2f)
     }
+    val MarkUnread = icon("unread") {
+        line("M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z", 2f)
+        line("M4.6 7l7.4 5.2L19.4 7", 2f)
+    }
+    val Archive = icon("archive") {
+        line("M3.5 5.5h17v3.2h-17zM5 8.7v9.3a1.6 1.6 0 0 0 1.6 1.6h10.8a1.6 1.6 0 0 0 1.6 -1.6V8.7", 2f)
+        line("M10 12.6h4", 2.2f)
+    }
+    val Block = icon("block") {
+        line(circle(12f, 12f, 8.6f), 2.1f)
+        line("M6 6L18 18", 2.1f)
+    }
+    val Leave = icon("leave") {
+        line("M14 5H7.2A2.2 2.2 0 0 0 5 7.2v9.6A2.2 2.2 0 0 0 7.2 19H14M10 12h10M16.5 8.5L20 12l-3.5 3.5", 2.1f)
+    }
 }
 
 /** [label] is what a screen reader says; null when the words beside the icon say it already. */

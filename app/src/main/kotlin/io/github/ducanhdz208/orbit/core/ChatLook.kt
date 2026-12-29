@@ -28,7 +28,7 @@ data class ChatLook(
 
 @Immutable
 @Serializable
-data class Member(val id: String, val name: String = "", val nick: String = "", val picture: String = "", val me: Boolean = false)
+data class Member(val id: String, val name: String = "", val nick: String = "", val picture: String = "", val me: Boolean = false, val admin: Boolean = false)
 
 @Immutable
 @Serializable

@@ -104,6 +104,8 @@ func (e *Engine) handleSecret(ctx context.Context, client *messagix.Client, secr
 		return e.takeSecret(news)
 	case *events.FBCallEvent:
 		return e.takeCall(news)
+	case *events.GroupInfo:
+		e.secretGroupNews(news)
 	case *events.ChatPresence, *events.Receipt:
 		e.secretPresence(event)
 	case *events.UndecryptableMessage:

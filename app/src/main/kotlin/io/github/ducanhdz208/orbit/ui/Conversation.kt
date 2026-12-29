@@ -275,7 +275,28 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
 
     val now by rememberUpdatedState(messages.orEmpty())
     val carry = remember(chat) { Carry(app, chat) { now } }
-    DisposableEffect(chat.id) { onDispose { app.voices.stop() } }
+    DisposableEffect(chat.id) {
+        onDispose {
+            app.voices.stop()
+            messenger.sendTyping(chat.id, false)
+        }
+    }
+    LaunchedEffect(chat.id, editing) {
+        if (editing != null) {
+            messenger.sendTyping(chat.id, false)
+            return@LaunchedEffect
+        }
+        snapshotFlow { draft.text.isNotBlank() }.distinctUntilChanged().collect { typingNow ->
+            if (!typingNow) {
+                messenger.sendTyping(chat.id, false)
+            } else {
+                while (draft.text.isNotBlank()) {
+                    messenger.sendTyping(chat.id, true)
+                    delay(4_000)
+                }
+            }
+        }
+    }
 
     val openPhoto = { clicked: Message, resolved: String, origin: Rect -> showGallery(galleryOf(chat.id, messages.orEmpty(), clicked, resolved, origin)) }
 

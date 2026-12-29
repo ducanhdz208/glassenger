@@ -129,6 +129,17 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
   - Animates from/to the tapped bubble or thumbnail `boundsInRoot()` (`Gallery.origin`).
   - Added vertical drag-to-dismiss when zoomed out (translates photo, scales `1f -> 0.82f`, fades scrim, dismisses past `110dp` or `|velocity| > 900`, otherwise springs back) without interfering with `HorizontalPager`.
 
+### Phase 5b — Chat management, requests, typing, search (`work/manage` merged & wired)
+- **Engine (`work/manage` merged & reconciled)** (`manage.go`, `people.go`, `requests.go`, `search.go`, `typing.go`, `store.go`, `info.go`, `send.go`, `unread.go`, `telling.go`, `secret.go`):
+  - Integrated message requests/spam/archived lists (`Aside`, `FetchAside`, `Accept`), archive/unarchive (`Archive`), delete chat with `orbit_gone` tombstone (`DeleteChat`), mark unread (`Unread` raising both `unread_mark` and `news` for 1.3.0 compatibility, cleared cleanly by `unmark`/`Seen`), block (`Block`), leave group (`Leave`), typing broadcast (`Types`), and accent-insensitive message search (`Search`).
+  - Rebuilt `app/libs/engine.aar` with all Go race tests passing.
+- **UI wiring** (`Model.kt`, `ChatLook.kt`, `EngineMessenger.kt`, `debug/MakeMessenger.kt`, `Conversation.kt`, `HeldChat.kt`, `ChatsPage.kt`, `Home.kt`, `InfoPage.kt`, `Icons.kt`):
+  - Live outgoing typing indicator from `Conversation.kt` composer (`sendTyping` throttled 4s, cleared on empty/dispose).
+  - `HeldChat`: added Unread, Archive/Unarchive, and Delete tiles in tidy wrapped rows.
+  - `ChatsPage`: added `"Archived & Requests"` sheet (`AsideSheet`) with Requests / Archived / Spam tabs and Accept / Unarchive actions.
+  - `SearchPage`: added debounced full-text message search below chat results.
+  - `InfoPage`: added Block/Unblock (1:1) and Leave group (groups) with confirmation sheet.
+
 ## New in 1.3.0
 
 Seven areas were begun at once and stopped halfway. What is listed here is merged, passes the tests of both sides and was seen in the made-up
@@ -162,7 +173,6 @@ chats, unless it says otherwise. **None of it has met the real Facebook yet.**
 | What | State |
 |---|---|
 | Sending voice, video, files, GIFs; playing videos; saving and sharing | engine done and tested (`outgoing.go`, `SendMedia`, `File`), no interface |
-| Requests, archive, delete, mark unread, block, groups, new chats, search in messages, own typing | engine written, on the local branch `work/manage`, NOT merged or reviewed: `manage.go`, `people.go`, `requests.go`, `search.go`, `typing.go`. "Mark as unread" has to raise `news` |
 | A clock shared by all rows of the chat list, joining bursts of news in `EngineMessenger` | not begun |
 | Release bump (`versionCode`/`versionName`) & `scripts/release.sh` | not run yet; all changes on `main` (unpushed after `e992760`) |
 

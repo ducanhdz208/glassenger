@@ -214,6 +214,51 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
                     }
                 }
             }
+            if (!chat.group || !chat.left) {
+                item("manage") {
+                    var confirming by remember { mutableStateOf(false) }
+                    val dangerLabel = if (chat.group) "Leave group" else if (chat.blocked) "Unblock ${chat.short}" else "Block ${chat.short}"
+                    val dangerIcon = if (chat.group) Icons.Leave else Icons.Block
+                    Card(Modifier.padding(horizontal = 16.dp).padding(top = 24.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { confirming = true }.heightIn(min = 54.dp).padding(horizontal = 18.dp),
+                            Arrangement.spacedBy(12.dp),
+                            Alignment.CenterVertically,
+                        ) {
+                            Icon(dangerIcon, null, size = 20.dp, color = palette.danger)
+                            Text(dangerLabel, color = palette.danger)
+                        }
+                    }
+                    SheetOver(confirming, { confirming = false }) {
+                        val card = rememberCanvasBackdrop { drawRect(palette.sheet) }
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 20.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+                            Text(dangerLabel, style = Type.headline)
+                            Text(
+                                if (chat.group) "You will stop receiving messages from this group."
+                                else if (chat.blocked) "Allow ${chat.title} to message and call you again."
+                                else "They won't be able to message or call you on Messenger.",
+                                style = Type.subhead, color = palette.secondary, align = TextAlign.Center,
+                            )
+                            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                                LiquidButton({ confirming = false }, card, Modifier.weight(1f), height = 48.dp, floats = false, surfaceColor = palette.fill) {
+                                    Text("Cancel", style = Type.subheadStrong)
+                                }
+                                LiquidButton(
+                                    {
+                                        confirming = false
+                                        scope.launch {
+                                            val err = if (chat.group) app.messenger.leaveGroup(chat.id) else app.messenger.block(chat.id, !chat.blocked)
+                                            if (err != null) Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                                            else if (chat.group) onClose()
+                                        }
+                                    },
+                                    card, Modifier.weight(1f), height = 48.dp, floats = false, surfaceColor = palette.danger,
+                                ) { Text(if (chat.group) "Leave" else if (chat.blocked) "Unblock" else "Block", style = Type.subheadStrong, color = Color.White) }
+                            }
+                        }
+                    }
+                }
+            }
         }
         // What scrolls up fades away before it reaches the clock.
         Box(Modifier.fillMaxWidth().height(topRoom() + 40.dp).background(Brush.verticalGradient(0.55f to palette.ground, 1f to palette.ground.copy(alpha = 0f))))

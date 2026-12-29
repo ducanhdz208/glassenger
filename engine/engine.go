@@ -32,6 +32,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/cookies"
 	"go.mau.fi/mautrix-meta/pkg/messagix/dgw"
 	"go.mau.fi/mautrix-meta/pkg/messagix/httpclient"
+	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 )
@@ -106,6 +107,10 @@ type Engine struct {
 	under     sync.Map // what is being sent or fetched, and how to stop it
 
 	writing sync.Mutex // news are stored in the order in which they come
+
+	lookedInto sync.Map                                          // the encrypted groups whose people were asked for
+	reached    sync.Map                                          // how far the lists beside the chats were read, see requests.go
+	pretend    func(tasks []socket.Task) (*table.LSTable, error) // answers for Facebook in tests
 
 	askNow  chan struct{} // for who is there, before it is time again
 	session int64         // the number by which Facebook knows the line for that
@@ -282,6 +287,7 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 		e.take(news)
 		e.typing(news)
 		e.notePresence(news)
+		e.keepRanges(news)
 		client.PostHandlePublishResponse(news)
 	case *messagix.ConnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
@@ -293,6 +299,7 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 		go e.guard("pictures", func() { e.fetchPictures(ctx, client) })
 		go e.guard("more chats", func() { e.moreAtOnce(ctx) })
 		go e.guard("themes", func() { e.themesAtOnce(ctx, client) })
+		go e.guard("requests", func() { e.countRequests(ctx) })
 	case *messagix.ReconnectedEvent:
 		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
 		e.showUp()
@@ -363,6 +370,9 @@ func (e *Engine) Chats() (string, error) {
 	if err == nil {
 		err = e.showHere(list)
 	}
+	if err == nil {
+		err = e.store.adorn(list)
+	}
 	return toJSON(list), err
 }
 
@@ -424,7 +434,7 @@ func (e *Engine) Forget() error {
 	e.store.self = 0
 	_ = os.RemoveAll(e.pictures)
 	err := e.store.write(func(tx *sql.Tx) error {
-		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "reactions", "named", "reads", "tray", "themes", "changes", "notes"} {
+		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "reactions", "named", "reads", "tray", "themes", "changes", "notes", "gone"} {
 			if _, err := tx.Exec("DELETE FROM orbit_" + name); err != nil {
 				return err
 			}

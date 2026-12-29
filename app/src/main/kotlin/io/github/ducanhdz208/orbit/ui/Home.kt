@@ -122,7 +122,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                 label = "tabs",
             ) { shown ->
                     when (shown) {
-                        -1 -> SearchPage(last, Modifier.imePadding()) { stopSearching(); onOpen(it) }
+                        -1 -> SearchPage(last, words.text.toString(), chats.orEmpty(), Modifier.imePadding()) { stopSearching(); onOpen(it) }
                         0 -> ChatsPage(chats, onOpen)
                         1 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
                         else -> YouPage()

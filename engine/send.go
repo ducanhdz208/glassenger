@@ -94,6 +94,7 @@ func (e *Engine) deliver(m message, kind table.ThreadType) {
 		ctx, cancel = e.working(strconv.FormatInt(m.Chat, 10), m.ID, 3*time.Minute+time.Duration(m.Size/40_000)*time.Second)
 	}
 	defer cancel()
+	e.letIn(m.Chat)
 	newID, at, err := "", int64(0), error(nil)
 	if kind.IsWhatsApp() {
 		at, err = e.deliverSecret(ctx, m, kind)
@@ -286,6 +287,9 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 }
 
 func (e *Engine) tellSeen(chat, fbKey, latest int64, kind table.ThreadType, unread map[waTypes.JID][]waTypes.MessageID) {
+	if e.store.isRequest(chat) {
+		return // whoever asks to be let in does not learn that somebody has looked
+	}
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
 	defer cancel()
 	client, secret := e.clients()
