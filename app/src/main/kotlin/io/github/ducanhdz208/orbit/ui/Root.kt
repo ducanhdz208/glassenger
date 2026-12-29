@@ -2,38 +2,22 @@
 
 package io.github.ducanhdz208.orbit.ui
 
-import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
-import io.github.ducanhdz208.orbit.ui.theme.isDark
-import io.github.ducanhdz208.orbit.ui.parts.Lift
-import androidx.activity.compose.BackHandler
-import io.github.ducanhdz208.orbit.ui.parts.Icons
-import io.github.ducanhdz208.orbit.ui.parts.Icon
-import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.animation.core.animateFloatAsState
-import io.github.ducanhdz208.orbit.ui.parts.Repainting
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.runtime.SideEffect
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.Crossfade
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -41,14 +25,21 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -57,31 +48,45 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.github.ducanhdz208.orbit.Wanted
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Crowd
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
+import io.github.ducanhdz208.orbit.ui.parts.Icon
+import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.Lift
+import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
+import io.github.ducanhdz208.orbit.ui.parts.Repainting
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
+import io.github.ducanhdz208.orbit.ui.theme.DressedTheme
 import io.github.ducanhdz208.orbit.ui.theme.GlowTheme
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Tint
-import io.github.ducanhdz208.orbit.ui.theme.DressedTheme
 import io.github.ducanhdz208.orbit.ui.theme.ground
+import io.github.ducanhdz208.orbit.ui.theme.isDark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.delay
 
 /** Lets the orb that was tapped fly into the chat, and back. */
 class Flight(val stage: SharedTransitionScope, val chat: String?, val home: Boolean, val inChat: Boolean)
@@ -219,15 +224,21 @@ private fun Pages(account: String) {
                 flying = null
             }
         }
+        val pages = rememberTransition(motion, "pages")
         val homeCovered = open != null && motion.currentState == open && motion.targetState == open
         CompositionLocalProvider(
             LocalFlight provides Flight(this@SharedTransitionLayout, flying, open == null, inChat = false),
             LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHeldLine provides heldLine, LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey,
         ) {
+            // The list gives way a little to the page that comes over it.
+            val aside by pages.animateFloat({ tween(if (targetState != null) SLIDE else HOME, easing = if (targetState != null) Sliding else FastOutSlowInEasing) }, "aside") { if (it != null) 1f else 0f }
             // Keep Home mounted so returning from a chat is instant (zero recomposition), skipping GPU draw while fully covered.
             Box(
-                Modifier.fillMaxSize()
-                    .drawWithContent { if (!homeCovered || stage.isTransitionActive) drawContent() },
+                Modifier.fillMaxSize().graphicsLayer { translationX = -0.22f * size.width * aside }
+                    .drawWithContent {
+                        if (!homeCovered || stage.isTransitionActive) drawContent()
+                        if (aside > 0f && !homeCovered) drawRect(Color.Black, alpha = 0.16f * aside)
+                    },
             ) {
                 Home(chats, open == null && motion.currentState == null) { chat ->
                     met = chat
@@ -236,10 +247,12 @@ private fun Pages(account: String) {
                 }
             }
         }
-        rememberTransition(motion, "pages").AnimatedContent(
+        // Filled from the beginning: next to a page that is not there the content would grow out of the corner, from no size at all.
+        pages.AnimatedContent(
+            Modifier.fillMaxSize(),
             transitionSpec = {
-                if (targetState != null) fadeIn(tween(TRAVEL)) togetherWith fadeOut(tween(TRAVEL / 2))
-                else fadeIn(tween(1)) togetherWith fadeOut(tween(HOME * 2 / 3))
+                if (targetState != null) (slideInHorizontally(tween(SLIDE, easing = Sliding)) { it } togetherWith fadeOut(tween(TRAVEL / 2))) using null
+                else (EnterTransition.None togetherWith slideOutHorizontally(tween(HOME, easing = FastOutSlowInEasing)) { it }) using null
             },
         ) { id ->
             if (id != null) {
@@ -317,4 +330,6 @@ internal fun lingering(on: Boolean): Boolean {
 }
 
 private const val TRAVEL = 260
+private const val SLIDE = 400
+private val Sliding = CubicBezierEasing(0.2f, 0.88f, 0.22f, 1f) // quick to leave, slow to arrive
 private const val HOME = 320

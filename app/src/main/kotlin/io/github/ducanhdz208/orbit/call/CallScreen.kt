@@ -20,7 +20,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -32,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -113,12 +113,12 @@ fun CallScreen(state: CallState, stage: FrameLayout, act: (CallDeed) -> Unit, on
                     Text(state.callee.name, style = Type.headline, color = Color.White, maxLines = 1)
                     Status(state)
                 } else Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.weight(0.42f))
+                    Spacer(Modifier.height(72.dp))
                     Box(contentAlignment = Alignment.Center) {
                         if (state.over == null && state.since == 0L) Breath()
                         Orb(chat, FACE)
                     }
-                    Text(state.callee.name, Modifier.padding(top = 22.dp), Type.title.copy(fontSize = 30.sp, lineHeight = 36.sp), Color.White, TextAlign.Center, 2)
+                    Text(state.callee.name, Modifier.padding(top = 20.dp), Type.title.copy(fontSize = 25.sp, lineHeight = 31.sp), Color.White, TextAlign.Center, 2)
                     Status(state)
                     Spacer(Modifier.weight(1f))
                 }
@@ -150,15 +150,15 @@ fun CallScreen(state: CallState, stage: FrameLayout, act: (CallDeed) -> Unit, on
         AnimatedVisibility(
             !state.rings && state.over == null, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp), enter = fadeIn() + scaleIn(initialScale = 0.7f), exit = fadeOut() + scaleOut(targetScale = 0.7f),
         ) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable(role = Role.Button) { act(CallDeed.LEAVE) }.semantics { contentDescription = "Back to the chats, the call goes on" }, Alignment.Center) {
-                Icon(Icons.Back, null, Modifier.graphicsLayer { rotationZ = -90f }, size = 20.dp, color = Color.White)
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { act(CallDeed.LEAVE) }.semantics { contentDescription = "Back to the chats, the call goes on" }, Alignment.Center) {
+                Icon(Icons.Back, null, Modifier.graphicsLayer { rotationZ = -90f }, size = 24.dp, color = Color.White)
             }
         }
         AnimatedVisibility(
             state.now.mine && state.over == null, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), enter = fadeIn() + scaleIn(initialScale = 0.7f), exit = fadeOut() + scaleOut(targetScale = 0.7f),
         ) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).clickable(role = Role.Button) { flipTurns++; act(CallDeed.FLIP) }.semantics { contentDescription = "Turn the camera around" }, Alignment.Center) {
-                Icon(Icons.Flip, null, Modifier.graphicsLayer { rotationZ = flipSpin }, size = 22.dp, color = Color.White)
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { flipTurns++; act(CallDeed.FLIP) }.semantics { contentDescription = "Turn the camera around" }, Alignment.Center) {
+                Icon(Icons.Flip, null, Modifier.graphicsLayer { rotationZ = flipSpin }, size = 25.dp, color = Color.White)
             }
         }
     }
@@ -191,7 +191,7 @@ private fun Status(state: CallState) {
     }
 }
 
-private val FACE = 136.dp
+private val FACE = 108.dp
 
 /** The colours of the person all over the screen: those of their picture, or of their name where there is none. */
 @Composable
@@ -203,7 +203,7 @@ private fun Ground(callee: Callee) {
         rememberPicture(callee.picture), null, Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f }.blur(90.dp), onSuccess = { there = true }, contentScale = ContentScale.Crop,
     )
     // White words have to be read on every picture.
-    if (there) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.34f), 0.45f to Color.Black.copy(alpha = 0.26f), 1f to Color.Black.copy(alpha = 0.58f))))
+    if (there) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.30f), 0.4f to Color.Black.copy(alpha = 0.16f), 1f to Color.Black.copy(alpha = 0.26f))))
 }
 
 /** A soft ring that comes and goes around the face while nobody has answered. */
@@ -228,15 +228,13 @@ private fun After(state: CallState, act: (CallDeed) -> Unit) {
     }
 }
 
-/** The buttons of a running call, in one bar that floats above the edge. Without words: everybody knows these. */
+/** The buttons of a running call, side by side on the colours of the person. Without words: everybody knows these. */
 @Composable
 private fun Controls(state: CallState, act: (CallDeed) -> Unit) {
     val on = Color.White
-    val off = Color.White.copy(alpha = 0.16f)
-    val shape = RoundedRectangle(40.dp)
+    val off = Color.Black.copy(alpha = 0.46f)
     Row(
-        Modifier.padding(horizontal = 16.dp).widthIn(max = 400.dp).fillMaxWidth().clip(shape).background(Color(0xFF17181C).copy(alpha = 0.62f)).border(0.7.dp, Color.White.copy(alpha = 0.12f), shape).padding(horizontal = 10.dp, vertical = 12.dp),
-        Arrangement.SpaceEvenly, Alignment.CenterVertically,
+        Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 30.dp), Arrangement.SpaceBetween, Alignment.CenterVertically,
     ) {
         val filmed = state.cameraPending ?: (state.now.camera || state.now.mine)
         val canToggleCamera = filmed || state.now.cameraReady || state.now.phase == CallPage.Phase.TALKING || state.now.phase == CallPage.Phase.CALLING
@@ -249,7 +247,7 @@ private fun Controls(state: CallState, act: (CallDeed) -> Unit) {
 }
 
 @Composable
-private fun Dot(icon: ImageVector, name: String, ground: Color, ink: Color, enabled: Boolean = true, size: Dp = 58.dp, tap: () -> Unit) {
+private fun Dot(icon: ImageVector, name: String, ground: Color, ink: Color, enabled: Boolean = true, size: Dp = 50.dp, face: Dp = 25.dp, tap: () -> Unit) {
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.88f else 1f, spring(0.55f, 900f), label = "press")
@@ -260,14 +258,14 @@ private fun Dot(icon: ImageVector, name: String, ground: Color, ink: Color, enab
         Modifier.graphicsLayer { scaleX = scale; scaleY = scale; alpha = strength }.size(size).clip(CircleShape).background(below)
             .clickable(touch, null, enabled, role = Role.Button, onClick = tap).semantics { contentDescription = name },
         Alignment.Center,
-    ) { Icon(icon, null, size = size * 0.43f, color = above) }
+    ) { Icon(icon, null, size = face, color = above) }
 }
 
 /** A large button with its name, where there is something to decide. */
 @Composable
 private fun Knob(icon: ImageVector, name: String, ground: Color, ink: Color, tap: () -> Unit) {
     Column(Modifier.width(96.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
-        Dot(icon, name, ground, ink, size = 72.dp, tap = tap)
+        Dot(icon, name, ground, ink, size = 68.dp, face = 30.dp, tap = tap)
         Text(name, Modifier.clearAndSetSemantics {}, Type.subhead, Color.White.copy(alpha = 0.9f), TextAlign.Center, 1)
     }
 }

@@ -31,6 +31,43 @@ object Talk {
     private const val MINUTE = 60_000L
     private const val HOUR = 60 * MINUTE
 
+    private const val CALLED = "call:" // how the engine names what the connection says about a call
+
+    /**
+     * Every call once. Messenger tells of one twice: the connection says how it ended and how long it was, and a card without that is sent
+     * as a message, somewhere between its beginning and a while after its end.
+     */
+    fun once(messages: List<Message>): List<Message> {
+        val told = messages.filter { it.kind == Message.CALL && it.id.startsWith(CALLED) }
+        if (told.isEmpty()) return messages
+        val cards = messages.filter { it.kind == Message.CALL && !it.id.startsWith(CALLED) }.toMutableList()
+        val twice = HashSet<String>()
+        for (call in told) {
+            val from = call.ts - length(call.text.substringAfter('\n', "")) - 2 * MINUTE
+            val card = cards.filter { it.ts in from..call.ts + 2 * MINUTE }.minByOrNull { kotlin.math.abs(it.ts - call.ts) } ?: continue
+            cards -= card
+            twice += card.id
+        }
+        return if (twice.isEmpty()) messages else messages.filterNot { it.id in twice }
+    }
+
+    /** Who answered whom, as Messenger says it. [other] is the name of the chat, for the one it is with. */
+    fun replied(message: Message, other: String): String {
+        val who = if (message.mine) "You" else message.sender.substringBefore(' ').ifEmpty { other }
+        val whom = message.replySender
+        val self = whom.equals("you", true) || whom.equals("yourself", true)
+        return when {
+            whom.isEmpty() -> "$who replied"
+            self -> if (message.mine) "You replied to yourself" else "$who replied to you"
+            !message.mine && whom == message.sender -> "$who replied to themself"
+            else -> "$who replied to $whom"
+        }
+    }
+
+    /** "6:49" or "1:02:03" in milliseconds, and 0 for anything else. */
+    private fun length(words: String): Long =
+        if (!Regex("\\d{1,3}(:\\d{2}){1,2}").matches(words)) 0 else words.split(':').fold(0L) { all, part -> all * 60 + part.toLong() } * 1_000
+
     fun lines(messages: List<Message>, zone: ZoneId, today: LocalDate, locale: Locale = Locale.ENGLISH): List<Line> {
         val lines = ArrayList<Line>(messages.size + 8)
         var before: Message? = null

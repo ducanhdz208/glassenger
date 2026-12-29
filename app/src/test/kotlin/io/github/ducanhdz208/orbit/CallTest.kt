@@ -2,6 +2,8 @@ package io.github.ducanhdz208.orbit
 
 import android.app.NotificationManager
 import android.media.AudioManager
+import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.call.CallPage
 import io.github.ducanhdz208.orbit.call.CallProcess
 import io.github.ducanhdz208.orbit.call.CallState
@@ -273,6 +275,28 @@ class CallTest {
     }
 
     @Test
+    fun `a call that Messenger tells of twice stands there once`() {
+        fun call(id: String, at: Long, text: String) = Message(id, kind = Message.CALL, text = text, ts = at)
+        val long = call("call:1", 1_000_000, "Video call\n6:49")
+        val card = call("m1", 1_030_000, "Video call")
+        assertEquals(listOf("call:1"), Talk.once(listOf(long, card)).map { it.id })
+        assertEquals("a card from the beginning of it", listOf("call:1"), Talk.once(listOf(card.copy(ts = 600_000), long)).map { it.id })
+        assertEquals("another call, much later", 2, Talk.once(listOf(long, card.copy(ts = 2_000_000))).size)
+        assertEquals("two calls have two cards", 2, Talk.once(listOf(long, card, call("call:2", 1_090_000, "Video call\nNo answer"), card.copy(id = "m2", ts = 1_091_000))).size)
+        assertEquals("a card alone stays", 1, Talk.once(listOf(card)).size)
+        val words = Message("t", text = "hi", ts = 1_010_000)
+        assertEquals(listOf("call:1", "t"), Talk.once(listOf(long, words, card)).map { it.id })
+    }
+
+    @Test
+    fun `who answered whom`() {
+        assertEquals("You replied to Mai", Talk.replied(Message("1", mine = true, replySender = "Mai"), "Mai"))
+        assertEquals("Mai replied to you", Talk.replied(Message("1", sender = "Mai Phạm", replySender = "you"), "Mai"))
+        assertEquals("Tuấn replied to Mai", Talk.replied(Message("1", sender = "Tuấn Lê", replySender = "Mai"), "Trip"))
+        assertEquals("Mai replied", Talk.replied(Message("1"), "Mai"))
+    }
+
+    @Test
     fun `a call is prepared on a guess only for somebody who was called lately, and not often`() {
         val day = 86_400_000L
         val now = 100 * day
@@ -291,7 +315,7 @@ class CallTest {
 
     @Test
     fun `what is played over and over has no seam`() {
-        for ((strokes, millis) in listOf(Tones.WAITS to Tones.WAITING, Tones.RINGBACK to Tones.RINGING)) {
+        for ((strokes, millis) in listOf(Tones.RINGBACK to Tones.RINGING)) {
             val all = Tones.samples(strokes, millis)
             assertEquals(millis * Tones.RATE / 1_000, all.size)
             assertEquals(0 to 0, all.first().toInt() to all.last().toInt())

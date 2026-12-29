@@ -178,7 +178,7 @@ class CallActivity : ComponentActivity() {
             state = state?.copy(place = place, places = several)
             nearEar()
         }.apply { begin() }
-        if (!was.incoming) sounds?.waits()
+        if (!was.incoming) sounds?.ringback()
         camera = callee.video && has(Manifest.permission.CAMERA)
         line.camera(camera)
         line.tune { sounds?.learn(it) }
@@ -197,7 +197,6 @@ class CallActivity : ComponentActivity() {
             CallService.begin(this, was.callee.name, next.since)
             sounds?.comes()
         }
-        if (now.phase == CallPage.Phase.CALLING && !was.incoming) sounds?.ringback()
         state = next
         tell()
         if (now.theirs != was.now.theirs || now.mine != was.now.mine) {

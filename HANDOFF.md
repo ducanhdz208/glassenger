@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.5.2 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.5.3 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -68,6 +68,21 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.5.3
+
+Asked for by the owner after trying 1.5.2 side by side with Messenger. Unit tests, and seen in the debug app on an emulator, apart from what is marked.
+
+- **Call screen** (`CallScreen.kt`): no bar around the buttons, which are 50 dp now with icons of 25 dp as before; the face is smaller and higher, the background brighter.
+- **Sound** (`Tones.kt`): one soft chord, struck twice, from the tap until somebody answers. The sound of Facebook's page takes its place where the page has one. **Not known** whether the real
+  page has: look for "the page's own ringing came" in the log. Nobody has judged the new chord by ear yet.
+- **A call stood twice in the chat**: the connection says how it ended (`call:…`, with its length), and Messenger also sends a card without a length. `Talk.once` leaves out the card. Only tested with
+  made-up times: a card may come up to two minutes before the call began or after it ended.
+- **Replies** (`Conversation.kt`: `Replied`, `Quoted`, `tucked`): who answered whom above, a pale bubble of full size, and the answer over its lower edge. Also for notes and stories.
+- **Opening a chat** (`Root.kt`): `AnimatedContent` began with an empty page of no size, so the chat grew out of the corner. It fills the screen from the beginning now, slides in from the right, and
+  the list gives way a little.
+
+Still open: whether everybody can be called (see 1.5.2), no log of 1.5.2 or later has been seen yet.
 
 ## New in 1.5.2
 
@@ -318,7 +333,7 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 - After `Meet` the chat list does not know yet that a new chat is encrypted, so its lock and call button come with the first message.
 - `CameraSheet.kt` is only the way out when the phone has no camera app.
 
-First thing to do: ask how calling different people went with 1.5.2 on the real phone, and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", and "Call:" after a call that failed.
+First thing to do: ask how calling different people went with 1.5.3 on the real phone, and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", and "Call:" after a call that failed.
 
 ## Things that cost time once
 

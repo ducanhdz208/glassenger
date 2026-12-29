@@ -16,7 +16,7 @@ import kotlin.math.sin
 
 /** The sounds of a line, calculated: what one hears while it rings over there, and when somebody comes or goes. */
 object Tones {
-    const val RATE = 16_000
+    const val RATE = 44_100
 
     /** A tone of [hertz] for [millis], or silence at 0 Hz. */
     data class Note(val hertz: Int, val millis: Int)
@@ -24,16 +24,12 @@ object Tones {
     /** A key struck [at] so many milliseconds, which fades by itself. */
     data class Stroke(val at: Int, val hertz: Int, val loud: Double)
 
-    /** While the call is on its way and no phone rings yet: two quiet beats, unlike the ringing. */
-    val WAITS = listOf(Stroke(0, 523, 0.11), Stroke(230, 523, 0.07))
-    const val WAITING = 1_700
-
-    /** While it rings over there. A small tune of Orbit's own, high enough for the speaker at the ear. */
-    val RINGBACK = listOf(
-        Stroke(0, 587, 0.24), Stroke(190, 740, 0.22), Stroke(380, 880, 0.24), Stroke(760, 740, 0.20), Stroke(950, 988, 0.24),
-        Stroke(1_330, 880, 0.18), Stroke(1_330, 587, 0.12),
-    )
-    const val RINGING = 3_600
+    /**
+     * From the tap until somebody answers: a soft chord, struck twice, and a pause. No tune, since a tune gets on one's nerves the third time. High
+     * enough for the speaker at the ear.
+     */
+    val RINGBACK = listOf(0, 520).flatMap { at -> listOf(Stroke(at, 440, 0.15), Stroke(at, 554, 0.11), Stroke(at, 659, 0.12)) }
+    const val RINGING = 3_200
     val BUSY = List(4) { listOf(Note(425, 350), Note(0, 350)) }.flatten()
     val COMES = listOf(Note(587, 90), Note(0, 25), Note(880, 140))
     val GOES = listOf(Note(587, 100), Note(0, 25), Note(392, 180))
@@ -54,16 +50,19 @@ object Tones {
         return all
     }
 
-    /** What is struck, in a piece of [millis] that can be played over and over. The last strokes fade out before its end. */
+    private val ROOM = listOf(0.0 to 1.0, 0.061 to 0.30, 0.113 to 0.22, 0.177 to 0.16, 0.251 to 0.10) // a sound comes back from walls
+
+    /** What is struck, in a piece of [millis] that can be played over and over: warm, a little apart from itself, in a small room. */
     fun samples(strokes: List<Stroke>, millis: Int): ShortArray {
         val all = DoubleArray(millis * RATE / 1_000)
-        for (stroke in strokes) {
-            val from = stroke.at * RATE / 1_000
+        for (stroke in strokes) for ((late, share) in ROOM) {
+            val from = stroke.at * RATE / 1_000 + (late * RATE).toInt()
             for (i in from until all.size) {
                 val t = (i - from) / RATE.toDouble()
-                val swell = minOf(1.0, t / 0.008) * exp(-t * 4.6) * minOf(1.0, (all.size - 1 - i) / (RATE * 0.03))
+                val rise = minOf(1.0, t / 0.045)
+                val swell = rise * rise * (3 - 2 * rise) * exp(-t * 3.4) * minOf(1.0, (all.size - 1 - i) / (RATE * 0.12))
                 val turn = 2 * PI * stroke.hertz * t
-                all[i] += (sin(turn) + 0.32 * exp(-t * 5) * sin(2 * turn) + 0.10 * exp(-t * 9) * sin(3 * turn)) * swell * stroke.loud
+                all[i] += (sin(turn * 0.9985) + sin(turn * 1.0015) + 0.22 * exp(-t * 6) * sin(2 * turn)) / 2 * swell * stroke.loud * share
             }
         }
         return ShortArray(all.size) { (all[it].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort() }
@@ -80,10 +79,7 @@ class LineSound(context: Context) {
     @Volatile private var ended = false
     @Volatile private var rings = false
 
-    /** From the moment that somebody calls: it is on its way, which takes some seconds. */
-    fun waits() = play(again = true) { Tones.samples(Tones.WAITS, Tones.WAITING) }
-
-    /** It rings over there. */
+    /** From the moment that somebody calls, as Messenger does it: one sound until there is an answer. */
     fun ringback() {
         if (rings) return
         rings = true

@@ -1,25 +1,27 @@
 package io.github.ducanhdz208.orbit.ui
 
-import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
-import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.layout.positionInRoot
-import io.github.ducanhdz208.orbit.ui.parts.Lift
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Patterns
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +49,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -90,8 +93,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -114,6 +119,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -143,10 +149,15 @@ import io.github.ducanhdz208.orbit.ui.media.VideoSource
 import io.github.ducanhdz208.orbit.ui.parts.GlassBar
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.Lift
 import io.github.ducanhdz208.orbit.ui.parts.LiveOrb
+import io.github.ducanhdz208.orbit.ui.parts.LocalPage
+import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
 import io.github.ducanhdz208.orbit.ui.parts.Orb
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.TopEdge
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
+import io.github.ducanhdz208.orbit.ui.parts.rememberFromWindow
 import io.github.ducanhdz208.orbit.ui.parts.rememberNow
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.ui.theme.InBubble
@@ -158,31 +169,21 @@ import io.github.ducanhdz208.orbit.ui.theme.ownBubble
 import io.github.ducanhdz208.orbit.ui.theme.ownWords
 import io.github.ducanhdz208.orbit.ui.theme.spoken
 import io.github.ducanhdz208.orbit.ui.theme.theirBubble
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import io.github.ducanhdz208.orbit.ui.parts.LocalPage
-import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
-import io.github.ducanhdz208.orbit.ui.parts.rememberFromWindow
-import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What was typed but not sent, for as long as the app lives. */
 private val drafts = HashMap<String, TextFieldState>()
@@ -215,8 +216,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val initialMessages = remember(chat.id) { messenger.cachedMessages(chat.id) }
     val messages by remember(chat.id, limit) { messenger.messages(chat.id, limit) }.collectAsState(initialMessages)
     // The list grows from the bottom up, so the latest line comes first.
-    var shown by remember(chat.id) { mutableStateOf(initialMessages?.let { Talk.lines(it, zone, today).asReversed() }.orEmpty()) }
-    messages?.let { now -> shown = remember(now, today) { Talk.lines(now, zone, today).asReversed() } }
+    var shown by remember(chat.id) { mutableStateOf(initialMessages?.let { Talk.lines(Talk.once(it), zone, today).asReversed() }.orEmpty()) }
+    messages?.let { now -> shown = remember(now, today) { Talk.lines(Talk.once(now), zone, today).asReversed() } }
     // Avoid animating 20 bubbles in mid-transition when a chat first loads; only animate subsequent arrivals.
     var animateRows by remember(chat.id) { mutableStateOf(false) }
     LaunchedEffect(chat.id, messages != null) {
@@ -894,15 +895,15 @@ private fun Said(
                         val fallbackParent = remember(message) { if (message.replyUrl.isEmpty() && message.replyId.isNotEmpty()) parent(message.replyId) else null }
                         val replyUrl = message.replyUrl.ifEmpty { fallbackParent?.url.orEmpty() }
                         val replyKind = message.replyKind.ifEmpty { fallbackParent?.kind.orEmpty() }
-                        val label = if (message.replySender.isNotEmpty()) "↩ Replied to ${message.replySender}" else "↩ Replied"
+                        val label = Talk.replied(message, chat.short)
                         val isMediaOnly = replyUrl.isNotEmpty() && (message.replyText.isBlank() || message.replyText == replyKind || message.replyText in MEDIA_KIND_NAMES)
                         Column(
-                            Modifier.padding(bottom = 3.dp)
-                                .clickable(enabled = message.replyId.isNotEmpty()) { onJumpReply(message.replyId) },
+                            Modifier.tucked(replyUrl.isNotEmpty() || message.replyText.isNotEmpty())
+                                .clickable(null, null, enabled = message.replyId.isNotEmpty()) { onJumpReply(message.replyId) },
                             horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Whisper(label, Modifier.padding(horizontal = 4.dp, vertical = 1.dp), align = if (message.mine) TextAlign.End else TextAlign.Start)
+                            Replied(label)
                             if (replyUrl.isNotEmpty()) {
                                 val replyTarget = remember(message.replyId, message.id, replyUrl) {
                                     Message(id = message.replyId.ifEmpty { "${message.id}#reply" }, url = replyUrl, kind = replyKind.ifEmpty { Message.PHOTO })
@@ -928,14 +929,7 @@ private fun Said(
                                 }
                             }
                             if (message.replyText.isNotEmpty() && !isMediaOnly) {
-                                Box(
-                                    Modifier.widthIn(max = 240.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(palette.bubble.copy(alpha = 0.72f))
-                                        .padding(horizontal = 11.dp, vertical = 6.dp),
-                                ) {
-                                    Text(message.replyText, style = Type.footnote, color = palette.inBubble.secondary, maxLines = 2)
-                                }
+                                Quoted(message.replyText)
                             }
                         }
                     }
@@ -1020,24 +1014,45 @@ private fun MessageBubbleContent(
     }
 }
 
+private val TUCK = 13.dp
+
+/** What is answered lies a little below the answer, which covers its lower edge. */
+private fun Modifier.tucked(covers: Boolean) = if (!covers) padding(bottom = 3.dp) else layout { measurable, limits ->
+    val placed = measurable.measure(limits)
+    layout(placed.width, (placed.height - TUCK.roundToPx()).coerceAtLeast(0)) { placed.place(0, 0) }
+}
+
+/** Who answered whom, above it. */
+@Composable
+private fun Replied(words: String) = Row(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+    Icon(Icons.Reply, null, size = 13.dp, color = if (LocalBusy.current) LocalPalette.current.ink else LocalPalette.current.secondary)
+    Whisper(words)
+}
+
+/** The words that are answered: a bubble as large as any, but pale. Its lower edge is empty, since the answer lies on it. */
+@Composable
+private fun Quoted(words: String) {
+    val palette = LocalPalette.current
+    Box(Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(20.dp)).background(palette.bubble.copy(alpha = 0.58f)).padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 9.dp + TUCK)) {
+        Text(words, style = Type.message, color = palette.inBubble.secondary, maxLines = 3)
+    }
+}
+
 /** The note or the story that a message answers. A story that is over has no picture any more. */
 @Composable
 private fun Answered(chat: Chat, message: Message) {
     val palette = LocalPalette.current
     val context = LocalContext.current
     val open = if (message.link.isEmpty()) Modifier else Modifier.clickable(onClickLabel = "Open the ${message.about}") { openLink(context, message.link) }
-    Column(open.padding(bottom = 1.dp), Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start) {
-        Aside("↩ ${message.answered}", Modifier.padding(horizontal = 4.dp, vertical = 1.dp), Type.caption)
-        if (message.quote.isNotEmpty()) Text(
-            message.quote, Modifier.widthIn(max = 240.dp).clip(RoundedCornerShape(14.dp)).background(palette.bubble.copy(alpha = 0.72f)).padding(horizontal = 11.dp, vertical = 6.dp),
-            Type.footnote, palette.secondary, maxLines = 3,
-        )
+    val picture = if (message.thumb.isEmpty()) null else rememberAddress(chat, remember(message.id, message.thumb) { message.copy(id = "${message.id}#story", url = message.thumb) })
+    Column(open.tucked(message.quote.isNotEmpty() || message.thumb.isNotEmpty() && !picture?.value.isNullOrEmpty()), Arrangement.spacedBy(4.dp), if (message.mine) Alignment.End else Alignment.Start) {
+        Replied(message.answered)
+        if (message.quote.isNotEmpty()) Quoted(message.quote)
         if (message.thumb.isNotEmpty()) {
-            val picture = rememberAddress(chat, remember(message.id, message.thumb) { message.copy(id = "${message.id}#story", url = message.thumb) })
-            AnimatedVisibility(!picture.value.isNullOrEmpty()) {
+            AnimatedVisibility(!picture?.value.isNullOrEmpty()) {
                 AsyncImage(
-                    rememberPicture(picture.value.orEmpty()), "The ${message.about}", Modifier.size(72.dp, 112.dp).clip(RoundedCornerShape(14.dp)).background(palette.fill),
-                    onError = { picture.value = "" }, contentScale = ContentScale.Crop,
+                    rememberPicture(picture?.value.orEmpty()), "The ${message.about}", Modifier.size(72.dp, 112.dp).clip(RoundedCornerShape(14.dp)).background(palette.fill),
+                    onError = { picture?.value = "" }, contentScale = ContentScale.Crop,
                 )
             }
         }
@@ -1058,7 +1073,7 @@ private fun Shared(message: Message, address: String?, shape: Shape) {
             AsyncImage(rememberPicture(address), null, Modifier.fillMaxWidth().aspectRatio(ratio).background(palette.fill), contentScale = ContentScale.Crop)
         }
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
-            if (call) Icon(Icons.Call, null, size = 19.dp, color = if (missed) palette.danger else palette.ink)
+            if (call) Icon(if (title.contains("video", true)) Icons.Video else Icons.Call, null, size = 19.dp, color = if (missed) palette.danger else palette.ink)
             Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
                 Text(title, style = Type.subheadStrong, color = if (missed) palette.danger else palette.ink, maxLines = 3)
                 if (below.isNotEmpty()) Text(below, style = Type.footnote, color = palette.secondary, maxLines = 2)
