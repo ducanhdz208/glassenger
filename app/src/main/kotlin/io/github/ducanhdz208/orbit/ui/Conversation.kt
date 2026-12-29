@@ -11,6 +11,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -59,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -69,14 +71,15 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -146,22 +149,37 @@ import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.ui.theme.InBubble
 import io.github.ducanhdz208.orbit.ui.theme.LocalDress
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+import io.github.ducanhdz208.orbit.ui.theme.LocalTint
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.ownBubble
 import io.github.ducanhdz208.orbit.ui.theme.ownWords
 import io.github.ducanhdz208.orbit.ui.theme.spoken
+import io.github.ducanhdz208.orbit.ui.theme.theirBubble
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import io.github.ducanhdz208.orbit.ui.theme.theirBubble
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import io.github.ducanhdz208.orbit.ui.parts.LocalPage
+import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
+import io.github.ducanhdz208.orbit.ui.parts.rememberFromWindow
+import android.os.SystemClock
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 
 /** What was typed but not sent, for as long as the app lives. */
 private val drafts = HashMap<String, TextFieldState>()
@@ -186,7 +204,9 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val page = rememberLayerBackdrop()
     val list = rememberLazyListState()
     val zone = remember { ZoneId.systemDefault() }
-    val today = LocalDate.now(zone)
+    val today = LocalDate.now(zone).let { remember(it) { it } } // the same one all day, or every bubble would be drawn anew each time
+    // What of the chat a message needs. The rest changes with every word that is said.
+    val still = chat.copy(snippet = "", sender = "", mine = false, activity = 0, unread = false, seen = 0, close = 0.0, mutedUntil = 0).let { remember(it) { it } }
 
     var limit by rememberSaveable { mutableIntStateOf(PAGE) }
     val initialMessages = remember(chat.id) { messenger.cachedMessages(chat.id) }
@@ -207,6 +227,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val typing by messenger.typing.collectAsStateWithLifecycle()
     val typists by messenger.typists.collectAsStateWithLifecycle()
     val isOtherTyping = chat.id in typing
+    val leaving = app.leaving.collectAsStateWithLifecycle().value.filter { it.chat == chat.id }.asReversed()
+    LaunchedEffect(leaving.firstOrNull()?.key) { if (leaving.isNotEmpty()) list.animateScrollToItem(0) }
     val heads = remember(messages, readers) { Talk.heads(messages.orEmpty(), readers) }
     var beginning by remember { mutableStateOf<String?>(null) }
     var bottom by remember { mutableIntStateOf(0) }
@@ -226,7 +248,15 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val busy = LocalDress.current.busy
 
     val account = app.accounts.seat.value.key
-    val draft = remember(chat.id) { drafts.getOrPut("$account/${chat.id}") { TextFieldState() } }
+    val draftKey = "$account/${chat.id}"
+    val draft = remember(chat.id) { drafts.getOrPut(draftKey) { TextFieldState(app.drafts.value[draftKey].orEmpty()) } }
+    LaunchedEffect(draftKey) {
+        snapshotFlow { draft.text.toString() }.drop(1).collectLatest {
+            delay(500)
+            app.keepDraft(draftKey, it)
+        }
+    }
+    DisposableEffect(draftKey) { onDispose { app.keepDraft(draftKey, draft.text.toString()) } }
     val pickedMentions = remember(chat.id) { mutableStateListOf<Mention>() }
     val pictures = remember(chat.id) { chosenPictures.getOrPut("$account/${chat.id}") { mutableStateListOf() } }
     val panel = remember(chat.id) { PhotoPanel(scope) }
@@ -285,7 +315,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             val mentions = Mentions.collect(text, pickedMentions)
             replying = null
             pickedMentions.clear()
-            if (pictures.isEmpty()) scope.launch { messenger.send(chat.id, text, replyId, mentions) }
+            // Not in the scope of this page: whoever leaves it at once has still said it.
+            if (pictures.isEmpty()) app.scope.launch { messenger.send(chat.id, text, replyId, mentions) }
             else sendPictures(app, chat.id, pictures.toList(), text, replyId, mentions)
             pictures.clear()
             if (panel.open) panel.close()
@@ -293,7 +324,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     }
 
     val now by rememberUpdatedState(messages.orEmpty())
-    val carry = remember(chat) { Carry(app, chat, { now }) { msg, path -> playingVideo = VideoSource(path, msg.mime.ifBlank { "video/mp4" }, msg.name) } }
+    val read by rememberUpdatedState(readers)
+    val carry = remember(still) { Carry(app, still, { now }) { msg, path -> playingVideo = VideoSource(path, msg.mime.ifBlank { "video/mp4" }, msg.name) } }
     DisposableEffect(chat.id) {
         onDispose {
             app.voices.stop()
@@ -305,31 +337,65 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             messenger.sendTyping(chat.id, false)
             return@LaunchedEffect
         }
-        snapshotFlow { draft.text.isNotBlank() }.distinctUntilChanged().collect { typingNow ->
-            if (!typingNow) {
-                messenger.sendTyping(chat.id, false)
-            } else {
-                while (draft.text.isNotBlank()) {
+        // Only while somebody really writes: an old draft is not typing. The others forget it by themselves after some seconds.
+        var told = 0L
+        snapshotFlow { draft.text.toString() }.drop(1).collectLatest { words ->
+            val at = SystemClock.elapsedRealtime()
+            if (words.isNotBlank()) {
+                if (at - told > 4_000) {
+                    told = at
                     messenger.sendTyping(chat.id, true)
-                    delay(4_000)
                 }
+                delay(5_000)
             }
+            if (told > 0) messenger.sendTyping(chat.id, false)
+            told = 0
         }
     }
 
     val openPhoto = { clicked: Message, resolved: String, origin: Rect -> showGallery(galleryOf(chat.id, messages.orEmpty(), clicked, resolved, origin,
         originCropped = clicked.width > 0 && clicked.height > 0)) }
 
-    val scrollToMessage: (String) -> Unit = { targetId ->
-        val offset = if (isOtherTyping) 1 else 0
-        val idx = shown.indexOfFirst { it is Line.Said && it.message.id == targetId }
-        if (idx >= 0) scope.launch { list.animateScrollToItem(idx + offset) }
+    // A message that somebody wants to see: one that the search has found, or what an answer is about. It may lie far up.
+    var goal by remember(chat.id) { mutableStateOf<String?>(null) }
+    var lit by remember(chat.id) { mutableStateOf<String?>(null) }
+    val sought by app.sought.collectAsStateWithLifecycle()
+    LaunchedEffect(sought) { sought?.takeIf { it.chat == chat.id }?.let { goal = it.message; app.sought.value = null } }
+    LaunchedEffect(goal) {
+        val id = goal ?: return@LaunchedEffect
+        fun place() = shown.indexOfFirst { it is Line.Said && it.message.id == id }
+        if (place() < 0) {
+            val depth = messenger.depth(chat.id, id)
+            if (depth > limit) limit = depth + PAGE / 2
+            if (depth > 0) withTimeoutOrNull(5_000) { snapshotFlow { place() }.first { it >= 0 } }
+        }
+        val at = place()
+        if (at < 0) Toast.makeText(context, "That message is not on this phone", Toast.LENGTH_SHORT).show() else {
+            val index = at + leaving.size + if (isOtherTyping) 1 else 0
+            // The last bit of the way is shown, so that one sees where it goes. All of it would take too long.
+            val from = list.firstVisibleItemIndex
+            if (abs(index - from) > 12) list.scrollToItem((index + if (index > from) -6 else 6).coerceAtLeast(0))
+            lit = id
+            list.animateScrollToItem(index, -(list.layoutInfo.viewportSize.height * 0.3f).toInt())
+        }
+        goal = null
+    }
+    LaunchedEffect(lit) {
+        if (lit != null) {
+            delay(1_600)
+            lit = null
+        }
+    }
+    // What was read further up is let go again at the bottom: with every new message all of it would be read once more.
+    LaunchedEffect(chat.id) {
+        snapshotFlow { list.firstVisibleItemIndex == 0 && !list.isScrollInProgress }.distinctUntilChanged().collect { if (it && goal == null && limit > PAGE * 3) limit = PAGE }
     }
 
     val latest = messages?.lastOrNull()
     LaunchedEffect(latest?.id, chat.unread) { if (latest != null || chat.unread) messenger.seen(chat.id) }
     LaunchedEffect(latest?.id, isOtherTyping) {
         // Follows new words or typing bubble, unless somebody is reading further up.
+        if (goal != null || lit != null) return@LaunchedEffect
         if ((latest != null && (latest.mine || list.firstVisibleItemIndex <= 3)) || (isOtherTyping && list.firstVisibleItemIndex <= 2)) {
             list.animateScrollToItem(0)
         }
@@ -340,6 +406,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     var looking by remember { mutableStateOf(false) }
     LaunchedEffect(chat.id, link.history, link.state) {
         beginning = null
+        var vain = 0
         // Goes on until the screen is full, and again whenever somebody scrolls close to the oldest line.
         snapshotFlow {
             val near = list.layoutInfo.let { it.totalItemsCount == 0 || (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 }
@@ -350,13 +417,17 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                 looking = true
                 beginning = messenger.older(chat.id)
                 looking = false
+                delay(120)
+                // Facebook does not always say that this was all. Asking on and on is what gets accounts locked.
+                vain = if (stored == count) vain + 1 else 0
+                if (beginning == null && vain >= 2) beginning = ""
                 delay(200)
                 pages++
             }
         }
     }
 
-    CompositionLocalProvider(LocalBusy provides busy, LocalHearts provides hearts) { Box(Modifier.fillMaxSize().onSizeChanged { panel.full = (it.height - status.getTop(density) - with(density) { 8.dp.toPx() }).coerceAtLeast(1f) }) {
+    CompositionLocalProvider(LocalBusy provides busy, LocalHearts provides hearts, LocalPage provides rememberFromWindow(page)) { Box(Modifier.fillMaxSize().onSizeChanged { panel.full = (it.height - status.getTop(density) - with(density) { 8.dp.toPx() }).coerceAtLeast(1f) }) {
         val navDp = with(density) { bars.getBottom(this).toDp() }
         val topRoomExtra = if (keyboardSettled) with(density) { (lastKeyboard - bars.getBottom(this)).coerceAtLeast(0).toDp() } else 0.dp
         Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {
@@ -366,6 +437,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                 PaddingValues(start = 10.dp, end = 12.dp, top = topRoom() + 66.dp + topRoomExtra, bottom = with(density) { bottom.toDp() } + navDp + 22.dp),
                 reverseLayout = true,
             ) {
+                for (batch in leaving) item("leaving ${batch.key}") { OnTheWay(batch, Modifier.animateItem(fadeInSpec = tween(140), placementSpec = spring(0.86f, 480f), fadeOutSpec = tween(120))) }
                 if (isOtherTyping) {
                     item("typing-bubble") {
                         Box(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = spring(0.84f, 460f), fadeOutSpec = tween(140))) {
@@ -377,18 +449,18 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                     val itemAnim = if (animateRows) Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 480f), fadeOutSpec = tween(120)) else Modifier
                     when (line) {
                         is Line.Pause -> Box(itemAnim.fillMaxWidth().padding(top = line.gap.dp), Alignment.Center) { Aside(line.label) }
-                        is Line.Said -> Box(Modifier.liftedBy(hearts, line.key).then(itemAnim)) {
+                        is Line.Said -> Box(Modifier.liftedBy(hearts, line.key).then(itemAnim).lit(lit == line.message.id)) {
                             Said(
-                                chat = chat,
+                                chat = still,
                                 line = line,
-                                allMessages = messages.orEmpty(),
+                                parent = { id -> now.firstOrNull { it.id == id } },
                                 zone = zone,
                                 today = today,
                                 heads = heads[line.message.id].orEmpty(),
-                                readers = readers,
+                                readers = { read },
                                 hidden = hiddenMenuKey == line.message.key,
                                 onPicture = { addr, rect -> openPhoto(line.message, addr, rect) },
-                                onAgain = { scope.launch { messenger.again(chat.id, line.message.id) } },
+                                onAgain = { app.scope.launch { messenger.again(chat.id, line.message.id) } },
                                 onReply = { msg ->
                                     editing = null
                                     replying = msg
@@ -396,7 +468,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                                     keyboard?.show()
                                 },
                                 onMenu = { held -> menuTarget = held },
-                                onJumpReply = scrollToMessage,
+                                onJumpReply = { goal = it },
                                 carry = carry,
                             )
                         }
@@ -433,12 +505,12 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             onEmoji = { emoji ->
                 val replyId = replying?.id.orEmpty()
                 replying = null
-                scope.launch { messenger.send(chat.id, emoji, replyId) }
+                app.scope.launch { messenger.send(chat.id, emoji, replyId) }
             },
             onVoice = { piece ->
                 val replyId = replying?.id.orEmpty()
                 replying = null
-                scope.launch {
+                app.scope.launch(Dispatchers.Main) {
                     val err = messenger.sendMedia(chat.id, listOf(piece), replyTo = replyId)
                     java.io.File(piece.file).delete()
                     if (err != null) Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
@@ -446,6 +518,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             },
             onSend = send,
         )
+        ToLatest(list, latest, page, Modifier.align(Alignment.BottomEnd).navigationBarsPadding().offset { IntOffset(0, -extraLift()) }.padding(end = 14.dp, bottom = with(density) { bottom.toDp() } + 20.dp))
         PhotoPanelView(
             panel,
             pictures,
@@ -458,7 +531,9 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                 if (panel.open) panel.close()
             },
             Modifier.align(Alignment.BottomCenter),
+            behind = page,
         )
+        CompositionLocalProvider(LocalUnder provides page) {
         MessageMenu(
             target = menuTarget,
             onHiddenKeyChanged = { hiddenMenuKey = it },
@@ -501,6 +576,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             },
         )
         ForwardSheet(chat.id, forwarding) { forwarding = null }
+        }
         CameraSheet(
             open = cameraOpen,
             onAdd = { uri -> if (pictures.size < MOST_PICTURES) pictures += uri },
@@ -511,12 +587,43 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     } }
 }
 
+/** Back to where the chat goes on, for somebody who reads further up. A dot says that something was said meanwhile. */
+@Composable
+private fun ToLatest(list: LazyListState, latest: Message?, page: com.kyant.backdrop.Backdrop, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    val far by remember(list) { derivedStateOf { list.firstVisibleItemIndex > 2 } }
+    var known by remember { mutableStateOf(latest?.key) }
+    LaunchedEffect(far, latest?.key) { if (!far) known = latest?.key }
+    AnimatedVisibility(far, modifier, enter = fadeIn(tween(140)) + scaleIn(spring(0.7f, 600f), 0.6f), exit = fadeOut(tween(120)) + scaleOut(tween(140), 0.7f)) {
+        Box {
+            LiquidButton(
+                {
+                    scope.launch {
+                        if (list.firstVisibleItemIndex > 14) list.scrollToItem(8) // the last bit is enough to see where it goes
+                        list.animateScrollToItem(0)
+                    }
+                }, page, Modifier.semantics { contentDescription = "To the latest message" }, height = 46.dp, padding = 13.dp,
+            ) { Icon(Icons.Back, null, Modifier.graphicsLayer { rotationZ = -90f }, size = 18.dp) }
+            if (latest != null && !latest.mine && latest.key != known) Box(Modifier.align(Alignment.TopEnd).size(12.dp).clip(CircleShape).background(LocalPalette.current.accentBrush))
+        }
+    }
+}
+
+/** Pictures that are just being made ready. */
+@Composable
+private fun OnTheWay(batch: Leaving, modifier: Modifier) = Row(modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(6.dp, Alignment.End)) {
+    val breath = rememberInfiniteTransition("leaving").animateFloat(0.55f, 0.85f, infiniteRepeatable(tween(700), RepeatMode.Reverse), "breath")
+    for (one in batch.pictures.take(4)) AsyncImage(
+        one, "Picture on its way", Modifier.size(if (batch.pictures.size == 1) 150.dp else 76.dp).graphicsLayer { alpha = breath.value }.clip(RoundedCornerShape(18.dp)).background(LocalPalette.current.fill), contentScale = ContentScale.Crop,
+    )
+}
+
 /** Messenger-style animated 3-dot typing indicator bubble beside the typist's avatar. */
 @Composable
 private fun TypingBubble(chat: Chat, typist: Typist?) {
     val palette = LocalPalette.current
     val transition = rememberInfiniteTransition("typing-dots")
-    val phase by transition.animateFloat(
+    val phase = transition.animateFloat(
         initialValue = 0f,
         targetValue = (2 * PI).toFloat(),
         animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing)),
@@ -534,10 +641,10 @@ private fun TypingBubble(chat: Chat, typist: Typist?) {
             Alignment.CenterVertically,
         ) {
             for (i in 0..2) {
-                val wave = sin(phase - i * 0.85f).coerceAtLeast(0f)
                 Box(
                     Modifier.size(7.dp)
                         .graphicsLayer {
+                            val wave = sin(phase.value - i * 0.85f).coerceAtLeast(0f)
                             translationY = -wave * 3.5.dp.toPx()
                             alpha = 0.42f + 0.58f * wave
                             val sc = 0.88f + 0.22f * wave
@@ -613,15 +720,25 @@ private fun bubble(mine: Boolean, first: Boolean, last: Boolean): Shape {
 
 private val FACE = 30.dp
 
+/** A glow behind the message that somebody was looking for. */
+@Composable
+private fun Modifier.lit(on: Boolean): Modifier {
+    val glow = animateFloatAsState(if (on) 1f else 0f, if (on) spring(1f, 500f) else tween(900), label = "lit")
+    val color = LocalTint.current.voice(LocalPalette.current.dark)
+    return drawBehind {
+        if (glow.value > 0f) drawRoundRect(color.copy(alpha = 0.24f * glow.value), Offset(-6.dp.toPx(), 0f), size.copy(width = size.width + 12.dp.toPx(), height = size.height + 4.dp.toPx()), CornerRadius(22.dp.toPx()))
+    }
+}
+
 @Composable
 private fun Said(
     chat: Chat,
     line: Line.Said,
-    allMessages: List<Message>,
+    parent: (String) -> Message?,
     zone: ZoneId,
     today: LocalDate,
     heads: List<Reader>,
-    readers: List<Reader>,
+    readers: () -> List<Reader>,
     hidden: Boolean,
     onPicture: (String, Rect) -> Unit,
     onAgain: () -> Unit,
@@ -642,7 +759,15 @@ private fun Said(
     val scope = rememberCoroutineScope()
     var timeShown by remember { mutableStateOf(false) }
     val failed = message.state == Message.FAILED
-    val sending = message.state == Message.SENDING
+    // Nearly always it is there within a moment. Only what takes longer looks as if it were on its way.
+    val sending by produceState(false, message.state) {
+        value = false
+        if (message.state == Message.SENDING) {
+            delay(1_500)
+            value = true
+        }
+    }
+    val paleness = animateFloatAsState(if (sending) 0.55f else 1f, tween(220), label = "sending")
     val canReact = message.state == Message.SENT && message.kind != Message.UNSENT
     var asking by remember { mutableStateOf(false) }
     val hearts = LocalHearts.current
@@ -713,7 +838,7 @@ private fun Said(
             val day = remember(message.ts, zone) { java.time.Instant.ofEpochMilli(message.ts).atZone(zone).toLocalDate() }
             val stamp = if (day == today) Talk.clock(message.ts, zone) else "${Talk.dayName(day, today)}, ${Talk.clock(message.ts, zone)}"
             Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp), Alignment.Center) {
-                Text(stamp, style = Type.caption, color = if (LocalBusy.current) palette.ink else palette.secondary)
+                Aside(stamp, style = Type.caption)
             }
         }
         Box(Modifier.fillMaxWidth()) {
@@ -756,9 +881,7 @@ private fun Said(
                         )
                     }
                     if (message.replyId.isNotEmpty() || message.replyText.isNotEmpty() || message.replyUrl.isNotEmpty()) {
-                        val fallbackParent = remember(message.replyId, allMessages) {
-                            if (message.replyUrl.isEmpty() && message.replyId.isNotEmpty()) allMessages.firstOrNull { it.id == message.replyId } else null
-                        }
+                        val fallbackParent = remember(message) { if (message.replyUrl.isEmpty() && message.replyId.isNotEmpty()) parent(message.replyId) else null }
                         val replyUrl = message.replyUrl.ifEmpty { fallbackParent?.url.orEmpty() }
                         val replyKind = message.replyKind.ifEmpty { fallbackParent?.kind.orEmpty() }
                         val label = if (message.replySender.isNotEmpty()) "↩ Replied to ${message.replySender}" else "↩ Replied"
@@ -810,7 +933,7 @@ private fun Said(
                         Modifier.graphicsLayer { alpha = if (hidden) 0f else 1f },
                     ) {
                         Column(
-                            Modifier.above(room).graphicsLayer { alpha = if (sending) 0.55f else 1f }.then(touch),
+                            Modifier.above(room).graphicsLayer { alpha = paleness.value }.then(touch),
                             Arrangement.spacedBy(2.dp), if (message.mine) Alignment.End else Alignment.Start,
                         ) {
                             Column(
@@ -839,11 +962,12 @@ private fun Said(
             horizontalAlignment = if (message.mine) Alignment.End else Alignment.Start,
         ) {
             if (failed) {
-                Text("Not sent. Tap it to try again.", Modifier.padding(top = 3.dp, end = 4.dp), Type.footnoteStrong, palette.danger)
+                Text("Not sent. Tap to try again.", Modifier.clickable(null, null, role = Role.Button, onClick = onAgain).padding(top = 3.dp, end = 4.dp, bottom = 6.dp), Type.footnoteStrong, palette.danger)
             }
-            AnimatedVisibility(!failed && timeShown) {
-                val by = Talk.seenBy(message, readers)
+            AnimatedVisibility(!failed && (timeShown || sending)) {
+                val by = Talk.seenBy(message, readers())
                 val statusLabel = when {
+                    message.state == Message.SENDING -> "Sending…"
                     by.isNotEmpty() -> if (chat.group) "Seen by " + by.joinToString(", ") { it.name.ifEmpty { "Somebody" } } else "Seen"
                     message.mine && message.state == Message.SENT -> "Sent"
                     else -> ""
@@ -944,10 +1068,7 @@ private fun Whisper(text: String, modifier: Modifier = Modifier, bold: Boolean =
     val palette = LocalPalette.current
     val busy = LocalBusy.current
     val style = remember(palette, busy, bold) {
-        Type.caption.copy(
-            fontWeight = if (bold) FontWeight.SemiBold else if (busy) FontWeight.Medium else FontWeight.Normal,
-            shadow = if (busy) Shadow(palette.ground.copy(alpha = 0.65f), Offset(0f, 0.5f), blurRadius = 2f) else null,
-        )
+        Type.caption.copy(fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal).let { if (busy) it.onPicture(palette) else it }
     }
     Text(text, modifier, style, if (busy) palette.ink else palette.secondary, align)
 }
@@ -1045,7 +1166,7 @@ private val underlined = TextLinkStyles(SpanStyle(textDecoration = TextDecoratio
 private val mentionHighlight = Regex("(?<=^|\\s)@[\\p{L}\\p{N}_.-]+(?:\\s+[\\p{L}\\p{N}_.-]+)?")
 
 private fun withLinksAndMentions(text: String): AnnotatedString {
-    val hasUrl = '.' in text
+    val hasUrl = "http" in text || "www." in text // the pattern below is a large one
     val hasAt = '@' in text
     if (!hasUrl && !hasAt) return AnnotatedString(text)
     val urls = if (hasUrl) Patterns.WEB_URL.toRegex().findAll(text).filter { it.value.startsWith("http") || it.value.startsWith("www.") }.toList() else emptyList()

@@ -41,14 +41,14 @@ const (
 )
 
 type media struct {
-	Kind   string `json:"kind"`
-	Path   string `json:"path,omitempty"`
-	Object string `json:"object,omitempty"`
-	Fetch  string `json:"fetch,omitempty"` // stickers from Facebook's shop have only a number
-	Detour string `json:"-"`               // of a picture in a chat that is not encrypted
-	Key    []byte `json:"key,omitempty"`
-	SHA    []byte `json:"sha,omitempty"`
-	Enc    []byte `json:"enc,omitempty"`
+	Kind    string `json:"kind"`
+	Path    string `json:"path,omitempty"`
+	Object  string `json:"object,omitempty"`
+	Fetch   string `json:"fetch,omitempty"` // stickers from Facebook's shop have only a number
+	Detour  string `json:"-"`               // of a picture in a chat that is not encrypted
+	Key     []byte `json:"key,omitempty"`
+	SHA     []byte `json:"sha,omitempty"`
+	Enc     []byte `json:"enc,omitempty"`
 	Still   []byte `json:"still,omitempty"` // a small picture that came with a video
 	Poster  *media `json:"poster,omitempty"`
 	DocLock bool   `json:"doc_lock,omitempty"` // sent as DocumentMessage (uses MediaDocument key) even when shown as GIF
@@ -208,10 +208,13 @@ func (e *Engine) Media(chat, id string) (string, error) {
 		}
 		m = &media{Detour: address}
 	}
-	fetching <- struct{}{}
-	defer func() { <-fetching }()
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 60*time.Second)
 	defer cancel()
+	if m.Kind != "" { // before it takes one of the few places: without an encrypted line it would keep the pictures of all others waiting
+		e.waitSecret(ctx, 15*time.Second)
+	}
+	fetching <- struct{}{}
+	defer func() { <-fetching }()
 	data, err := e.downloadPicture(ctx, chat, id, m)
 	if err != nil {
 		e.log.Err(err).Msg("Could not fetch a picture")

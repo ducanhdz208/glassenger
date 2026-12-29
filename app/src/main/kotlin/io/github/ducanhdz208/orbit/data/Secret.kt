@@ -3,6 +3,7 @@ package io.github.ducanhdz208.orbit.data
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.AtomicFile
 import android.util.Log
 import java.io.File
 import java.io.IOException
@@ -16,28 +17,43 @@ import javax.crypto.spec.GCMParameterSpec
 /** The login, locked with a key that never leaves the phone's secure hardware. */
 class Secret(context: Context, name: String) {
 
-    private val file = File(context.noBackupFilesDir, "$name.bin")
+    private val file = AtomicFile(File(context.noBackupFilesDir, "$name.bin"))
 
-    fun exists(): Boolean = file.exists()
+    fun exists(): Boolean = file.baseFile.exists()
 
+    @Synchronized
     fun read(): String? = try {
-        val bytes = file.readBytes()
+        val bytes = file.readFully()
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.DECRYPT_MODE, lock(), GCMParameterSpec(128, bytes, 0, NONCE))
         cipher.doFinal(bytes, NONCE, bytes.size - NONCE).decodeToString()
     } catch (_: IOException) {
+        null
+    } catch (e: IllegalArgumentException) { // too short to be one
+        Log.w("Orbit", "The saved login is damaged", e)
         null
     } catch (e: GeneralSecurityException) {
         Log.w("Orbit", "The saved login can no longer be read", e)
         null
     }
 
+    /** Either the whole new one is there afterwards or still the old one. */
+    @Synchronized
     fun write(value: String) {
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, lock())
-        file.writeBytes(cipher.iv + cipher.doFinal(value.encodeToByteArray()))
+        val bytes = cipher.iv + cipher.doFinal(value.encodeToByteArray())
+        val out = file.startWrite()
+        try {
+            out.write(bytes)
+            file.finishWrite(out)
+        } catch (e: IOException) {
+            file.failWrite(out)
+            throw e
+        }
     }
 
+    @Synchronized
     fun forget() {
         file.delete()
     }

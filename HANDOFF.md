@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.4.3 (29 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.5.0 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -23,7 +23,7 @@ itself from the GitHub releases of this repository. Licence AGPL-3.0, because of
 
 Files in the engine: `store.go` tables, chat list, one-time repairs (`askAgain`) · `apply.go` news from Facebook · `kinds.go`, `shares.go`
 what a message is · `send.go`, `pictures.go` sending · `media.go`, `detour.go`, `files.go` fetching & sending media · `history.go` encrypted backup with
-PIN · `groups.go`, `communities.go`, `people.go` · `manage.go`, `requests.go`, `search.go`, `typing.go` · `here.go` who is active · `notes.go`, `answer.go` ·
+PIN · `lines.go` keeping both connections alive, starting from a kept state, catching up · `pace.go` how long sending and receiving take, for the log · `groups.go`, `communities.go`, `people.go` · `manage.go`, `requests.go`, `search.go`, `typing.go` · `here.go` who is active · `notes.go`, `answer.go` ·
 `readers.go`, `react.go` · `calls.go` ringing · `native_login.go` native Messenger Bloks sign-in · `close.go` who one talks to most · `census.go` counts for the technical log.
 
 ## Build and test
@@ -64,9 +64,37 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Calls, voice and video, both ways, one person in an encrypted chat (0.11.0) | demo; Facebook's page opens, no real call was made yet |
 | Sending pictures, up to ten (0.12.0), from a photo panel in the place of the keyboard that pulls up to the whole screen (`PhotoPanel.kt`, 1.0.0) | demo; no upload to Facebook was tried yet |
 | Replies, mentions, editing, unsending, forwarding, themes, swiping through photos (1.2.0) | tests and demo |
+| Groups: creating, renaming, picture, people, admins; writing to somebody new; search that opens the message (1.5.0) | tests and demo |
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.5.0
+
+Tested with Go (with the race detector) and Kotlin tests, and by hand in the demo on an emulator. **Nothing of it has met the real Facebook yet.**
+
+- **Late and missing messages** (`lines.go`, `secret.go`, `unread.go`). What was wrong since 1.4.1, seen in a log as "Got replaced stream error":
+  - `ConnectedEvent` asked for the encrypted connection twice at once. Two with the same keys: Facebook ends the first, and nothing brought it back. `joining` lets
+    only one be made, `reconnectSecret` brings it back after 2 s, 10 s, 30 s, 2 min, 10 min, then every hour. `barred` is for a ban or an outdated client: no more tries.
+  - A connection that was cut by a change of network looked alive for more than three minutes. `probe` asks for a sign of life when the app is opened, `ForceReconnect` replaces
+    both at once with another network, and `Alarm` in `Stay.kt` looks every nine minutes while the phone sleeps.
+  - `isBehind` compared whole seconds with thousandths, so nearly every encrypted chat loaded its backup with every message. See `lacks` and `mayCatchUp`.
+  - Holes in the middle of a normal chat after a longer break are remembered (`orbit_holes`) and filled when the chat is opened (`fillHole`).
+  - Where Facebook only announces that something is new (`MessengerOpenWrite`), the list is fetched at once (`announced`). The library waits 3 to 30 s. Its real answer is
+    `NativeMailbox`, which needs the session of the native login; Orbit does not keep that.
+- **Speed**: beginning where the last connection ended (`resume`, note `line` in `orbit_notes`) instead of loading the page, which took about seven seconds; it falls back to the page when
+  the kept state is refused, older than a day or silent for 15 s. The encrypted connection no longer waits for the other one. SQLite writes with `synchronous=NORMAL`, except for what is
+  delivered only once (`putForGood`, `archive.sure`). Devices of the people in a chat are fetched when it is opened (`warm`). An own message is only pale after 1.5 s.
+- **Sending**: waits up to a minute for a connection, sends once more with the same ID when nothing came back, keeps the order of what was typed quickly (`inTurn`), and outlives the page.
+- **The log** has a line "pace:" with the times of sending and receiving. Ask for it before looking into "slow".
+- **Store**: taken-back messages in normal chats, reactions and edits that an older backup undid, "delete for me" that came undone, archived chats with something new. See `once_test.go`.
+- **Calls** (`CallBrowser.kt`, `Pulse.kt`, `CallActivity.kt`, `Ringer.kt`): a new call took the line of the last one, one network error ended a call, a "call back" button in the chat was
+  taken for the end of the call, a call back right after a call was dropped, and an update could install itself during a call (`Updates.needed`). A failed call offers "Call again".
+- **Groups and new chats** (`core/People.kt`, `ui/People.kt`, `ui/GroupSheets.kt`): the pen on the Chats page, and a group's info page.
+- **Search** opens the chat at the message (`OrbitApp.sought`, `goal` in `Conversation.kt`), and so does a tap on what an answer is about, also far up.
+- **Glass** (`GlassBar.kt`): `pane` for menus and sheets, `SmallButton` in rows. Overlays look at `LocalUnder`, popups at `LocalPage`. What is part of a page must never look at that page:
+  it would draw itself without end. Scrolling a list from `onSizeChanged` crashes: that is still inside the measuring.
+- Small: drafts survive (`drafts.json`), rotating keeps everything, files open, failed media can be sent again, deleting a chat asks once more, portrait videos keep their shape.
 
 ## New in 1.4.3
 
@@ -227,12 +255,6 @@ chats, unless it says otherwise. **None of it has met the real Facebook yet.**
 - **Voice messages play** (`ui/media`, `files.go`). Winding by finger, the earpiece and pausing for a call were not tried.
 - `app/src/release` was left out of the repository by `.gitignore`, so nobody else could build a release. It is in now.
 
-### Begun, and where to go on
-
-| What | State |
-|---|---|
-| Group creation & member management UI (`engine/people.go` merged) | next UI work |
-
 ## New in 1.2.0
 
 Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real account yet.
@@ -255,14 +277,15 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 
 ## Not there yet
 
-- Real-account on-device verification of 1.4.0 changes (camera extensions/optical lens switching, voice recording, video/file/GIF uploads & playback, message requests/archive/block/leave, lock-screen call overlay, and `keyboardios` IME popup smoothness). Note: `keyboardios` has local fix commit `ebed1f0` on `fixes-after-1.8.0` (not pushed).
-- Group creation & member management UI (Go engine `people.go` helpers are already merged in `engine/`, UI sheet still pending).
+- Real-account verification of 1.5.0 above all, then of the 1.4.0 changes (camera extensions/optical lens switching, voice recording, video/file/GIF uploads & playback, message requests/archive/block/leave, lock-screen call overlay, and `keyboardios` IME popup smoothness). Note: `keyboardios` has local fix commit `ebed1f0` on `fixes-after-1.8.0` (not pushed).
 - Trying again loses the mentions of a message that failed: they are not stored.
 - Group calls and calls in chats that are not encrypted: they open Messenger.
 - Music in notes and stories.
-- A second caller during a call is dropped without a word.
+- A second caller during a call is dropped; only the technical log says so.
+- After `Meet` the chat list does not know yet that a new chat is encrypted, so its lock and call button come with the first message.
+- `CameraSheet.kt` is only the way out when the phone has no camera app.
 
-First thing to do: ask the user how 1.4.0 features (especially in-app camera, calls/overlay, chat UI fixes, media send/play, and chat management) went on the real phone, and read the technical log (You → Copy technical log; lines with "Call:" are about calls).
+First thing to do: ask how 1.5.0 went on the real phone, and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", and "Call:" after a call that failed.
 
 ## Things that cost time once
 

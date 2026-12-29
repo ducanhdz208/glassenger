@@ -60,6 +60,8 @@ import io.github.ducanhdz208.orbit.ui.theme.ownBubble
 import io.github.ducanhdz208.orbit.ui.theme.ownWords
 import io.github.ducanhdz208.orbit.ui.theme.theirBubble
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** An animated GIF or WebP message: animates image GIFs/WebPs via Coil AnimatedImageDecoder and loops MP4 GIFs silently via TextureView. */
 @Composable
@@ -68,6 +70,7 @@ fun GifBubble(
     message: Message,
     shape: Shape,
     onMenu: () -> Unit,
+    onTap: () -> Unit,
 ) {
     val app = LocalContext.current.orbit
     val palette = LocalPalette.current
@@ -107,7 +110,8 @@ fun GifBubble(
             .combinedClickable(
                 onLongClick = onMenu,
                 onClick = {
-                    if (failed) tries++
+                    if (message.state == Message.FAILED) onTap()
+                    else if (failed) tries++
                     else if (posterAddr != null && posterAddr.value == "") posterAddr.again()
                 },
             ),
@@ -295,7 +299,7 @@ fun FileBubble(
 }
 
 /** Opens a downloaded file via FileProvider, blocking direct execution of APK/shell payloads. */
-fun openDownloadedFile(context: android.content.Context, message: Message, path: String) {
+suspend fun openDownloadedFile(context: android.content.Context, message: Message, path: String) {
     val file = File(path)
     if (!file.exists()) return
     val name = message.name.ifBlank { file.name }
@@ -304,11 +308,11 @@ fun openDownloadedFile(context: android.content.Context, message: Message, path:
         return
     }
     val cacheCopy = File(File(context.cacheDir, "shared").apply { mkdirs() }, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
-    runCatching { file.copyTo(cacheCopy, overwrite = true) }.onFailure { return }
+    withContext(Dispatchers.IO) { runCatching { file.copyTo(cacheCopy, overwrite = true) } }.onFailure { return }
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", cacheCopy)
     val intent = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(uri, message.mime.ifBlank { "*/*" })
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK) // it is not opened from a page
     }
     runCatching { context.startActivity(intent) }.onFailure {
         Toast.makeText(context, "Nothing on this phone opens that", Toast.LENGTH_SHORT).show()

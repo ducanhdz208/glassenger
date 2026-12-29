@@ -154,7 +154,7 @@ class Bell(private val app: OrbitApp) {
     /** What is up already is brought in line with the chat: read, unsent, edited, or gone. None of that makes a sound. */
     private suspend fun refresh(account: String, messenger: Messenger, chats: List<Chat>) {
         val unread = chats.filter { it.unread }.associateBy { tag(account, it.id) }
-        var left = false
+        val left = HashSet<Pair<String, Int>>()
         for (shown in ours(account)) {
             if (shown.id != ID) continue
             val chat = unread[shown.tag]
@@ -163,10 +163,10 @@ class Bell(private val app: OrbitApp) {
             val now = if (chat == null) emptyList() else News.loud(chat, News.shown(messages, from), app.settings.value.tell)
             if (chat == null || now.isEmpty()) {
                 manager.cancel(shown.tag, ID)
-                left = true
+                left += shown.tag to ID
             } else if (sign(chat, now) != shown.notification.extras.getInt(SIGN)) post(account, messenger, chat, now, from, loud = false)
         }
-        if (left) gather(account)
+        if (left.isNotEmpty()) gather(account, gone = left)
     }
 
     private suspend fun ring(account: String, messenger: Messenger, chat: Chat, news: List<Message>): Boolean {
@@ -254,8 +254,8 @@ class Bell(private val app: OrbitApp) {
         chime.ring(Sound.own(app.settings.value.tell, Channels.phone(app, true), listening.end(), chime.quiet()))
 
     /** One line above several chats. It makes no sound itself, and it takes the others with it when it goes, so it stays until the last one has gone. */
-    private fun gather(account: String, just: String? = null) {
-        val all = ours(account)
+    private fun gather(account: String, just: String? = null, gone: Set<Pair<String, Int>> = emptySet()) {
+        val all = ours(account).filter { (it.tag to it.id) !in gone } // Android takes a moment to forget them
         val chats = all.filter { it.id != SUM }.mapTo(HashSet()) { chatOf(it.tag) } + listOfNotNull(just?.let(::chatOf))
         val tag = "$account/"
         if (chats.isEmpty()) return manager.cancel(tag, SUM)
@@ -284,7 +284,10 @@ class Bell(private val app: OrbitApp) {
             val chat = chatOf(one.tag)
             // Taken back, seen in the chat, or answered.
             val seen = open.value == Wanted(account, chat) && app.looking.value
-            if (seen || all.none { it.chat == chat && it.ts >= one.notification.extras.getLong(FROM) }) manager.cancel(one.tag, LOVED)
+            if (seen || all.none { it.chat == chat && it.ts >= one.notification.extras.getLong(FROM) }) {
+                manager.cancel(one.tag, LOVED)
+                gather(account, gone = setOf(one.tag to LOVED))
+            }
         }
         val news = all.filter { it.ts > since }
         if (news.isEmpty()) return

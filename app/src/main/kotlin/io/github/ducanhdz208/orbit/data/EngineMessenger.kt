@@ -10,8 +10,11 @@ import android.util.Log
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.ChatInfo
 import io.github.ducanhdz208.orbit.core.Fetched
+import io.github.ducanhdz208.orbit.core.Finding
+import io.github.ducanhdz208.orbit.core.Found
 import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Link
+import io.github.ducanhdz208.orbit.core.Made
 import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.Message
@@ -79,6 +82,10 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     private val shown = MutableStateFlow(true)
     private var goodNight: Job? = null
     private val starting = Mutex()
+    private val telling = Mutex()
+
+    /** For what may take a minute. These calls hold their thread, and sending and reading must never wait for a free one. */
+    private val slow = Dispatchers.IO.limitedParallelism(6)
     private val steady = Steady()
 
     @Volatile
@@ -91,7 +98,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     init {
         scope.launch(Dispatchers.IO) {
             val folder = File(context.noBackupFilesDir, "engine$account").apply { mkdirs() }
-            Engine.setZone(TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000L)
+            tellZone()
             runCatching { Engine.open(folder.path, this@EngineMessenger) }
                 .onSuccess { engine.complete(it) }
                 .onFailure {
@@ -116,11 +123,15 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         }
         scope.launch(Dispatchers.IO) { looked.collect { engine.await().look(it) } }
         scope.launch(Dispatchers.IO) { shown.collect { engine.await().visible(it) } }
-        // Coming back from a tunnel should not take a tap.
+        // Coming back from a tunnel should not take a tap. And with another network the old connection is dead, but does not know it yet.
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
+                private var last: Network? = null
+
                 override fun onAvailable(network: Network) {
-                    if (awake && link.value.state == Link.OFFLINE) patience()
+                    val other = last != null && last != network
+                    last = network
+                    if (awake && (other || link.value.state != Link.ONLINE)) hurry()
                 }
             },
         )
@@ -128,10 +139,11 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     /** The engine calls this from its own threads. */
     override fun changed(what: String, chat: String) {
+        if (what == "messages" || what.startsWith("ring")) context.orbit.stayUp()
         when (what) {
             "state" -> scope.launch(Dispatchers.IO) {
                 val now = engine.await()
-                link.value = json.decodeFromString(now.state())
+                telling.withLock { link.value = json.decodeFromString(now.state()) } // or an earlier word might come last
                 if (link.value.state == Link.ONLINE) keepLogin(now)
             }
             "chats" -> {
@@ -234,7 +246,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         news.filter { it == chat }.onStart { emit(chat) }.conflate()
             .transform {
                 val list = json.decodeFromString<List<Message>>(engine.await().messages(chat, limit.toLong()))
-                synchronized(messageCache) { messageCache[chat] = list }
+                if (limit >= WHOLE) synchronized(messageCache) { messageCache[chat] = list } // the few that a notification reads are no chat to open
                 emit(list)
                 delay(60)
             }
@@ -271,19 +283,25 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         awake = true
         goodNight?.cancel()
         looked.value = looking
-        // The engine finds its own way back after a short break, and much faster than by starting anew.
         if (link.value.state == Link.OFF) scope.launch(Dispatchers.IO) { connect() }
-        if (link.value.state == Link.OFFLINE) patience()
+        if (link.value.state == Link.OFFLINE) hurry()
     }
 
     private var waiting: Job? = null
 
-    private fun patience() {
+    /** The engine finds its own way back, much faster than by starting anew. That is only for when it does not. */
+    private fun hurry() {
+        scope.launch(Dispatchers.IO) { runCatching { engine.await().forceReconnect() } }
         if (waiting?.isActive == true) return
         waiting = scope.launch(Dispatchers.IO) {
-            delay(6_000)
+            delay(20_000)
             if (awake && link.value.state == Link.OFFLINE) connect()
         }
+    }
+
+    /** Before something is sent. It is stored and shown at once, and goes out as soon as there is a connection. */
+    private suspend fun ready() {
+        if (link.value.state == Link.OFF) connect() else if (link.value.state == Link.OFFLINE) hurry()
     }
 
     /** Hangs up a while after the app was left: a connection that nobody looks at only drains the battery. */
@@ -298,6 +316,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             if (context.orbit.accounts.staying) return@launch
             startedAt = 0
             now.stop()
+            if (awake) connect() // somebody came back at this very moment
         }
     }
 
@@ -305,7 +324,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         scope.launch(Dispatchers.IO) { connect() }
     }
 
-    override fun keepAlive(afterFreeze: Boolean) {
+    override fun keepAlive(afterFreeze: Boolean, afterCheck: Boolean) {
         if (loggedIn.value != true) return
         val state = link.value.state
         val anew = steady.due(state, SystemClock.elapsedRealtime())
@@ -314,18 +333,28 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         goodNight?.cancel()
         if (anew) scope.launch(Dispatchers.IO) { connect() }
         else if (state == Link.ONLINE && afterFreeze) scope.launch(Dispatchers.IO) { runCatching { engine.await().forceReconnect() } }
+        else if (state == Link.ONLINE && afterCheck) scope.launch(Dispatchers.IO) { runCatching { engine.await().check() } }
     }
+
+    /** Go can't find it out, and it changes with the summer and with where one is. */
+    private fun tellZone() = Engine.setZone(TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 1000L)
 
     /** Several things may ask for a connection at the same moment, and Facebook should see one. */
     private suspend fun connect() {
         starting.withLock {
-            val cookies = login.read() ?: return
+            val cookies = login.read()
+            if (cookies == null) {
+                // It is there and can't be read any more. Without a word this would look like a phone without network, for ever.
+                if (login.exists()) link.value = Link(Link.LOGIN)
+                return
+            }
             val now = SystemClock.elapsedRealtime()
             if (cookies == startedWith && now - startedAt < 3_000) return
             startedWith = cookies
             startedAt = now
             engine.await().look(looked.value)
             engine.await().visible(shown.value)
+            tellZone()
             runCatching { engine.await().start(cookies) }.onFailure { link.value = Link(Link.LOGIN, it.message.orEmpty()) }
         }
     }
@@ -337,13 +366,13 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     }
 
     override suspend fun send(chat: String, text: String, replyTo: String, mentions: List<Mention>) = quietly {
-        if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
+        ready()
         val mentionsJson = if (mentions.isEmpty()) "" else json.encodeToString(ListSerializer(Mention.serializer()), mentions)
         engine.await().sendWith(chat, text, replyTo, mentionsJson)
     }
 
     override suspend fun sendPictures(chat: String, files: List<String>, replyTo: String): String? = withContext(Dispatchers.IO) {
-        if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
+        ready()
         runCatching { engine.await().sendPictures(chat, files.joinToString("\n"), replyTo) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
@@ -359,13 +388,13 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     }
 
     override suspend fun sendMedia(chat: String, pieces: List<Piece>, words: String, replyTo: String, mentions: List<Mention>): String? = withContext(Dispatchers.IO) {
-        if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
+        ready()
         val list = json.encodeToString(ListSerializer(Piece.serializer()), pieces)
         val named = if (mentions.isEmpty()) "" else json.encodeToString(ListSerializer(Mention.serializer()), mentions)
         runCatching { engine.await().sendMedia(chat, list, words, replyTo, named) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
-    override suspend fun file(chat: String, message: String): Fetched = withContext(Dispatchers.IO) {
+    override suspend fun file(chat: String, message: String): Fetched = withContext(slow) {
         runCatching { Fetched(engine.await().file(chat, message)) }.getOrElse {
             Log.w("Orbit", "No file: ${it.message}")
             Fetched(problem = it.message.orEmpty().ifEmpty { "That did not work" })
@@ -381,7 +410,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override suspend fun mostBytes(chat: String): Long = withContext(Dispatchers.IO) { runCatching { engine.await().mostBytes(chat) }.getOrDefault(25_000_000) }
 
     override suspend fun again(chat: String, message: String) = quietly {
-        if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
+        ready()
         engine.await().again(chat, message)
     }
 
@@ -398,11 +427,11 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     }
 
     override suspend fun forward(fromChat: String, message: String, toChat: String): String? = withContext(Dispatchers.IO) {
-        if (link.value.state == Link.OFF || link.value.state == Link.OFFLINE) connect()
+        ready()
         runCatching { engine.await().forward(fromChat, message, toChat) }.exceptionOrNull()?.let { it.message ?: "Could not forward message" }
     }
 
-    override suspend fun older(chat: String): String? = withContext(Dispatchers.IO) {
+    override suspend fun older(chat: String): String? = withContext(slow) {
         runCatching { engine.await().older(chat) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
@@ -410,7 +439,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override suspend fun seen(chat: String) = quietly { engine.await().seen(chat) }
 
-    override suspend fun media(chat: String, message: String): String? = withContext(Dispatchers.IO) {
+    override suspend fun media(chat: String, message: String): String? = withContext(slow) {
         runCatching { engine.await().media(chat, message) }.onFailure { Log.w("Orbit", "No picture: ${it.message}") }.getOrNull()
     }
 
@@ -484,6 +513,42 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         runCatching { json.decodeFromString<List<MessageHit>>(engine.await().search(words, chat, limit.toLong())) }.getOrDefault(emptyList())
     }
 
+    override suspend fun depth(chat: String, message: String): Int = withContext(Dispatchers.IO) { runCatching { engine.await().depth(chat, message).toInt() }.getOrDefault(0) }
+
+    // ---- Groups & new people ----
+
+    override suspend fun findPeople(words: String): Finding = withContext(Dispatchers.IO) {
+        runCatching { Finding(json.decodeFromString<List<Found>>(engine.await().findPeople(words))) }.getOrElse { Finding(problem = it.message ?: "That did not work") }
+    }
+
+    override suspend fun meet(person: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().meet(person) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun createGroup(people: List<String>, name: String): Made = withContext(Dispatchers.IO) {
+        runCatching { Made(engine.await().createGroup(people.joinToString(" "), name)) }.getOrElse { Made(problem = it.message ?: "That did not work") }
+    }
+
+    override suspend fun rename(chat: String, name: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().rename(chat, name) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun groupPicture(chat: String, file: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().groupPicture(chat, file) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun addPeople(chat: String, people: List<String>): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().addPeople(chat, people.joinToString(" ")) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun removePerson(chat: String, person: String): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().removePerson(chat, person) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override suspend fun makeAdmin(chat: String, person: String, on: Boolean): String? = withContext(Dispatchers.IO) {
+        runCatching { engine.await().makeAdmin(chat, person, on) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
     // ---- Themes ----
 
     override val themes = MutableStateFlow<Map<String, MessengerTheme>>(emptyMap())
@@ -498,7 +563,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override suspend fun lookAtTheme(chat: String) = quietly { engine.await().lookAtTheme(chat) }
 
-    override suspend fun themePicture(theme: String, night: Boolean): String? = withContext(Dispatchers.IO) {
+    override suspend fun themePicture(theme: String, night: Boolean): String? = withContext(slow) {
         runCatching { engine.await().themePicture(theme, night) }.onFailure { Log.w("Orbit", "No picture of a theme: ${it.message}") }.getOrNull()
     }
 
@@ -541,5 +606,6 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     private companion object {
         const val CHATS = ""
+        const val WHOLE = 60 // a page of a chat
     }
 }

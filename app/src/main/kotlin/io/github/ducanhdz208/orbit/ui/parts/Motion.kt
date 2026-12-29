@@ -168,9 +168,18 @@ fun <T> Segments(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifie
                         val w = oneWidth.toPx()
                         translationX = if (isLtr) drag.value * w else (count - 1 - drag.value) * w
                     }
-                    .shadow(3.dp, Capsule())
-                    .clip(Capsule())
-                    .background(pillBase.copy(alpha = 0.88f)),
+                    .drawBackdrop(
+                        backdrop = trackBackdrop,
+                        shape = { Capsule() },
+                        effects = {
+                            vibrancy()
+                            blur(6.dp.toPx())
+                            lens(6.dp.toPx(), 12.dp.toPx())
+                        },
+                        highlight = { Highlight.Default.copy(alpha = 0.5f) },
+                        shadow = { Shadow(radius = 8.dp, alpha = 0.5f) },
+                        onDrawSurface = { drawRect(pillBase.copy(alpha = 0.86f)) },
+                    ),
             )
             // Keep active label crisp above the opaque resting pill.
             Row(Modifier.fillMaxSize()) {

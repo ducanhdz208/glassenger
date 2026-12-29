@@ -117,6 +117,12 @@ func (e *Engine) Seen(chat string) {
 	e.nowReading(id)
 	e.unmark(id)
 	kind, fbKey := e.store.chatType(id)
+	go e.guard("warm", func() {
+		if kind == table.UNKNOWN_THREAD_TYPE { // or the first message would have to wait for it
+			kind = e.kindOf(id)
+		}
+		e.warm(id, kind)
+	})
 	var readTo, toldTo, news, latest, answered int64
 	// Everything that is there was seen now. An own message that is still on its way has the time of this phone and does not count.
 	if e.store.db.QueryRow(`
@@ -175,44 +181,51 @@ func (e *Engine) toldFacebook(chat, upTo int64) {
 	_, _ = e.store.db.Exec(`UPDATE orbit_chats SET told_to = max(told_to, ?) WHERE id = ?`, upTo, chat)
 }
 
-const catchUpEvery = 45 * time.Second
+const (
+	catchUpEvery  = 3 * time.Minute  // a chat in which nothing seems to be missing
+	catchUpBehind = 10 * time.Second // one in which something is
+)
 
-// isBehind reports whether a chat's reported activity is newer than the newest stored sent message.
-func (e *Engine) isBehind(chat int64) bool {
-	if chat == 0 {
-		return false
-	}
-	var activity, newest int64
-	if e.store.db.QueryRow(`SELECT c.activity, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) FROM orbit_chats c WHERE c.id = ?`, chat).Scan(&activity, &newest) != nil {
-		return false
+// caught is when a chat was last checked for missed messages, and what its latest sign of life was then.
+type caught struct {
+	at       time.Time
+	activity int64
+}
+
+// lastWord is when Facebook says that something last happened in a chat, and when the latest message is from that is stored.
+func (s *archive) lastWord(chat int64) (kind table.ThreadType, activity, newest int64, err error) {
+	err = s.db.QueryRow(`SELECT c.type, c.activity, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) FROM orbit_chats c WHERE c.id = ?`, chat).Scan(&kind, &activity, &newest)
+	return
+}
+
+// lacks tells whether Facebook knows of something later than what is stored. Encrypted messages carry whole seconds, Facebook's list counts
+// in thousandths: without the allowance each of these chats would always seem to lack something.
+func lacks(kind table.ThreadType, activity, newest int64) bool {
+	if kind.IsWhatsApp() {
+		return activity-newest > sameMoment
 	}
 	return activity > newest
 }
 
-// catchUp pulls the latest messages of a chat when it is opened so gaps missed while offline or after a failed decrypt are healed.
-func (e *Engine) catchUp(chat int64) {
+// isBehind reports whether something seems to be missing in a chat.
+func (e *Engine) isBehind(chat int64) bool {
 	if chat == 0 {
+		return false
+	}
+	kind, activity, newest, err := e.store.lastWord(chat)
+	return err == nil && lacks(kind, activity, newest)
+}
+
+// catchUp pulls the latest messages of a chat, so that gaps from a time without connection or a message that could not be read are closed.
+func (e *Engine) catchUp(chat int64) {
+	kind, activity, newest, err := e.store.lastWord(chat)
+	if chat == 0 || err != nil || inCommunity(kind) || kind == table.UNKNOWN_THREAD_TYPE { // community chats are asked for by openCommunity
 		return
-	}
-	kind, _ := e.store.chatType(chat)
-	if inCommunity(kind) {
-		return // already polled by nowReading -> openCommunity
-	}
-	var activity, newest int64
-	if e.store.db.QueryRow(`SELECT c.activity, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) FROM orbit_chats c WHERE c.id = ?`, chat).Scan(&activity, &newest) != nil {
-		return
-	}
-	behind := activity > newest
-	if !behind {
-		if last, ok := e.caughtUp.Load(chat); ok && time.Since(last.(time.Time)) < catchUpEvery {
-			return
-		}
 	}
 	client, _ := e.clients()
-	if client == nil {
+	if client == nil && e.pretend == nil || !e.mayCatchUp(chat, activity, lacks(kind, activity, newest), time.Now()) {
 		return
 	}
-	e.caughtUp.Store(chat, time.Now())
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
 	defer cancel()
 	if kind.IsWhatsApp() {
@@ -221,12 +234,57 @@ func (e *Engine) catchUp(chat int64) {
 		}
 		return
 	}
-	news, err := client.ExecuteTasks(ctx, &socket.CreateThreadTask{ThreadFBID: chat, SyncGroup: 1})
+	news, err := e.execute(ctx, &socket.CreateThreadTask{ThreadFBID: chat, SyncGroup: 1})
 	if err != nil {
 		e.log.Err(err).Msg("Could not catch up a chat")
+		e.caughtUp.Delete(chat)
 		return
 	}
 	e.take(news)
+	e.fillHole(ctx, chat)
+}
+
+const mostPages = 6 // of a hole at a time; the rest follows when the chat is opened again
+
+// fillHole asks for what is missing in the middle of a normal chat, see hole.
+func (e *Engine) fillHole(ctx context.Context, chat int64) {
+	for range mostPages {
+		task := &socket.FetchMessagesTask{ThreadKey: chat, SyncGroup: 1}
+		if e.store.db.QueryRow(`SELECT before, id FROM orbit_holes WHERE chat = ?`, chat).Scan(&task.ReferenceTimestampMs, &task.ReferenceMessageId) != nil {
+			return
+		}
+		if client, _ := e.clients(); client != nil {
+			task.Cursor = client.GetCursor(1)
+		}
+		from := task.ReferenceTimestampMs
+		news, err := e.execute(ctx, task)
+		if err != nil {
+			e.log.Err(err).Msg("Could not fill a gap in a chat")
+			return
+		}
+		e.take(news)
+		var now int64
+		if e.store.db.QueryRow(`SELECT before FROM orbit_holes WHERE chat = ?`, chat).Scan(&now) == nil && now >= from { // nothing came
+			e.writing.Lock()
+			_, _ = e.store.db.Exec(`DELETE FROM orbit_holes WHERE chat = ?`, chat)
+			e.writing.Unlock()
+			return
+		}
+		pause(ctx, 300*time.Millisecond)
+	}
+}
+
+// mayCatchUp keeps this from becoming a habit. What the last look did not bring will not come with the next one either, unless something
+// has happened since: some things that Facebook counts are no messages.
+func (e *Engine) mayCatchUp(chat, activity int64, behind bool, now time.Time) bool {
+	if known, ok := e.caughtUp.Load(chat); ok {
+		last := known.(caught)
+		if every := now.Sub(last.at); every < catchUpBehind || every < catchUpEvery && (!behind || last.activity == activity) {
+			return false
+		}
+	}
+	e.caughtUp.Store(chat, caught{now, activity})
+	return true
 }
 
 // ---- What was read on another device ----

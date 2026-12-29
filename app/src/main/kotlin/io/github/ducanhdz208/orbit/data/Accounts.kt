@@ -63,10 +63,10 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
     }
 
     /** Keeps the persistent notification engine(s) alive without ever resting while notifications are enabled. */
-    fun keepAlive(afterFreeze: Boolean = false) {
+    fun keepAlive(afterFreeze: Boolean = false, afterCheck: Boolean = false) {
         if (!staying) return
         val shown = current.value.key
-        for (key in store.value.list.map { it.key }.toSet() + shown) messenger(key).keepAlive(afterFreeze)
+        for (key in store.value.list.map { it.key }.toSet() + shown) messenger(key).keepAlive(afterFreeze, afterCheck)
     }
 
     fun show(key: String) = move(key, hangUp = true)
@@ -87,6 +87,7 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
         move(store.value.active, hangUp = false)
         gone.messenger.logout()
         context.orbit.looks.forget(gone.key)
+        context.orbit.drafts.update { all -> all.filterKeys { !it.startsWith("${gone.key}/") } }
         for (root in listOf(context.dataDir, context.cacheDir)) for (name in listOf("app_webview_", "webview_")) java.io.File(root, name + CallBrowser.folder(gone.key)).deleteRecursively()
     }
 

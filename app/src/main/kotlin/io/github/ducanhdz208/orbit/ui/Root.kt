@@ -76,6 +76,10 @@ import io.github.ducanhdz208.orbit.ui.theme.ground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.delay
 
 /** Lets the orb that was tapped fly into the chat, and back. */
 class Flight(val stage: SharedTransitionScope, val chat: String?, val home: Boolean, val inChat: Boolean)
@@ -143,6 +147,9 @@ private fun Pages(account: String) {
     var unlocking by rememberSaveable { mutableStateOf(false) }
     val hero = remember { Hero() }
     var naming by remember { mutableStateOf<Member?>(null) }
+    var sheet by remember { mutableStateOf<InfoSheet?>(null) }
+    // Somebody who was met a moment ago and is in no list yet.
+    var met by remember { mutableStateOf<Chat?>(null) }
     var held by remember { mutableStateOf<Held?>(null) }
     val hold = remember { { it: Held -> held = it } }
     var note by remember { mutableStateOf<NotePage?>(null) }
@@ -159,6 +166,7 @@ private fun Pages(account: String) {
             unlocking = false
             note = null
             held = null
+            sheet = null
             flying = it.chat
             open = it.chat
             app.wanted.value = null
@@ -170,7 +178,7 @@ private fun Pages(account: String) {
         onDispose { app.bell.open.value = null }
     }
     // There may be no chat yet with somebody from the row of people.
-    fun chatOf(id: String) = chats?.firstOrNull { it.id == id } ?: friends.firstOrNull { it.id == id }?.let(Crowd::asChat) ?: Chat(id)
+    fun chatOf(id: String) = chats?.firstOrNull { it.id == id } ?: friends.firstOrNull { it.id == id }?.let(Crowd::asChat) ?: met?.takeIf { it.id == id } ?: Chat(id)
     LaunchedEffect(open) {
         if (motion.currentState != open || motion.targetState != open) motion.animateTo(open)
     }
@@ -184,11 +192,22 @@ private fun Pages(account: String) {
         }
     }
 
+    // A chat begins at its latest message, also one that was left further up the last time.
+    var before by remember { mutableStateOf(open) }
+    LaunchedEffect(motion.currentState, open) {
+        val now = motion.currentState ?: open
+        if (before != now) before?.let(saved::removeState)
+        before = now
+    }
+
     // Until the chat is really gone, a hasty second step back must not turn the page below it.
     BackHandler(open == null && motion.currentState != null) {}
 
+    // For the glass of what opens above everything. Drawing it takes time, so only as long as there is any.
+    val behind = rememberLayerBackdrop()
+    val above = lingering(held != null || note != null)
     Box(Modifier.fillMaxSize()) {
-    SharedTransitionLayout(Modifier.fillMaxSize().background(LocalPalette.current.ground)) {
+    SharedTransitionLayout(Modifier.fillMaxSize().then(if (above) Modifier.layerBackdrop(behind) else Modifier).background(LocalPalette.current.ground)) {
         val stage = this
         LaunchedEffect(open, flying) {
             if (open == null && flying != null) {
@@ -208,6 +227,7 @@ private fun Pages(account: String) {
                     .drawWithContent { if (!homeCovered || stage.isTransitionActive) drawContent() },
             ) {
                 Home(chats, open == null && motion.currentState == null) { chat ->
+                    met = chat
                     flying = chat.id
                     open = chat.id
                 }
@@ -241,8 +261,10 @@ private fun Pages(account: String) {
     if (about != null && (share > 0f || info && open != null)) DressedTheme(rememberDress(chatOf(about), gently = info), whole = false) {
         val chat = chatOf(about)
         val leave = { if (info) info = false else open = null }
+        val page = rememberLayerBackdrop()
+        val sheets = lingering(sheet != null || naming != null)
         CompositionLocalProvider(LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (hero.share * 1.5f).coerceAtMost(1f) }) { InfoPage(chat, info, leave) { naming = it } }
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (hero.share * 1.5f).coerceAtMost(1f) }.then(if (sheets) Modifier.layerBackdrop(page) else Modifier)) { InfoPage(chat, info, leave, { sheet = it }) { naming = it } }
         }
         Travelling(hero, chat)
         // The same button in the same place on both pages: it does not move, only what lies behind it changes.
@@ -251,8 +273,17 @@ private fun Pages(account: String) {
             leave, rememberCanvasBackdrop { drawRect(ground) },
             Modifier.statusBarsPadding().padding(start = 12.dp, top = 6.dp).graphicsLayer { alpha = (hero.share * 5f).coerceAtMost(1f) }.semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp,
         ) { Icon(Icons.Back, null) }
-        Naming(chat, naming.takeIf { info }) { naming = null }
+        CompositionLocalProvider(LocalUnder provides page) {
+            InfoSheets(chat, info, sheet, { sheet = it }, leave, { naming = it }) { person ->
+                met = person
+                info = false
+                flying = person.id
+                open = person.id
+            }
+            Naming(chat, naming.takeIf { info }) { naming = null }
+        }
     }
+    CompositionLocalProvider(LocalUnder provides behind) {
     held?.let { one ->
         key(one) {
             HeldChat(one, { chat ->
@@ -265,9 +296,21 @@ private fun Pages(account: String) {
         flying = id
         open = id
     }
+    }
     AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)) + slideInVertically(spring(0.9f, 420f)) { it / 6 }, exit = fadeOut(tween(200)) + slideOutVertically(spring(1f, 600f)) { it / 6 }) { PinPage(unlocking) { unlocking = false } }
     PhotoGalleryViewer(gallery)
     }
+}
+
+/** Whether something is there, or was a moment ago and is still on its way out. */
+@Composable
+internal fun lingering(on: Boolean): Boolean {
+    var still by remember { mutableStateOf(on) }
+    LaunchedEffect(on) {
+        if (!on) delay(700)
+        still = on
+    }
+    return on || still
 }
 
 private const val TRAVEL = 260

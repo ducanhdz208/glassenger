@@ -88,9 +88,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.kyant.backdrop.Backdrop
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.parts.pane
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.CoroutineScope
@@ -215,6 +217,7 @@ fun PhotoPanelView(
     onSend: () -> Unit,
     onPickMedia: (Uri) -> Unit = {},
     modifier: Modifier = Modifier,
+    behind: Backdrop? = null,
 ) {
     BackHandler(panel.open) { panel.smaller() }
     if (!panel.open && panel.height <= 0f) return
@@ -234,7 +237,7 @@ fun PhotoPanelView(
             val room = panel.height.coerceAtLeast(panel.base).roundToInt()
             val placed = measurable.measure(constraints.copy(minHeight = room, maxHeight = room))
             layout(placed.width, panel.height.roundToInt()) { placed.place(0, 0) }
-        }.clip(shape).background(palette.cardSolid).border(0.7.dp, palette.rule, shape),
+        }.pane(behind, shape, 0.7f),
     ) {
         Column(Modifier.fillMaxSize()) {
             Column(

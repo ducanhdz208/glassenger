@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -79,6 +80,22 @@ type Engine struct {
 	now       status
 	newDevice bool // registering twice in one go would only annoy Facebook
 
+	// See lines.go and secret.go.
+	joining     sync.Mutex // one encrypted line at a time: with two, Facebook ends the first
+	barred      bool       // Facebook has closed the encrypted line for good
+	secretSince time.Time  // when the encrypted line came up, and how often it was closed since it last held for long
+	secretTries int
+	nudged      time.Time
+	redialed    time.Time
+	lineKept    time.Time
+	settings    pageSettings
+	settingsFor *messagix.Client
+	hurry       chan struct{} // whoever waits for the next try need not wait any longer
+	fetching    atomic.Bool
+	fetchedAt   atomic.Int64
+	warmed      sync.Map // the encrypted chats whose first message need not wait, by the line that knows it
+	pace        pace     // see pace.go
+
 	hidden     bool            // the person does not want to be seen as active, and then does not see others
 	away       bool            // connected, but nobody is looking at the app, see here.go
 	live       context.Context // of the connection that is online
@@ -91,10 +108,12 @@ type Engine struct {
 	unwelcome  bool            // Facebook refused to tell who is there
 	typists    map[int64]int64 // chat -> sender currently typing
 
-	unlocking sync.Mutex // one PIN at a time: Messenger counts the tries
-	asking    sync.Mutex // for the people above the chats, one round at a time
-	themes    themeDesk  // see themes.go
-	reading   sync.Mutex // one page of the history at a time
+	unlocking sync.Mutex              // one PIN at a time: Messenger counts the tries
+	meeting   sync.Mutex              // see kindOf
+	turns     map[int64]chan struct{} // of the last text that is on its way in each chat, see inTurn
+	asking    sync.Mutex              // for the people above the chats, one round at a time
+	themes    themeDesk               // see themes.go
+	reading   sync.Mutex              // one page of the history at a time
 
 	pictures  string   // the folder of opened pictures
 	visited   sync.Map // when a community chat was last asked for
@@ -111,6 +130,7 @@ type Engine struct {
 	lookedInto sync.Map                                          // the encrypted groups whose people were asked for
 	reached    sync.Map                                          // how far the lists beside the chats were read, see requests.go
 	pretend    func(tasks []socket.Task) (*table.LSTable, error) // answers for Facebook in tests
+	makeLine   func() *whatsmeow.Client                          // makes the encrypted line in tests
 
 	askNow  chan struct{} // for who is there, before it is time again
 	session int64         // the number by which Facebook knows the line for that
@@ -127,13 +147,16 @@ func Open(dir string, listener Listener) (*Engine, error) {
 	log := zerolog.New(lines).Level(zerolog.InfoLevel)
 	devices := sqlstore.NewWithDB(s.db, "sqlite3", waLog.Zerolog(log))
 	if err = devices.Upgrade(context.Background()); err != nil {
-		_ = s.db.Close()
+		s.shut()
 		return nil, fmt.Errorf("could not prepare the keys: %w", err)
+	}
+	if err = s.tidyOnce(); err != nil {
+		return nil, err
 	}
 	if err = s.interrupted(); err != nil {
 		return nil, err
 	}
-	e := &Engine{listener: listener, store: s, devices: devices, log: log, lines: lines, now: status{State: StateOff}, askNow: make(chan struct{}, 1), session: rand.Int64N(1 << 52)}
+	e := &Engine{listener: listener, store: s, devices: devices, log: log, lines: lines, now: status{State: StateOff}, askNow: make(chan struct{}, 1), hurry: make(chan struct{}, 1), session: rand.Int64N(1 << 52)}
 	e.now.History = e.historyState()
 	e.pictures = filepath.Join(dir, "pictures")
 	go e.tidyPictures()
@@ -154,7 +177,7 @@ func (e *Engine) Start(cookieJSON string) error {
 	e.Stop()
 	ctx, cancel := context.WithCancel(e.log.WithContext(context.Background()))
 	e.lock.Lock()
-	e.stop, e.jar, e.newDevice, e.unwelcome = cancel, jar, false, false
+	e.stop, e.jar, e.newDevice, e.unwelcome, e.barred, e.secretTries, e.secretSince = cancel, jar, false, false, false, 0, time.Time{}
 	e.lock.Unlock()
 	e.setState(func(s *status) { *s = status{State: StateConnecting, History: s.History} })
 	go e.guard("connect", func() { e.connect(ctx, jar) })
@@ -164,7 +187,7 @@ func (e *Engine) Start(cookieJSON string) error {
 // Stop hangs up. What is stored stays.
 func (e *Engine) Stop() {
 	e.lock.Lock()
-	stop, client, secret := e.stop, e.client, e.secret
+	stop, client, secret, live := e.stop, e.client, e.secret, e.live
 	e.stop, e.client, e.secret, e.live, e.unwatch, e.typists = nil, nil, nil, nil, nil, nil
 	e.lock.Unlock()
 	if stop == nil {
@@ -174,25 +197,13 @@ func (e *Engine) Stop() {
 	if client != nil {
 		client.SetEventHandler(nil)
 		client.Disconnect()
+		if live != nil {
+			e.keepLine(client, true)
+		}
 	}
 	secret.Disconnect()
+	e.warmed.Clear()
 	e.setState(func(s *status) { *s = status{State: StateOff, History: s.History} })
-}
-
-// ForceReconnect nudges live sockets after Android Doze or a network switch without re-fetching cookies.
-func (e *Engine) ForceReconnect() {
-	e.lock.Lock()
-	client, secret, state := e.client, e.secret, e.now.State
-	e.lock.Unlock()
-	if state == StateLogin || state == StateCheck || state == StateOff {
-		return
-	}
-	if client != nil {
-		go e.guard("reconnect", func() { client.ForceReconnect() })
-	}
-	if secret != nil && !secret.IsConnected() {
-		go e.guard("secret reconnect", func() { _ = secret.Connect() })
-	}
 }
 
 // tries is how often an unreachable network is asked again. Answers from Facebook are never
@@ -200,20 +211,28 @@ func (e *Engine) ForceReconnect() {
 const tries = 6
 
 func (e *Engine) connect(ctx context.Context, jar *cookies.Cookies) {
+	select {
+	case <-e.hurry: // it was meant for the connection before this one
+	default:
+	}
 	for attempt := 0; ; attempt++ {
-		client := messagix.NewClient(jar, e.log.With().Str("part", "messenger").Logger(),
-			&messagix.Config{ClientSettings: exhttp.SensibleClientSettings})
-		client.GetHTTP().HTTP.CheckRedirect = wrapFacebookRedirect(client.GetHTTP().HTTP.CheckRedirect, jar)
-		me, first, err := client.LoadMessagesPage(ctx)
-		if ctx.Err() != nil {
+		state, again := status{State: StateOffline}, true
+		done, err := e.resume(ctx, jar)
+		if done {
 			return
+		} else if err == nil {
+			client := e.newClient(jar)
+			me, first, wrong := client.LoadMessagesPage(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+			if wrong == nil {
+				e.online(ctx, client, me, first)
+				return
+			}
+			e.log.Err(wrong).Msg("Could not load the inbox")
+			state, again = verdict(wrong)
 		}
-		if err == nil {
-			e.online(ctx, client, me, first)
-			return
-		}
-		e.log.Err(err).Msg("Could not load the inbox")
-		state, again := verdict(err)
 		e.setState(func(s *status) { state.History = s.History; *s = state })
 		if !again || attempt >= tries {
 			return
@@ -221,9 +240,16 @@ func (e *Engine) connect(ctx context.Context, jar *cookies.Cookies) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-e.hurry:
 		case <-time.After(time.Duration(2<<attempt) * time.Second):
 		}
 	}
+}
+
+func (e *Engine) newClient(jar *cookies.Cookies) *messagix.Client {
+	client := messagix.NewClient(jar, e.log.With().Str("part", "messenger").Logger(), &messagix.Config{ClientSettings: exhttp.SensibleClientSettings})
+	client.GetHTTP().HTTP.CheckRedirect = wrapFacebookRedirect(client.GetHTTP().HTTP.CheckRedirect, jar)
+	return client
 }
 
 // verdict tells what an error means for the person, and whether it makes sense to try again.
@@ -276,6 +302,7 @@ func (e *Engine) online(ctx context.Context, client *messagix.Client, me types.U
 	}
 	e.client = client
 	e.lock.Unlock()
+	go e.guard("encryption", func() { e.connectSecret(ctx, client) }) // it needs only what the page has said
 	if err := client.Connect(ctx); err != nil {
 		e.setState(func(s *status) { *s = status{State: StateError, Detail: plain(err)} })
 	}
@@ -284,32 +311,43 @@ func (e *Engine) online(ctx context.Context, client *messagix.Client, me types.U
 func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any) {
 	switch news := event.(type) {
 	case *table.LSTable:
-		e.take(news)
+		changed := e.take(news)
 		e.typing(news)
 		e.notePresence(news)
 		e.keepRanges(news)
 		client.PostHandlePublishResponse(news)
-	case *messagix.ConnectedEvent:
-		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
-		go e.guard("encryption", func() { e.connectSecret(ctx, client) })
+		e.keepLine(client, false)
+		e.announced(ctx, client, news, len(changed))
+	case *messagix.ConnectedEvent, *messagix.ReconnectedEvent:
 		e.lock.Lock()
-		e.live, e.unwatch = ctx, nil
+		first := e.live != ctx // later on it only comes back after a break
+		if first {
+			e.live, e.unwatch = ctx, nil
+		}
 		e.lock.Unlock()
+		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
+		e.ensureSecret(ctx, client)
 		e.showUp()
+		if !first {
+			return
+		}
+		go e.guard("line", func() {
+			pause(ctx, 5*time.Second) // the first news are read by then
+			if ctx.Err() == nil {
+				e.keepLine(client, true)
+				e.settingsOf(client)
+			}
+		})
 		go e.guard("pictures", func() { e.fetchPictures(ctx, client) })
 		go e.guard("more chats", func() { e.moreAtOnce(ctx) })
 		go e.guard("themes", func() { e.themesAtOnce(ctx, client) })
-		go e.guard("requests", func() { e.countRequests(ctx) })
-	case *messagix.ReconnectedEvent:
-		e.setState(func(s *status) { s.State, s.Detail = StateOnline, "" })
-		e.showUp()
-		e.ensureSecret(ctx, client)
 	case *messagix.TransientDisconnectEvent:
 		if ctx.Err() == nil {
 			e.setState(func(s *status) { s.State = StateOffline })
 		}
 	case *messagix.PermanentErrorEvent:
 		if websocket.CloseStatus(news.Err) == dgw.CloseStatusUnauthorized {
+			e.forgetLine()
 			e.setState(func(s *status) { s.State = StateLogin })
 		} else {
 			e.setState(func(s *status) { s.State, s.Detail = StateError, plain(news.Err) })
@@ -317,16 +355,16 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 	}
 }
 
-// take stores a table and spreads the word.
-func (e *Engine) take(news *table.LSTable) {
+// take stores a table and spreads the word. It gives back the chats in which something changed.
+func (e *Engine) take(news *table.LSTable) map[int64]bool {
 	e.writing.Lock()
 	changed, written, err := e.store.apply(news)
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not store news")
-		return
+		return nil
 	} else if !written { // most answers only confirm something
-		return
+		return nil
 	}
 	for chat := range changed {
 		e.listener.Changed("messages", strconv.FormatInt(chat, 10))
@@ -344,15 +382,16 @@ func (e *Engine) take(news *table.LSTable) {
 			}
 		})
 	}
+	return changed
 }
 
-// ensureSecret wakes up the encrypted socket if it dropped while the main inbox stayed online.
+// ensureSecret makes sure that there is an encrypted line, and that it is not dead.
 func (e *Engine) ensureSecret(ctx context.Context, client *messagix.Client) {
 	_, secret := e.clients()
 	if secret == nil {
 		go e.guard("encryption", func() { e.connectSecret(ctx, client) })
-	} else if !secret.IsConnected() {
-		go e.guard("secret reconnect", func() { _ = secret.Connect() })
+	} else {
+		go e.guard("secret reconnect", func() { e.probe(ctx, secret) })
 	}
 }
 
@@ -417,7 +456,7 @@ func (e *Engine) Log() string {
 			lines = append(lines, "last "+name+": "+text)
 		}
 	}
-	return strings.Join(append(lines, e.census(), e.lines.String()), "\n")
+	return strings.Join(append(lines, e.census(), e.pace.String(), e.lines.String()), "\n")
 }
 
 // results are kept over a restart, because each is only asked for now and then.
@@ -457,7 +496,7 @@ func (e *Engine) Forget() error {
 	e.store.self = 0
 	_ = os.RemoveAll(e.pictures)
 	err := e.store.write(func(tx *sql.Tx) error {
-		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "reactions", "named", "reads", "tray", "themes", "changes", "notes", "gone"} {
+		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "reactions", "named", "reads", "tray", "themes", "changes", "notes", "gone", "holes"} {
 			if _, err := tx.Exec("DELETE FROM orbit_" + name); err != nil {
 				return err
 			}

@@ -87,6 +87,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.roundToInt
+import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 
 internal data class VideoSource(val path: String, val mime: String, val name: String) {
     companion object {
@@ -278,8 +280,13 @@ private fun VideoButton(
     iconSize: Dp = 20.dp,
     onClick: () -> Unit,
 ) {
+    if (background != Color.Transparent) {
+        // A film is drawn by the phone itself, and glass can't look at it. The edge, the light and the press are there all the same.
+        LiquidButton(onClick, rememberCardBackdrop(Color(0xFF3A3A3C)), Modifier.semantics { contentDescription = label }, enabled, 48.dp, (48.dp - iconSize) / 2, floats = false, surfaceColor = background) { Icon(icon, null, size = iconSize, color = ink) }
+        return
+    }
     Box(
-        Modifier.size(48.dp).clip(CircleShape).background(background)
+        Modifier.size(48.dp).clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         Alignment.Center,

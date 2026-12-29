@@ -132,6 +132,23 @@ object Icons {
     val Leave = icon("leave") {
         line("M14 5H7.2A2.2 2.2 0 0 0 5 7.2v9.6A2.2 2.2 0 0 0 7.2 19H14M10 12h10M16.5 8.5L20 12l-3.5 3.5", 2.1f)
     }
+    val Write = icon("write") {
+        line("M12.4 5H7.4A3 3 0 0 0 4.4 8V16.6a3 3 0 0 0 3 3H16a3 3 0 0 0 3 -3V11.6", 2.1f)
+        line("M10.2 13.9L10.8 11.3L18.6 3.5a1.42 1.42 0 0 1 2 2L12.8 13.3z", 1.9f)
+    }
+    val Bubble = icon("bubble") {
+        solid("M12 3.6c5.2 0 9.2 3.5 9.2 8s-4 8 -9.2 8a11 11 0 0 1 -2.9 -0.38l-3.5 1.6a0.8 0.8 0 0 1 -1.13 -0.8l0.2 -2.86A7.5 7.5 0 0 1 2.8 11.6c0 -4.5 4 -8 9.2 -8z")
+    }
+    val People = icon("people") {
+        solid(circle(9f, 8.2f, 3.7f) + "M2.2 18.6a6.8 5.6 0 0 1 13.6 0a1.2 1.2 0 0 1 -1.2 1.2H3.4a1.2 1.2 0 0 1 -1.2 -1.2z")
+        solid("M14.9 11.5a3.35 3.35 0 1 0 -0.3 -6.35a5.4 5.4 0 0 1 0.3 6.35zM17.4 19.8h3.2a1.2 1.2 0 0 0 1.2 -1.2a5.7 5.2 0 0 0 -6.9 -5.1a7 7 0 0 1 2.5 5.1a2.6 2.6 0 0 1 0 1.2z")
+    }
+    private const val ONE = "M2 19.2a7.4 6.1 0 0 1 14.8 0a1.3 1.3 0 0 1 -1.3 1.3H3.3A1.3 1.3 0 0 1 2 19.2z"
+    val AddPerson = icon("add somebody") { solid(circle(9.4f, 7.8f, 4f) + ONE); line("M19 7.4V13.4M16 10.4H22") }
+    val RemovePerson = icon("remove somebody") { solid(circle(9.4f, 7.8f, 4f) + ONE); line("M16 10.4H22") }
+    val Shield = icon("shield") {
+        solid("M12 2.7a1.6 1.6 0 0 1 0.62 0.13l6.1 2.5a1.6 1.6 0 0 1 1 1.48v4.3c0 4.9 -3 8.2 -7.1 10.05a1.5 1.5 0 0 1 -1.24 0C7.3 19.3 4.28 16 4.28 11.1v-4.3a1.6 1.6 0 0 1 1 -1.48l6.1 -2.5A1.6 1.6 0 0 1 12 2.7z")
+    }
 }
 
 /** [label] is what a screen reader says; null when the words beside the icon say it already. */

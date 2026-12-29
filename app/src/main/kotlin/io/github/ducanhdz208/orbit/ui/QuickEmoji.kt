@@ -49,6 +49,8 @@ import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.launch
+import io.github.ducanhdz208.orbit.ui.parts.LocalPage
+import io.github.ducanhdz208.orbit.ui.parts.pane
 
 /** Default quick emoji (light skin tone 👍🏻). */
 const val LIKE = Emojis.DEFAULT_LIKE
@@ -75,11 +77,10 @@ fun QuickEmoji(emoji: String, onSend: (String) -> Unit, onChange: (String) -> Un
         Alignment.Center,
     ) {
         Text(emoji, Modifier.graphicsLayer { scaleX = size.value; scaleY = size.value; clip = false }, Type.body.copy(fontSize = 23.sp, lineHeight = 30.sp))
-        val palette = LocalPalette.current
         val place = with(LocalDensity.current) { remember { Corner(right = true, below = false, gap = -(4.dp.roundToPx())) } }
         Pop(choosing, { choosing = false }, place, TransformOrigin(0.92f, 1f)) {
             Column(
-                Modifier.shadow(18.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp)).background(if (palette.dark) palette.pressed else palette.ground).width(308.dp).padding(8.dp),
+                Modifier.pane(LocalPage.current, RoundedRectangle(24.dp)).width(308.dp).padding(8.dp),
             ) { EmojiGrid(emoji) { choosing = false; onChange(it) } }
         }
     }

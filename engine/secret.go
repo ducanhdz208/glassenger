@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"go.mau.fi/util/exhttp"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
 	"go.mau.fi/whatsmeow/store"
@@ -42,8 +43,22 @@ func (e *Engine) connectSecret(ctx context.Context, client *messagix.Client) {
 	}
 }
 
+// trySecret makes the encrypted line, unless there is one. Several things ask for it at the same moment. When two of them got one, Facebook
+// ended the first, and both had taken from the same keys: messages came late or could not be read.
 func (e *Engine) trySecret(ctx context.Context, client *messagix.Client) error {
-	if _, running := e.clients(); running != nil {
+	e.joining.Lock()
+	defer e.joining.Unlock()
+	e.lock.Lock()
+	needless := e.secret != nil || e.barred || ctx.Err() != nil || e.client != client
+	e.lock.Unlock()
+	if needless {
+		return nil
+	}
+	if e.makeLine != nil {
+		secret := e.makeLine()
+		e.lock.Lock()
+		e.secret = secret
+		e.lock.Unlock()
 		return nil
 	}
 	device := e.device(ctx)
@@ -58,6 +73,11 @@ func (e *Engine) trySecret(ctx context.Context, client *messagix.Client) error {
 		device = e.devices.NewDevice()
 		client.SetDevice(device)
 		if err := client.RegisterE2EE(ctx, e.store.self); err != nil {
+			if exhttp.IsNetworkError(err) { // Facebook has not heard of it
+				e.lock.Lock()
+				e.newDevice = false
+				e.lock.Unlock()
+			}
 			return fmt.Errorf("could not register for encrypted chats: %w", err)
 		}
 		// Facebook may give out the number of a former device again, whose keys are no good any more.
@@ -96,7 +116,23 @@ func (e *Engine) trySecret(ctx context.Context, client *messagix.Client) error {
 	}
 	e.secret = secret
 	e.lock.Unlock()
-	return secret.Connect()
+	if err = secret.Connect(); err != nil { // no trouble with the network, that is tried again by the library
+		e.lock.Lock()
+		if e.secret == secret {
+			e.secret = nil
+		}
+		e.lock.Unlock()
+		secret.Disconnect()
+		go e.guard("secret reconnect", func() { e.reconnectSecret(ctx, client, nil) })
+	}
+	return err
+}
+
+// current is false for a line that was replaced by another one. What it still has to say about itself is of no interest.
+func (e *Engine) current(secret *whatsmeow.Client) bool {
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	return e.secret == secret
 }
 
 func (e *Engine) handleSecret(ctx context.Context, client *messagix.Client, secret *whatsmeow.Client, event any) bool {
@@ -115,24 +151,46 @@ func (e *Engine) handleSecret(ctx context.Context, client *messagix.Client, secr
 		}
 		return e.keep(news.Info, message{ID: news.Info.ID, Kind: kindLocked})
 	case *events.Connected:
+		if !e.current(secret) {
+			return true
+		}
+		e.lock.Lock()
+		first := e.secretSince.IsZero()
+		e.secretSince = time.Now()
+		e.lock.Unlock()
 		e.setState(func(s *status) { s.Encrypted, s.Trouble = true, "" })
-		go e.guard("presence", func() { e.greet(ctx, secret) })
+		e.greetLater(ctx, secret)
+		if !first { // it was only gone for a moment
+			return true
+		}
 		go e.guard("history", func() {
 			e.findSecretGroups(ctx, secret)
 			e.lookForHistory(ctx, client)
 		})
 	case *events.Disconnected:
-		e.setState(func(s *status) { s.Encrypted = false })
+		if e.current(secret) {
+			e.setState(func(s *status) { s.Encrypted = false })
+		}
 	case *events.CATRefreshError:
+		if !e.current(secret) {
+			return true
+		}
 		e.log.Err(news.Error).Msg("Encrypted connection token expired, reconnecting")
 		e.setState(func(s *status) { s.Encrypted = false })
 		go e.guard("secret reconnect", func() { e.reconnectSecret(ctx, client, secret) })
 	case events.PermanentDisconnect:
+		if !e.current(secret) {
+			return true
+		}
 		reason := news.PermanentDisconnectDescription()
 		e.setState(func(s *status) { s.Encrypted, s.Trouble = false, reason })
 		switch p := news.(type) {
 		case *events.LoggedOut:
 			go e.guard("encryption", func() { e.renewDevice(ctx, client) })
+		case *events.StreamReplaced: // Facebook saw another line with the same keys, which can only have been an older one of this phone
+			go e.guard("secret reconnect", func() { e.reconnectSecret(ctx, client, secret) })
+		case *events.TemporaryBan, *events.ClientOutdated:
+			e.bar()
 		case *events.ConnectFailure:
 			if p.Reason == events.ConnectFailureNotFound || p.Reason == events.ConnectFailureClientUnknown {
 				go e.guard("encryption", func() { e.renewDevice(ctx, client) })
@@ -144,31 +202,36 @@ func (e *Engine) handleSecret(ctx context.Context, client *messagix.Client, secr
 	return true
 }
 
-// reconnectSecret brings back a dropped encrypted socket after a short pause without tearing down the main inbox socket.
+// bar leaves the encrypted line closed until the next start.
+func (e *Engine) bar() {
+	e.lock.Lock()
+	e.barred = true
+	e.lock.Unlock()
+}
+
+// reconnectSecret makes a new encrypted line after Facebook has closed the old one, and waits longer each time.
 func (e *Engine) reconnectSecret(ctx context.Context, client *messagix.Client, old *whatsmeow.Client) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(3 * time.Second):
-	}
-	curClient, curSecret := e.clients()
-	if curClient != client || ctx.Err() != nil {
+	e.lock.Lock()
+	if e.client != client || ctx.Err() != nil || e.secret != old {
+		e.lock.Unlock()
 		return
 	}
-	if curSecret != nil && curSecret == old && !curSecret.IsConnected() {
-		if err := curSecret.Connect(); err != nil {
-			e.log.Err(err).Msg("Could not reconnect encrypted chats")
-			e.lock.Lock()
-			if e.secret == old {
-				e.secret = nil
-			}
-			e.lock.Unlock()
-			old.Disconnect()
-			e.connectSecret(ctx, client)
-		}
-	} else if curSecret == nil {
-		e.connectSecret(ctx, client)
+	wait := e.nextPause(time.Now())
+	e.secret = nil
+	e.lock.Unlock()
+	old.Disconnect()
+	e.log.Info().Msg("The encrypted line is made again in " + wait.String())
+	pause(ctx, wait)
+	e.connectSecret(ctx, client)
+}
+
+// nextPause tells how long to wait before the encrypted line is made again. The lock is held.
+func (e *Engine) nextPause(now time.Time) time.Duration {
+	if !e.secretSince.IsZero() && now.Sub(e.secretSince) > steady {
+		e.secretTries = 0
 	}
+	e.secretTries = min(e.secretTries+1, len(secretPauses))
+	return secretPauses[e.secretTries-1]
 }
 
 // renewDevice registers the phone again, once, after Facebook removed it from the encrypted chats.
@@ -178,6 +241,9 @@ func (e *Engine) renewDevice(ctx context.Context, client *messagix.Client) {
 	e.secret = nil
 	e.lock.Unlock()
 	secret.Disconnect()
+	if again {
+		e.bar()
+	}
 	if again || ctx.Err() != nil {
 		return
 	}
@@ -219,7 +285,7 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 	}
 	if r := payload.GetContent().GetReactionMessage(); r != nil {
 		e.writing.Lock()
-		err := e.store.write(func(tx *sql.Tx) error {
+		err := e.store.writeForGood(func(tx *sql.Tx) error {
 			return react(tx, chatID, r.GetKey().GetID(), sender, r.GetText(), at)
 		})
 		e.writing.Unlock()
@@ -275,8 +341,11 @@ func (e *Engine) keep(info waTypes.MessageInfo, m message) bool {
 		kind = table.ENCRYPTED_OVER_WA_GROUP
 	}
 	e.writing.Lock()
-	err := e.store.putMessage(m, kind)
+	err := e.store.putForGood(m, kind)
 	e.writing.Unlock()
+	if m.Sender != e.store.self {
+		e.pace.came(info.Timestamp)
+	}
 	return e.told(info, err)
 }
 

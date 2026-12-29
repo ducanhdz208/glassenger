@@ -23,6 +23,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.IOException
+import android.net.ConnectivityManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 /** Where the app stands with new versions. */
 sealed interface UpdateState {
@@ -74,18 +77,30 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
         scope.launch { install(release) }
     }
 
-    /** Somebody just left the app: a good moment, because installing closes it. */
+    private var leaving: Job? = null
+
+    /**
+     * Somebody just left the app: a good moment, because installing closes it. But a call, the camera and the picker of photos are pages of
+     * their own and look the same from here, so it waits a while.
+     */
     fun whenLeft() {
         val waiting = current.value as? UpdateState.Available
         if (waiting == null && System.currentTimeMillis() - memory.value.checkedAt < 60 * 60_000L) return
-        scope.launch { updateQuietly() }
+        leaving?.cancel()
+        leaving = scope.launch {
+            delay(60_000)
+            if (!needed() && context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false) updateQuietly()
+        }
     }
+
+    /** Whether closing the app now would take something away from somebody. */
+    private fun needed(): Boolean = context.orbit.inView || context.orbit.line.running.value != null
 
     /** Nobody is looking, so it either works without a question or waits for a tap on the page about updates. */
     suspend fun updateQuietly() {
         if (!context.orbit.settings.value.autoUpdate) return
         val release = check() ?: return
-        if (mayInstall() && !context.orbit.inView) install(release)
+        if (mayInstall() && !needed()) install(release, quietly = true)
     }
 
     /** Looks for a new version. Null means that there is none, or that it can't be told now. */
@@ -112,12 +127,16 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
     }
 
     /** Fetches [release] and hands it to Android, which closes the app and puts the new one in its place. */
-    private suspend fun install(release: Release) {
+    private suspend fun install(release: Release, quietly: Boolean = false) {
         if (!busy.tryLock()) return
         try {
             current.value = UpdateState.Downloading(release, 0f)
             val apk = File(context.cacheDir, "update.apk")
             Releases.download(release, apk) { current.value = UpdateState.Downloading(release, it) }
+            if (quietly && needed()) { // the download took its time, and a call may have come in
+                current.value = UpdateState.Available(release)
+                return
+            }
             current.value = UpdateState.Installing(release)
             withContext(Dispatchers.IO) { handOver(apk) }
         } catch (e: CancellationException) {

@@ -150,8 +150,8 @@ func (e *Engine) Edit(chat, id, text string) error {
 	var sender int64
 	var before, kindStr string
 	var state int
-	var at int64
-	err := e.store.db.QueryRow(`SELECT sender, text, kind, state, ts FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&sender, &before, &kindStr, &state, &at)
+	var at, editedBefore int64
+	err := e.store.db.QueryRow(`SELECT sender, text, kind, state, ts, edited FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&sender, &before, &kindStr, &state, &at, &editedBefore)
 	if err != nil || sender != e.store.self || state != stateSent || kindStr != kindText {
 		return errors.New("This message can't be edited")
 	}
@@ -161,14 +161,20 @@ func (e *Engine) Edit(chat, id, text string) error {
 	if time.Since(time.UnixMilli(at)) > editWindow {
 		return errors.New("Messages can only be edited for 15 minutes")
 	}
+	kind, _ := e.store.chatType(chatID)
+	secretly, now := kind.IsWhatsApp() && !strings.HasPrefix(id, "mid."), time.Now().UnixMilli()
 	applyLocal := func(val string) error {
+		edited := editedBefore
+		if secretly && val == text { // or the backup, which still has the old words, would bring them back
+			edited = now
+		}
 		e.writing.Lock()
 		defer e.writing.Unlock()
 		defer func() {
 			e.listener.Changed("messages", chat)
 			e.listener.Changed("chats", "")
 		}()
-		_, err := e.store.db.Exec(`UPDATE orbit_messages SET text = ? WHERE chat = ? AND id = ?`, val, chatID, id)
+		_, err := e.store.db.Exec(`UPDATE orbit_messages SET text = ?, edited = ? WHERE chat = ? AND id = ?`, val, edited, chatID, id)
 		return err
 	}
 	if err := applyLocal(text); err != nil {
@@ -176,8 +182,7 @@ func (e *Engine) Edit(chat, id, text string) error {
 	}
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
 	defer cancel()
-	kind, _ := e.store.chatType(chatID)
-	if kind.IsWhatsApp() && !strings.HasPrefix(id, "mid.") {
+	if secretly {
 		secret := e.waitSecret(ctx, 10*time.Second)
 		if secret == nil || !secret.WaitForConnection(10*time.Second) {
 			_ = applyLocal(before)
@@ -191,7 +196,7 @@ func (e *Engine) Edit(chat, id, text string) error {
 							EditMessage: &waConsumerApplication.ConsumerApplication_EditMessage{
 								Key:         e.messageKey(chatID, id, sender, kind),
 								Message:     &waCommon.MessageText{Text: proto.String(text)},
-								TimestampMS: proto.Int64(time.Now().UnixMilli()),
+								TimestampMS: proto.Int64(now),
 							},
 						},
 					},
@@ -280,17 +285,9 @@ func (e *Engine) Unsend(chat, id string) error {
 		}
 	}
 	e.writing.Lock()
-	err = e.store.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`DELETE FROM orbit_media WHERE chat = ? AND id = ?`, chatID, id); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`DELETE FROM orbit_messages WHERE chat = ? AND id LIKE ? || '#%'`, chatID, id); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`UPDATE orbit_messages SET kind = ?, text = '', url = '' WHERE chat = ? AND id = ?`, kindUnsent, chatID, id)
-		return err
-	})
+	err = e.store.write(func(tx *sql.Tx) error { return erase(tx, chatID, id) })
 	e.writing.Unlock()
+	e.forgetPictures(chat, id)
 	e.listener.Changed("messages", chat)
 	e.listener.Changed("chats", "")
 	return err
@@ -323,6 +320,10 @@ func (e *Engine) DeleteForMe(chat, id string) error {
 			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM orbit_media WHERE chat = ? AND id = ?`, chatID, id); err != nil {
+			return err
+		}
+		// Nobody has the number 0: the backup still has the message, and must not bring it back.
+		if _, err := tx.Exec(`INSERT INTO orbit_changes (chat, id, sender, gone, at) VALUES (?, ?, 0, 1, ?) ON CONFLICT DO NOTHING`, chatID, id, time.Now().UnixMilli()); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`DELETE FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id)

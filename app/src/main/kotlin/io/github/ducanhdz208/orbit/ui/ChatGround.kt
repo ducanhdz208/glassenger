@@ -3,7 +3,6 @@ package io.github.ducanhdz208.orbit.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,24 +11,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import com.kyant.shapes.Capsule
 import io.github.ducanhdz208.orbit.core.ChatLook
 import io.github.ducanhdz208.orbit.core.MessengerTheme
 import io.github.ducanhdz208.orbit.core.Scene
@@ -40,6 +39,7 @@ import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.ui.theme.LocalDress
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.LocalTint
+import io.github.ducanhdz208.orbit.ui.theme.Palette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
@@ -51,7 +51,7 @@ fun lookOf(chat: String): ChatLook {
     return all[app.looks.key(app.accounts.seat.value.key, chat)] ?: ChatLook()
 }
 
-/** Whether something other than a plain colour lies behind the messages. Small print then needs a ground of its own. */
+/** Whether something other than a plain colour lies behind the messages. Small print then needs some help to be read. */
 val LocalBusy = staticCompositionLocalOf { false }
 
 /** The files of themes that were found since the app was started, so that a chat is there at once with everything when it is opened again. */
@@ -150,13 +150,14 @@ private fun DrawScope.stars(color: Color) {
     }
 }
 
-/** Small print between the messages: a day, a silence, a name. It can be read on any ground. */
+/** Small print between the messages: a day, a silence, a name. Nothing lies behind it; on a picture a soft light keeps it readable. */
 @Composable
 fun Aside(text: String, modifier: Modifier = Modifier, style: TextStyle = Type.footnote, align: TextAlign = TextAlign.Center) {
     val palette = LocalPalette.current
-    val bold = LocalBusy.current
-    Text(
-        text, if (bold) modifier.clip(Capsule()).background(palette.ground.copy(alpha = 0.62f)).padding(horizontal = 10.dp, vertical = 3.dp) else modifier,
-        style, if (bold) palette.ink else palette.secondary, align,
-    )
+    val busy = LocalBusy.current
+    Text(text, modifier, if (busy) remember(style, palette) { style.onPicture(palette) } else style, if (busy) palette.ink else palette.secondary, align)
 }
+
+/** Words that stand right on a picture. */
+fun TextStyle.onPicture(palette: Palette): TextStyle =
+    copy(fontWeight = maxOf(fontWeight ?: FontWeight.Normal, FontWeight.Medium), shadow = Shadow(palette.ground.copy(alpha = 0.65f), Offset(0f, 0.5f), blurRadius = 2f))

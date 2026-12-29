@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.call
 
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,9 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.os.Process
+import io.github.ducanhdz208.orbit.orbit
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +33,37 @@ data class Running(val peer: String, val name: String, val picture: String, val 
         fun from(bundle: Bundle?): Running? = bundle?.getString("peer")?.let {
             Running(it, bundle.getString("name").orEmpty(), bundle.getString("picture").orEmpty(), bundle.getBoolean("video"), bundle.getLong("since"), bundle.getBoolean("rings"))
         }
+    }
+}
+
+/**
+ * In the main process. A browser keeps what belongs to one account and a process can only have one of them, so before a call of
+ * another account the process of the last one has to be gone.
+ */
+internal object CallProcess {
+    private var account: String? = null // whose call was the last
+
+    /** Whether what is left of a call of [was] is in the way of one of [next]. Never while a call goes on. */
+    fun inTheWay(was: String?, next: String, busy: Boolean): Boolean = was != null && was != next && !busy
+
+    /** Waits for the process to end by itself, as it does once its page has said goodbye, and ends it otherwise. True when it had to. */
+    suspend fun clear(context: Context, next: String): Boolean {
+        val busy = context.orbit.line.running.value != null
+        val blocked = inTheWay(account, next, busy)
+        if (!busy) account = next
+        if (!blocked) return false
+        val manager = context.getSystemService(ActivityManager::class.java)
+        val name = context.packageName + CallBrowser.PROCESS
+        fun left() = manager.runningAppProcesses?.firstOrNull { it.processName == name }
+        var waited = 0L
+        while (left() != null && waited < 4_000) {
+            delay(250)
+            waited += 250
+        }
+        val there = left() ?: return false
+        Process.killProcess(there.pid)
+        delay(500) // Android has to see that it is gone
+        return true
     }
 }
 

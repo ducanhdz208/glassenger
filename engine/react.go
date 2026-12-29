@@ -41,10 +41,11 @@ func normalizeEmoji(emoji string) string {
 
 func react(tx *sql.Tx, chat int64, id string, person int64, emoji string, at int64) error {
 	emoji = normalizeEmoji(emoji)
-	if emoji == "" {
+	if emoji == "" && at == 0 {
 		_, err := tx.Exec(`DELETE FROM orbit_reactions WHERE chat = ? AND id = ? AND person = ?`, chat, id, person)
 		return err
 	}
+	// One that was taken back stays as an empty one, or the backup, which may still have it, would bring it back.
 	_, err := tx.Exec(`
 		INSERT INTO orbit_reactions VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (chat, id, person) DO UPDATE SET emoji = excluded.emoji, ts = excluded.ts`, chat, id, person, emoji, at)
@@ -69,7 +70,7 @@ func (s *archive) reactions(chat int64) (map[string][]Reaction, error) {
 	rows, err := s.db.Query(`
 		SELECT r.id, r.person, r.emoji, coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, '')
 		FROM orbit_reactions r LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = r.chat AND n.person = r.person
-		WHERE r.chat = ? ORDER BY r.ts, r.person`, chat)
+		WHERE r.chat = ? AND r.emoji <> '' ORDER BY r.ts, r.person`, chat)
 	if err != nil {
 		return nil, err
 	}
@@ -132,6 +133,7 @@ func (e *Engine) React(chat, id, emoji string) error {
 }
 
 func (e *Engine) deliverReaction(ctx context.Context, m message, emoji string) error {
+	emoji = strings.ReplaceAll(emoji, "\uFE0F", "") // Messenger's own heart has none, and another one would be counted apart
 	kind, _ := e.store.chatType(m.Chat)
 	client, secret := e.clients()
 	if kind.IsWhatsApp() && !strings.HasPrefix(m.ID, "mid.") {

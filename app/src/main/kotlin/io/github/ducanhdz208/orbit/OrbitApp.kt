@@ -38,6 +38,11 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.time.LocalTime
+import android.os.PowerManager
+import kotlinx.coroutines.CoroutineExceptionHandler
+import io.github.ducanhdz208.orbit.ui.Leaving
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 
 /** Whether Orbit is light or dark, or goes with the phone. */
 @Serializable
@@ -57,10 +62,17 @@ data class Settings(
 
 data class Wanted(val account: String, val chat: String)
 
+/** One message of a chat that somebody wants to see. */
+data class Sought(val chat: String, val message: String)
+
 /** Holds the few things that every screen shares. */
 class OrbitApp : Application() {
 
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e ->
+        // One thing that went wrong in the background is no reason to close the whole app.
+        android.util.Log.e("Orbit", "Something in the background failed", e)
+        note("Something in the background failed: ${e.javaClass.simpleName} at ${e.stackTrace.firstOrNull { "orbit" in it.className }?.run { "$fileName:$lineNumber" }}")
+    })
     val accounts by lazy { Accounts(this, scope) }
 
     /** The one of the account that is shown. */
@@ -83,6 +95,23 @@ class OrbitApp : Application() {
                 Light.DARK -> UiModeManager.MODE_NIGHT_YES
             },
         )
+    }
+
+    val leaving = MutableStateFlow<List<Leaving>>(emptyList())
+
+    /** Words that were not sent yet, by account and chat. */
+    val drafts by lazy { JsonStore(File(filesDir, "drafts.json"), MapSerializer(String.serializer(), String.serializer()), emptyMap(), scope) }
+
+    fun keepDraft(key: String, words: String) {
+        if (drafts.value[key].orEmpty() != words) drafts.update { if (words.isBlank()) it - key else it + (key to words) }
+    }
+
+    /** Copies that were made for sending, taking pictures or opening files, and are of no use any more. */
+    private fun tidy() {
+        val old = System.currentTimeMillis() - 24 * 60 * 60_000L
+        val ours = listOf("cam-", "syscam-", "orbit-camera-", "outgoing-", "media-", "poster-", "voice-", "group-")
+        val files = cacheDir.listFiles().orEmpty().filter { file -> file.isFile && ours.any(file.name::startsWith) } + File(cacheDir, "shared").listFiles().orEmpty()
+        for (file in files) if (file.lastModified() < old) file.delete()
     }
 
     /** What could not be shared, so that nobody has to write it again. */
@@ -143,6 +172,13 @@ class OrbitApp : Application() {
         return listOf(app, state, "ended: ${endings()}", synchronized(notes) { notes.joinToString("\n") }, messenger.journal()).filter { it.isNotBlank() }.joinToString("\n")
     }
 
+    private val upright by lazy { getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "orbit:news").apply { setReferenceCounted(false) } }
+
+    /** News came in while the phone slept. It may fall asleep again before they are read and announced, and then they would come with the next tap. */
+    fun stayUp() {
+        if (settings.value.notify && !inView) runCatching { upright.acquire(8_000) }
+    }
+
     /** Whether somebody is looking at the app. */
     val looking = MutableStateFlow(false)
     var inView by looking::value
@@ -150,6 +186,9 @@ class OrbitApp : Application() {
 
     /** The chat that a notification was tapped for, until it is open. */
     val wanted = MutableStateFlow<Wanted?>(null)
+
+    /** The message that a search has found, until its chat shows it. */
+    val sought = MutableStateFlow<Sought?>(null)
 
     /** Counts the pages of the app, so that going to the login page does not pass for leaving. */
     private val visitors = object : ActivityLifecycleCallbacks {
@@ -192,6 +231,7 @@ class OrbitApp : Application() {
         if (settings.value.notify) Stay.follow(this, true)
         accounts // opens the database while the first picture is drawn
         scope.launch { bell.run() }
+        scope.launch(Dispatchers.IO) { tidy() }
         scope.launch {
             settings.state.map { it.autoUpdate }.distinctUntilChanged().collect { UpdateJob.follow(this@OrbitApp, it) }
         }

@@ -22,10 +22,10 @@ object CallPage {
 
     /** [key] is its name in `call_page.js`. */
     enum class Tap(val key: String, val label: String, val asked: Boolean = false) {
-        START("start", "(start|join) call|bắt đầu cuộc gọi|tham gia cuộc gọi"),
-        END("end", "(end|leave) call|kết thúc cuộc gọi|rời khỏi cuộc gọi"),
-        MUTE("mute", "mute mic.*|tắt tiếng mic.*"),
-        UNMUTE("unmute", "unmute mic.*|bật tiếng mic.*"),
+        START("start", "(start|join)( the)?( voice| video)? call|bắt đầu (cuộc )?gọi( thoại| video)?|tham gia( cuộc gọi)?"),
+        END("end", "(end|leave)( the)? call|hang up|kết thúc( cuộc gọi)?|rời (khỏi )?cuộc gọi"),
+        MUTE("mute", "mute mic.*|tắt (tiếng )?mic.*"),
+        UNMUTE("unmute", "unmute mic.*|bật (tiếng )?mic.*"),
         CAMERA_ON("cameraOn", "turn on (video|camera)|turn (video|camera) on|start video|enable (video|camera)|bật (video|camera|máy ảnh)"),
         CAMERA_OFF("cameraOff", "turn off (video|camera)|turn (video|camera) off|stop video|disable (video|camera)|tắt (video|camera|máy ảnh)"),
         ACCEPT("accept", "accept|chấp nhận|trả lời", true),
@@ -49,16 +49,17 @@ object CallPage {
     /** The one button that has to be pressed for the call to go on. [taken] is whether the page's scripts have it yet, [free] whether nothing lies over it. [x] and [y] are in widths of the page. */
     data class Door(val ready: Boolean, val taken: Boolean, val free: Boolean, val x: Float = 0f, val y: Float = 0f)
 
-    /** The page around that button, in words known beforehand. */
+    /** The page around that button, in words known beforehand. [fetched] is how many files it got so far. */
     data class Sight(
         val door: Door? = null, val aside: Boolean = false, val live: Int = 0, val asked: Int = 0, val given: Int = 0, val refused: Int = 0, val why: String = "", val host: String = "", val lang: String = "",
-        val loaded: Boolean = false, val dialogs: Int = 0, val strange: Int = 0, val signs: List<String> = emptyList(), val states: List<String> = emptyList(),
+        val loaded: Boolean = false, val dialogs: Int = 0, val strange: Int = 0, val signs: List<String> = emptyList(), val states: List<String> = emptyList(), val fetched: Int = 0,
     )
 
-    /** What the page shows. */
+    /** What the page shows. [known] is whether it said anything, [end] whether it has the button to hang up, and [on] whether a connection stands. */
     data class Reading(
         val phase: Phase, val start: Boolean = false, val login: Boolean = false, val muted: Boolean = false, val reason: String? = null, val rings: Boolean = false,
         val camera: Boolean = false, val cameraReady: Boolean = false, val theirs: Boolean = false, val mine: Boolean = false, val sight: Sight = Sight(),
+        val known: Boolean = false, val end: Boolean = false, val on: Boolean = false,
     )
 
     private val random = SecureRandom()
@@ -125,7 +126,7 @@ object CallPage {
     const val HEARS = "(function(){if(window.orbitRing)return;var Own=window.WebSocket,at=null,ready=false,had=false,kept='';" +
         "if(!Own)return;var give=function(){if(!kept||!ready||had)return;had=true;" +
         "at.dispatchEvent(new MessageEvent('message',{data:Uint8Array.from(atob(kept),function(c){return c.charCodeAt(0)}).buffer}))};" +
-        "window.orbitRing=function(ring){kept=ring;give()};" +
+        "window.orbitRing=function(ring){if(kept)return false;kept=ring;give();return true};" +
         "window.WebSocket=new Proxy(Own,{construct:function(t,a){var s=new t(a[0],...a.slice(1));" +
         "if(String(a[0]).indexOf('/ws/rpsignaling')>0){at=s;ready=false;var n=0;s.addEventListener('message',function(e){" +
         "if(e.data&&e.data.byteLength>1000)had=true;" +
@@ -133,7 +134,10 @@ object CallPage {
 
     private val sound = Regex("\"[A-Za-z0-9+/]{100,}={0,2}\"")
 
-    /** Hands on what [HEARD] gave, or null when that was nothing. */
+    /**
+     * Hands on what [HEARD] gave, or null when that was nothing. The page says true once it has it, and nothing while it is still on its way:
+     * the ring is often heard before.
+     */
     fun handOn(heard: String?): String? = heard?.takeIf { sound.matches(it) }?.let { "window.orbitRing&&window.orbitRing($it)" }
 
     private fun said(label: String) = "/^($label)$/i"
@@ -143,23 +147,29 @@ object CallPage {
         "call:${said(listOf(Tap.START, Tap.END, Tap.ACCEPT, Tap.DECLINE).joinToString("|") { it.label })}," +
         "signs:{" + (Tap.entries.map { it.key to it.label } + SIGNS.toList()).joinToString(",") { (name, label) -> "$name:${said(label)}" } + "}};"
 
-    const val LOOK = "window.orbitPage?orbitPage.look(orbitSaid):null"
+    /** [ring] is whether it is the page that rings, where only the question whether to answer counts. */
+    fun look(ring: Boolean): String = "window.orbitPage?orbitPage.look(orbitSaid,$ring):null"
+
     const val CLEAR = "window.orbitPage?orbitPage.clear(orbitSaid):false"
 
     fun tap(what: Tap): String = "window.orbitPage?orbitPage.tap(${said(what.label)},${what.asked}):false"
 
-    /** [was] is the phase so far: a call that has begun is never opening again. */
-    fun read(json: String?, was: Phase): Reading {
+    /**
+     * [was] is the phase so far: a call that has begun is never opening again. [ring] is whether it is the page that rings. That is a whole
+     * chat, where every missed call has a button to call back. It says nothing about this one.
+     */
+    fun read(json: String?, was: Phase, ring: Boolean = false): Reading {
         val page = try {
             JSONObject(json ?: return Reading(was))
         } catch (_: JSONException) {
             return Reading(was)
         }
+        if (ring) return Reading(was, login = page.optBoolean("login"), rings = page.optBoolean("rings"), sight = sight(page), known = true)
         val muted = page.optBoolean("muted")
-        if (was == Phase.ENDED || page.optBoolean("redial")) {
-            val reason = reason(page.optString("text"))
-            return Reading(Phase.ENDED, muted = muted, reason = reason ?: "The call could not be started".takeIf { was == Phase.OPENING })
-        }
+        val reason = reason(page.optString("text"))
+        // Not every page offers to call again.
+        val unheard = was == Phase.CALLING && reason != null && !page.optBoolean("end") && !page.optBoolean("on")
+        if (was == Phase.ENDED || page.optBoolean("redial") || unheard) return Reading(Phase.ENDED, muted = muted, reason = reason ?: UNSTARTED.takeIf { was == Phase.OPENING }, known = true)
         val start = page.optBoolean("start")
         // A connection that stands is a call, whatever the button to end it is called.
         val on = page.optBoolean("end") || page.optBoolean("on") && !start
@@ -168,7 +178,7 @@ object CallPage {
             if (!on) was else if (page.optBoolean("on") || was == Phase.TALKING) Phase.TALKING else Phase.CALLING,
             start = !on && was == Phase.OPENING && start, login = page.optBoolean("login"), muted = muted, rings = !on && page.optBoolean("rings"),
             camera = page.optBoolean("camera"), cameraReady = page.optBoolean("cameraReady"), theirs = video?.optBoolean("theirs") == true, mine = video?.optBoolean("mine") == true,
-            sight = sight(page),
+            sight = sight(page), known = true, end = page.optBoolean("end"), on = page.optBoolean("on"),
         )
     }
 
@@ -188,7 +198,7 @@ object CallPage {
             door, page.optBoolean("aside"), page.optInt("live"), mic.optInt("asked"), mic.optInt("given"), mic.optInt("refused"), if (why.isEmpty() || why in PROBLEMS) why else "another problem",
             place(page.optString("host")), page.optString("lang").lowercase().take(2).takeIf { it.length == 2 && it.all { c -> c in 'a'..'z' } }.orEmpty(), page.optBoolean("loaded"),
             page.optInt("dialogs"), page.optInt("strange"), (0 until (signs?.length() ?: 0)).map { signs!!.optString(it) }.filter { it in known }.distinct(),
-            STATES.filter { states.optInt(it) > 0 }.map { "${states.optInt(it)} $it" },
+            STATES.filter { states.optInt(it) > 0 }.map { "${states.optInt(it)} $it" }, page.optInt("fetched"),
         )
     }
 
@@ -233,6 +243,16 @@ object CallPage {
     const val OVER = "Call ended"
     const val UNHEARD = "No answer"
     const val BUSY = "In another call"
+    const val LOST = "The connection was lost"
+    const val FAILED = "Could not connect"
+    const val UNSTARTED = "The call could not be started"
+    const val CHECK = "Facebook wants you to log in again"
+    const val REFUSED = "Facebook did not start the call"
+    const val DEAF = "Orbit needs the microphone for calls"
+    const val SHUT = "$DEAF. You can allow it in the phone's settings"
+
+    /** Whether the person is offered to call once more. Not when nothing went wrong, not after a no from Facebook or when it wants something first, and not where it would only fail again. */
+    fun mayRepeat(incoming: Boolean, why: String): Boolean = !incoming && why !in listOf(OVER, CHECK, REFUSED, SHUT)
 
     private fun reason(text: String): String? = text.lines().map { it.trim().replace('\u2019', '\'') }.firstNotNullOfOrNull {
         when {

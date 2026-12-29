@@ -62,6 +62,9 @@ func (e *Engine) sayPresent(ctx context.Context, client *messagix.Client) {
 	news, err := client.ExecuteTasks(ctx, &socket.ReportAppStateTask{AppState: state, RequestID: uuid.NewString()})
 	if err != nil {
 		e.log.Err(err).Msg("Could not ask who is there")
+		if silent(err) && ctx.Err() == nil { // the line is dead
+			client.ForceReconnect()
+		}
 		return
 	} else if state == table.BACKGROUND {
 		return
@@ -136,10 +139,15 @@ func (e *Engine) secretPresence(event any) {
 		if number(who.User) == e.store.self || at.IsZero() {
 			return
 		}
+		// Typing tells this every few seconds, and nobody sees a difference of less than a minute.
 		e.writing.Lock()
-		_, _ = e.store.db.Exec(`UPDATE orbit_people SET seen = max(seen, ?) WHERE id = ?`, at.UnixMilli(), number(who.User))
+		done, err := e.store.db.Exec(`UPDATE orbit_people SET seen = ?1 WHERE id = ?2 AND seen < ?1 - 45000`, at.UnixMilli(), number(who.User))
 		e.writing.Unlock()
-		e.listener.Changed("chats", "")
+		if err != nil {
+			return
+		} else if moved, _ := done.RowsAffected(); moved > 0 {
+			e.listener.Changed("chats", "")
+		}
 	}
 	switch news := event.(type) {
 	case *events.ChatPresence:
@@ -155,6 +163,11 @@ func (e *Engine) secretPresence(event any) {
 			seen(news.Sender, news.Timestamp)
 		}
 	}
+}
+
+// greetLater greets without holding up the messages that wait behind the event.
+func (e *Engine) greetLater(ctx context.Context, secret *whatsmeow.Client) {
+	go e.guard("presence", func() { e.greet(ctx, secret) })
 }
 
 // greet makes the encrypted connection tell when somebody types, while the app is looked at.

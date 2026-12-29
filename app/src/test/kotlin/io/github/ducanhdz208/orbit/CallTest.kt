@@ -3,11 +3,17 @@ package io.github.ducanhdz208.orbit
 import android.app.NotificationManager
 import android.media.AudioManager
 import io.github.ducanhdz208.orbit.call.CallPage
+import io.github.ducanhdz208.orbit.call.CallProcess
+import io.github.ducanhdz208.orbit.call.CallState
+import io.github.ducanhdz208.orbit.call.Callee
+import io.github.ducanhdz208.orbit.call.Errand
+import io.github.ducanhdz208.orbit.call.Errand.Fate
 import io.github.ducanhdz208.orbit.call.CallPage.Door
 import io.github.ducanhdz208.orbit.call.CallPage.Phase
 import io.github.ducanhdz208.orbit.call.CallPage.Sight
 import io.github.ducanhdz208.orbit.call.Opener
 import io.github.ducanhdz208.orbit.call.Opener.Move
+import io.github.ducanhdz208.orbit.call.Pulse
 import io.github.ducanhdz208.orbit.call.Ringing
 import io.github.ducanhdz208.orbit.call.Tones
 import org.junit.Assert.assertEquals
@@ -192,7 +198,7 @@ class CallTest {
         val opener = Opener(0, true)
         val done = watch(opener, 60_000) { _, _ -> Sight() }
         assertEquals(1, done.size)
-        assertTrue(done.toString(), done[0].second == Move.GIVE_UP && done[0].first in 30_000..31_000)
+        assertTrue(done.toString(), done[0].second == Move.GIVE_UP && done[0].first in 45_000..46_000)
         assertEquals("Facebook's call page did not open", opener.why(Sight()))
         assertEquals("The microphone could not be used", opener.why(Sight(open, asked = 1, refused = 1, why = "NotAllowedError")))
         assertEquals("Another app is using the microphone", opener.why(Sight(open, asked = 1, refused = 1, why = "NotReadableError")))
@@ -217,5 +223,110 @@ class CallTest {
             assertTrue(all.maxOf { kotlin.math.abs(it.toInt()) } in 8_000..10_000)
             assertTrue("a jump", (1 until all.size).all { kotlin.math.abs(all[it] - all[it - 1]) < 4_000 })
         }
+    }
+
+    private fun at(phase: Phase, on: Boolean = false, end: Boolean = false, live: Int = 0) = CallPage.Reading(phase, known = true, on = on, end = end, sight = Sight(live = live))
+
+    @Test
+    fun `a call that rings for ever is given up`() {
+        val out = Pulse(incoming = false)
+        assertNull(out.stops(at(Phase.CALLING, end = true), 1_000))
+        assertNull(out.stops(at(Phase.CALLING, end = true), 121_000))
+        assertEquals("No answer", out.stops(at(Phase.CALLING, end = true), 121_001))
+        val into = Pulse(incoming = true)
+        assertNull(into.stops(at(Phase.CALLING, end = true), 1_000))
+        assertEquals("Could not connect", into.stops(at(Phase.CALLING, end = true), 41_001))
+    }
+
+    @Test
+    fun `a call that fades away is over`() {
+        val ringing = Pulse(incoming = false)
+        assertNull(ringing.stops(at(Phase.CALLING), 1_000))
+        assertEquals("Call ended", ringing.stops(at(Phase.CALLING), 26_001))
+        val talking = Pulse(incoming = false)
+        assertNull(talking.stops(at(Phase.TALKING), 1_000))
+        assertNull("a connection that lives is a call", talking.stops(at(Phase.TALKING, live = 1), 9_000))
+        assertNull("so the time starts anew", talking.stops(at(Phase.TALKING), 12_000))
+        assertEquals("Call ended", talking.stops(at(Phase.TALKING), 22_001))
+    }
+
+    @Test
+    fun `a connection may be gone for a while, but not for good`() {
+        val pulse = Pulse(incoming = false)
+        assertNull(pulse.stops(at(Phase.TALKING, end = true), 1_000))
+        assertNull(pulse.stops(at(Phase.TALKING, end = true, on = true), 50_000))
+        assertNull(pulse.stops(at(Phase.TALKING, end = true), 60_000))
+        assertNull(pulse.stops(at(Phase.TALKING, end = true), 120_000))
+        assertEquals("The connection was lost", pulse.stops(at(Phase.TALKING, end = true), 120_001))
+        assertNull("a page that says nothing decides nothing", pulse.stops(CallPage.Reading(Phase.TALKING), 900_000))
+    }
+
+    @Test
+    fun `only the ring itself keeps its line`() {
+        val ring = Errand("a", "200", incoming = true)
+        assertEquals(Fate.USED, ring.fate(ring, spent = false, taken = false))
+        assertEquals(Fate.BUSY, ring.fate(ring.copy(peer = "300"), spent = false, taken = true))
+        assertEquals("nothing left to keep", Fate.CLOSED, ring.fate(ring, spent = true, taken = true))
+        assertEquals("another one rings", Fate.CLOSED, ring.fate(ring.copy(peer = "300"), spent = false, taken = false))
+        assertEquals("the same person, another account", Fate.CLOSED, ring.fate(ring.copy(account = "b"), spent = false, taken = false))
+        assertEquals("one's own call", Fate.CLOSED, ring.fate(ring.copy(incoming = false), spent = false, taken = false))
+    }
+
+    @Test
+    fun `a page that stays without its button is opened again`() {
+        val still = watch(Opener(0, true, again = true), 20_000) { _, _ -> Sight() }
+        assertEquals(Move.AGAIN, still.first().second)
+        assertTrue(still.toString(), still.first().first in 15_000..15_800)
+        val chat = watch(Opener(0, false, again = true), 20_000) { _, _ -> Sight(loaded = true) }
+        assertTrue("a chat has its question at once, or never: $chat", chat.first().first in 10_000..10_800)
+        val slow = watch(Opener(0, true, again = true), 30_000) { now, _ -> Sight(loaded = true, fetched = (now / 400).toInt()) }
+        assertTrue(slow.toString(), slow.first().first in 25_000..25_800)
+    }
+
+    @Test
+    fun `opening again is only for a page that nothing came of`() {
+        val opener = Opener(0, true)
+        assertTrue(opener.mayReopen(before = false, refused = false, phase = Phase.OPENING))
+        assertFalse("never a third time", opener.mayReopen(before = true, refused = false, phase = Phase.OPENING))
+        assertFalse("never after a no", opener.mayReopen(before = false, refused = true, phase = Phase.OPENING))
+        assertFalse(opener.mayReopen(before = false, refused = false, phase = Phase.CALLING))
+        watch(opener, 2_000) { _, _ -> Sight(open) }
+        assertFalse("the other phone could ring twice", opener.mayReopen(before = false, refused = false, phase = Phase.OPENING))
+    }
+
+    @Test
+    fun `in the page that rings only the question counts`() {
+        val ring = CallPage.read("""{"rings":true,"redial":true,"end":true,"on":true,"text":"No answer"}""", Phase.OPENING, ring = true)
+        assertEquals(Phase.OPENING, ring.phase)
+        assertTrue(ring.rings && ring.known && !ring.end && !ring.on && ring.reason == null)
+        assertTrue(CallPage.read("""{"login":true}""", Phase.OPENING, ring = true).login)
+    }
+
+    @Test
+    fun `calling again is offered only where it can help`() {
+        for (why in listOf(CallPage.UNHEARD, CallPage.BUSY, CallPage.LOST, CallPage.FAILED, CallPage.UNSTARTED, CallPage.DEAF)) assertTrue(why, CallPage.mayRepeat(false, why))
+        for (why in listOf(CallPage.OVER, CallPage.CHECK, CallPage.REFUSED, CallPage.SHUT)) assertFalse(why, CallPage.mayRepeat(false, why))
+        assertFalse("not for somebody else's call", CallPage.mayRepeat(true, CallPage.LOST))
+    }
+
+    @Test
+    fun `a call that went wrong stays on the screen with what can be done`() {
+        val state = CallState(Callee("a", "1", "200", "", "", video = false))
+        assertFalse(state.stays || state.again || state.settings)
+        assertFalse(state.copy(over = CallPage.OVER).stays)
+        val lost = state.copy(over = CallPage.LOST)
+        assertTrue(lost.stays && lost.again && !lost.settings)
+        assertFalse("Facebook turned it down", state.copy(over = CallPage.UNSTARTED, barred = true).again)
+        val shut = state.copy(over = CallPage.SHUT)
+        assertTrue(shut.stays && shut.settings && !shut.again)
+        assertTrue(CallPage.SHUT, "phone's settings" in CallPage.SHUT)
+    }
+
+    @Test
+    fun `only another account's process is in the way`() {
+        assertTrue(CallProcess.inTheWay("a", "b", busy = false))
+        assertFalse(CallProcess.inTheWay("a", "a", busy = false))
+        assertFalse(CallProcess.inTheWay(null, "a", busy = false))
+        assertFalse("never while somebody talks", CallProcess.inTheWay("a", "b", busy = true))
     }
 }

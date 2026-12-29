@@ -113,6 +113,10 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
+import io.github.ducanhdz208.orbit.ui.parts.pane
+import com.kyant.backdrop.Backdrop
+import io.github.ducanhdz208.orbit.ui.parts.SmallButton
 
 /** What is open about notes. */
 sealed interface NotePage {
@@ -205,25 +209,28 @@ fun NotePages(page: NotePage?, chats: List<Chat>, onShow: (NotePage?) -> Unit, o
 
 /** A sheet above everything, with the rest in the dark. */
 @Composable
-fun SheetOver(shown: Boolean, onClose: () -> Unit, back: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+fun SheetOver(shown: Boolean, onClose: () -> Unit, back: Boolean = true, behind: Backdrop? = LocalUnder.current, content: @Composable ColumnScope.() -> Unit) {
     if (back) BackHandler(shown, onClose)
     AnimatedVisibility(shown, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null, onClickLabel = "Close", onClick = onClose))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (behind == null) 0.5f else 0.38f)).clickable(null, null, onClickLabel = "Close", onClick = onClose))
     }
     AnimatedVisibility(shown, enter = slideInVertically(spring(0.86f, 420f)) { it }, exit = slideOutVertically(spring(1f, 600f)) { it }) {
-        Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Sheet(onClose, content) }
+        Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Sheet(onClose, behind, content) }
     }
 }
 
+/** A sheet holds whole pages of words, so less shines through than through a menu. */
+private const val SHEET_VEIL = 0.76f
+
 /** Comes up from below, and goes when it is pulled down. */
 @Composable
-private fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun Sheet(onClose: () -> Unit, behind: Backdrop?, content: @Composable ColumnScope.() -> Unit) {
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
     val pulled = remember { Animatable(0f) }
     val shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
     Column(
-        Modifier.widthIn(max = 640.dp).fillMaxWidth().graphicsLayer { translationY = pulled.value }.clip(shape).background(if (palette.dark) palette.sheet else palette.ground)
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().graphicsLayer { translationY = pulled.value }.then(if (behind == null) Modifier.clip(shape).background(palette.sheet) else Modifier.pane(behind, shape, SHEET_VEIL))
             .draggable(
                 rememberDraggableState { by -> scope.launch { pulled.snapTo((pulled.value + by).coerceAtLeast(0f)) } }, Orientation.Vertical,
                 onDragStopped = { speed -> if (pulled.value > 320f || speed > 1400f) onClose() else pulled.animateTo(0f, spring(0.85f, 500f)) },
@@ -288,8 +295,8 @@ private fun Speech(modifier: Modifier = Modifier, content: @Composable () -> Uni
 @Composable
 private fun Round(icon: ImageVector, label: String, solid: Boolean = false, tap: () -> Unit) {
     val palette = LocalPalette.current
-    Box(Modifier.size(48.dp).clickable(null, null, role = Role.Button, onClick = tap).semantics { contentDescription = label }, Alignment.Center) {
-        Box(Modifier.size(32.dp).clip(CircleShape).background(if (solid) palette.ink else palette.fill), Alignment.Center) { Icon(icon, null, size = 17.dp, color = if (solid) palette.ground else palette.ink) }
+    Box(Modifier.size(48.dp), Alignment.Center) {
+        SmallButton(tap, Modifier.semantics { contentDescription = label }, height = 38.dp, padding = 10.5.dp, color = if (solid) palette.ink else palette.fill) { Icon(icon, null, size = 17.dp, color = if (solid) palette.ground else palette.ink) }
     }
 }
 

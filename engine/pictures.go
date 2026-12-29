@@ -47,6 +47,11 @@ func (e *Engine) outgoing(chat int64, kind table.ThreadType, at int64) message {
 func (e *Engine) kindOf(chat int64) table.ThreadType {
 	kind, _ := e.store.chatType(chat)
 	if kind == table.UNKNOWN_THREAD_TYPE {
+		e.meeting.Lock() // whoever opened the chat has already asked, and one answer is enough
+		defer e.meeting.Unlock()
+		kind, _ = e.store.chatType(chat)
+	}
+	if kind == table.UNKNOWN_THREAD_TYPE {
 		e.meet(chat)
 		kind, _ = e.store.chatType(chat)
 	}

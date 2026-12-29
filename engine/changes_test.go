@@ -178,18 +178,18 @@ func TestOldUnreadChatsAreRepairedOnce(t *testing.T) {
 	dir := t.TempDir()
 	e, _ := Open(dir, &quiet{})
 	now := time.Now().UnixMilli()
-	for _, query := range []string{`ALTER TABLE orbit_chats DROP COLUMN news`,
+	for _, query := range []string{`DROP TRIGGER orbit_put_away_again`, `ALTER TABLE orbit_chats DROP COLUMN news`,
 		fmt.Sprintf(`INSERT INTO orbit_chats (id, type, folder, activity, read_to) VALUES (200, 15, 'inbox', 5000, 0), (300, 15, 'inbox', %d, 5)`, now-day)} {
 		if _, err := e.store.db.Exec(query); err != nil {
 			t.Fatal(err)
 		}
 	}
-	_ = e.store.db.Close()
+	e.store.shut()
 	e, err := Open(dir, &quiet{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.store.db.Close()
+	defer e.store.shut()
 	if list := shown(t, e); list["200"].Unread || !list["300"].Unread {
 		t.Errorf("%+v", list)
 	}

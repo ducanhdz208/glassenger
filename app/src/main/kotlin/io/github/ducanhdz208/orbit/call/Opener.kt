@@ -7,10 +7,11 @@ import io.github.ducanhdz208.orbit.call.CallPage.Sight
  * sees whether that did anything, and presses again after a while, by finger where the click of a script does not count.
  * Once something goes on it only waits, since pressing again could ring twice. Knows neither Android nor the page itself.
  *
- * [clears] is whether questions in front of the button may be put away. Times are in milliseconds, and [began] is on the same clock.
+ * [clears] is whether questions in front of the button may be put away, and [again] whether a page that stays without the button is worth a
+ * second try. Times are in milliseconds, and [began] is on the same clock.
  */
-class Opener(private val began: Long, private val clears: Boolean) {
-    enum class Move { WAIT, CLICK, FINGER, CLEAR, GIVE_UP }
+class Opener(private val began: Long, private val clears: Boolean, private val again: Boolean = false) {
+    enum class Move { WAIT, CLICK, FINGER, CLEAR, AGAIN, GIVE_UP }
 
     /** How often the button was pressed. */
     var pressed = 0
@@ -24,9 +25,15 @@ class Opener(private val began: Long, private val clears: Boolean) {
     private var live = 0
     private var given = 0
     private var joined = false // a connection was made, and maybe somebody's phone rang
+    private var stirred = began // when the page last got something more
+    private var fetched = 0
 
     fun next(sight: Sight, now: Long): Move {
         val door = sight.door
+        if (sight.fetched != fetched) {
+            fetched = sight.fetched
+            stirred = now
+        }
         if (pressed > 0 && sight.live > live) joined = true
         if (pressed > 0 && goesOn(sight, now)) {
             ready = 0
@@ -37,6 +44,7 @@ class Opener(private val began: Long, private val clears: Boolean) {
         clear(sight, now)?.let { return it }
         if (door?.ready != true) {
             ready = 0
+            if (again && pressed == 0 && door == null && stuck(sight, now)) return Move.AGAIN
             return if (now - began > LOADING) Move.GIVE_UP else Move.WAIT
         }
         if (joined) return Move.GIVE_UP
@@ -55,6 +63,15 @@ class Opener(private val began: Long, private val clears: Boolean) {
         return if (pressed % 2 == 0 && door.free) Move.FINGER else Move.CLICK
     }
 
+    /** Whether the page gets no further: nothing more comes in, or all of it is there and the button still is not. A chat has its question at once, or never. */
+    private fun stuck(sight: Sight, now: Long): Boolean = now - stirred > STILL || sight.loaded && now - began > if (clears) OVERDUE else UNASKED
+
+    /**
+     * Whether the page may be opened once more. Only [before] anything can have come of it: when no button was pressed yet, or the other
+     * phone could ring twice. Never when Facebook [refused] it, and never a third time.
+     */
+    fun mayReopen(before: Boolean, refused: Boolean, phase: CallPage.Phase): Boolean = !before && !refused && pressed == 0 && phase == CallPage.Phase.OPENING
+
     /** Whether the page does something since the button was pressed. */
     private fun goesOn(sight: Sight, now: Long): Boolean =
         sight.live > live || sight.asked > sight.given + sight.refused || sight.given > given && now - at < HEARING || sight.door?.ready != true
@@ -71,7 +88,7 @@ class Opener(private val began: Long, private val clears: Boolean) {
     fun why(sight: Sight): String = when {
         sight.why.isNotEmpty() && sight.given == 0 -> if (sight.why == "NotReadableError") "Another app is using the microphone" else "The microphone could not be used"
         pressed == 0 && sight.door == null -> "Facebook's call page did not open"
-        else -> "Could not connect"
+        else -> CallPage.FAILED
     }
 
     companion object {
@@ -82,8 +99,11 @@ class Opener(private val began: Long, private val clears: Boolean) {
         private const val HEARING = 8_000L // from the microphone to the connection
         private const val READING = 1_500L
         private const val LAST = 5_000L
-        private const val LOADING = 30_000L
-        private const val GOING = 30_000L // the first call of a phone has to make keys
+        private const val LOADING = 45_000L // the first time, all of the page has to come over the mobile network
+        private const val GOING = 45_000L // the first call of a phone has to make keys
+        private const val STILL = 15_000L
+        private const val OVERDUE = 25_000L
+        private const val UNASKED = 10_000L
         private val PAUSES = longArrayOf(2_500, 3_000, 4_000, 5_000)
     }
 }

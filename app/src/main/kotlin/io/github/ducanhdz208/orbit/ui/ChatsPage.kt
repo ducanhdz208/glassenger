@@ -68,6 +68,7 @@ import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.MessageHit
 import io.github.ducanhdz208.orbit.core.Talk
+import io.github.ducanhdz208.orbit.Sought
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.parts.Icon
@@ -85,18 +86,21 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
+import io.github.ducanhdz208.orbit.ui.parts.SmallButton
+import androidx.compose.ui.semantics.clearAndSetSemantics
 
 private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), GROUPS("Groups") }
 
 /** The way in: people to write to, what is new, and every chat below. */
 @Composable
-fun ChatsPage(chats: List<Chat>?, onShowAside: () -> Unit, onOpen: (Chat) -> Unit) {
+fun ChatsPage(chats: List<Chat>?, onShowAside: () -> Unit, onNew: () -> Unit, onOpen: (Chat) -> Unit) {
     val app = LocalContext.current.orbit
     val palette = LocalPalette.current
     val link by app.messenger.link.collectAsStateWithLifecycle()
     val settings by app.settings.state.collectAsStateWithLifecycle()
     val account = app.accounts.seat.collectAsStateWithLifecycle().value.key
     val list = rememberLazyListState()
+    val plain = rememberCanvasBackdrop { drawRect(palette.ground) }
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     val now = rememberNow()
     val unread = remember(chats) { chats.orEmpty().count { it.unread } }
@@ -120,6 +124,7 @@ fun ChatsPage(chats: List<Chat>?, onShowAside: () -> Unit, onOpen: (Chat) -> Uni
                     else -> ""
                 }
                 Crossfade(state, Modifier.weight(1f).padding(top = 9.dp), tween(220), "state") { Text(it, Modifier.fillMaxWidth(), Type.subhead, palette.secondary, maxLines = 1) }
+                LiquidButton(onNew, plain, Modifier.semantics { contentDescription = "New chat" }, height = 38.dp, padding = 9.dp, floats = false, surfaceColor = palette.fill) { Icon(Icons.Write, null, size = 20.dp) }
                 AccountButton()
             }
         }
@@ -202,22 +207,22 @@ internal fun AsideSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> U
                                 else Text(Talk.shortTime(chat.activity, zone, LocalDate.now(zone)), style = Type.footnote, color = palette.secondary)
                             }
                             if (tab == AsideTab.REQUESTS || tab == AsideTab.SPAM) {
-                                Box(
-                                    Modifier.clip(Capsule()).background(palette.accentBrush).clickable(role = Role.Button) {
+                                SmallButton(
+                                    {
                                         scope.launch {
                                             messenger.acceptRequest(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
                                             items = messenger.aside()
                                         }
-                                    }.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    }, lit = true,
                                 ) { Text("Accept", style = Type.footnoteStrong, color = palette.onAccent) }
                             } else if (tab == AsideTab.ARCHIVED) {
-                                Box(
-                                    Modifier.clip(Capsule()).background(palette.fill).clickable(role = Role.Button) {
+                                SmallButton(
+                                    {
                                         scope.launch {
                                             messenger.archive(chat.id, false)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
                                             items = messenger.aside()
                                         }
-                                    }.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    },
                                 ) { Text("Unarchive", style = Type.footnoteStrong) }
                             }
                         }
@@ -231,7 +236,8 @@ internal fun AsideSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> U
 /** What a search has found: matching chats and matching messages. */
 @Composable
 fun SearchPage(found: List<Chat>, query: String, allChats: List<Chat>, modifier: Modifier = Modifier, onOpen: (Chat) -> Unit) {
-    val messenger = LocalContext.current.orbit.messenger
+    val app = LocalContext.current.orbit
+    val messenger = app.messenger
     val palette = LocalPalette.current
     var hits by remember { mutableStateOf<List<MessageHit>>(emptyList()) }
     val trimmed = query.trim()
@@ -258,7 +264,10 @@ fun SearchPage(found: List<Chat>, query: String, allChats: List<Chat>, modifier:
             items(hits, { "${it.chat}:${it.id}" }) { hit ->
                 val target = byId[hit.chat] ?: Chat(hit.chat)
                 Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(target) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                        app.sought.value = Sought(hit.chat, hit.id)
+                        onOpen(target)
+                    }.padding(horizontal = 20.dp, vertical = 10.dp),
                     Arrangement.spacedBy(12.dp),
                     Alignment.CenterVertically,
                 ) {
@@ -290,10 +299,7 @@ private fun Chip(label: String, on: Boolean, tap: () -> Unit) {
     val words by animateColorAsState(if (on) palette.ground else palette.ink, tween(200), label = "chip words")
     // Looks 36 high and can be hit on 48.
     Box(Modifier.height(48.dp).selectable(on, null, null, role = Role.Tab, onClick = tap), Alignment.Center) {
-        Text(
-            label, Modifier.clip(Capsule()).background(ground).padding(horizontal = 16.dp, vertical = 8.dp),
-            Type.subheadStrong, words, maxLines = 1,
-        )
+        SmallButton(tap, Modifier.clearAndSetSemantics {}, height = 37.dp, padding = 16.dp, color = ground) { Text(label, style = Type.subheadStrong, color = words, maxLines = 1) }
     }
 }
 

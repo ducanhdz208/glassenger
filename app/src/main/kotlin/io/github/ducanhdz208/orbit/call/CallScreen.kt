@@ -71,10 +71,11 @@ import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Orb
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
+import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.delay
 
-enum class CallDeed { ANSWER, DECLINE, END, MUTE, PLACE, CAMERA, FLIP, LEAVE }
+enum class CallDeed { ANSWER, DECLINE, END, MUTE, PLACE, CAMERA, FLIP, LEAVE, AGAIN, CLOSE, SETTINGS }
 
 private val END = Color(0xFFE5342B)
 private val TAKE = Color(0xFF2FA84F)
@@ -127,12 +128,22 @@ fun CallScreen(state: CallState, stage: FrameLayout, act: (CallDeed) -> Unit, on
                 transitionSpec = { (fadeIn(tween(220)) + slideInVertically(spring(0.85f, 420f)) { it / 3 }) togetherWith (fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 3 }) }, label = "buttons",
             ) { which ->
                 when (which) {
-                    0 -> Controls(state, act)
+                    0 -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        AnimatedVisibility(state.blind, enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut() + scaleOut(targetScale = 0.9f)) {
+                            Text(
+                                "The camera can be allowed in the phone's settings. Open settings",
+                                Modifier.padding(start = 28.dp, end = 28.dp, bottom = 18.dp).clip(RoundedRectangle(20.dp)).background(Color.White.copy(alpha = 0.17f))
+                                    .clickable(role = Role.Button) { act(CallDeed.SETTINGS) }.padding(horizontal = 18.dp, vertical = 12.dp),
+                                Type.footnote, Color.White, TextAlign.Center,
+                            )
+                        }
+                        Controls(state, act)
+                    }
                     1 -> Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 52.dp), Arrangement.SpaceBetween) {
                         Knob(Icons.HangUp, "Decline", END, Color.White, big = true) { act(CallDeed.DECLINE) }
                         Knob(if (state.callee.video) Icons.Video else Icons.Call, "Answer", TAKE, Color.White, big = true) { act(CallDeed.ANSWER) }
                     }
-                    else -> Box(Modifier.size(1.dp, 100.dp))
+                    else -> if (state.stays) After(state, act) else Box(Modifier.size(1.dp, 100.dp))
                 }
             }
         }
@@ -192,6 +203,17 @@ private fun Waves() {
             }
         },
     )
+}
+
+/** What is left to do when a call did not come about or broke off. */
+@Composable
+private fun After(state: CallState, act: (CallDeed) -> Unit) {
+    val two = state.again || state.settings
+    Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 52.dp), if (two) Arrangement.SpaceBetween else Arrangement.Center) {
+        Knob(Icons.Cross, "Close", Color.White.copy(alpha = 0.17f), Color.White, big = true) { act(CallDeed.CLOSE) }
+        if (state.again) Knob(if (state.callee.video) Icons.Video else Icons.Call, "Call again", TAKE, Color.White, big = true) { act(CallDeed.AGAIN) }
+        if (state.settings) Knob(Icons.Open, "Settings", Color.White, Color.Black, big = true) { act(CallDeed.SETTINGS) }
+    }
 }
 
 @Composable

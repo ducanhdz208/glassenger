@@ -90,16 +90,22 @@ func (e *Engine) showUp() {
 		}
 		go e.guard("people", func() { e.follow(watching, client) })
 		go e.guard("communities", func() { e.lookIn(watching, client) })
+		go e.guard("requests", func() { e.countRequests(watching) })
 	}
 	go e.guard("presence", func() { e.sayPresent(ctx, client) })
-	if secret != nil {
-		if !e.away && !secret.IsConnected() {
-			go e.guard("secret reconnect", func() { _ = secret.Connect() })
-		}
-		go e.guard("presence", func() { e.greet(ctx, secret) })
-	} else if !e.away {
+	if secret == nil {
 		go e.guard("encryption", func() { e.connectSecret(ctx, client) })
+		return
 	}
+	look := !e.away
+	go e.guard("presence", func() {
+		if look { // the phone may have slept or changed its network in the meantime
+			e.probe(ctx, secret)
+		}
+		if secret.WaitForConnection(10 * time.Second) {
+			e.greet(ctx, secret)
+		}
+	})
 }
 
 // follow keeps the people above the chats up to date while somebody looks.
@@ -188,15 +194,15 @@ func (e *Engine) lookNow() {
 }
 
 func (e *Engine) listen(ctx context.Context, client *messagix.Client) error {
-	where, device, visible := presenceSettings(client)
+	page := e.settingsOf(client)
 	e.lock.Lock()
 	first := e.presentAt.IsZero()
 	e.lock.Unlock()
 	if first { // the page's own setting is off for people who have it on in the app, so it only goes into the journal
-		e.log.Info().Msg(fmt.Sprintf("Asking for active status, the page has it on: %v", visible))
+		e.log.Info().Msg(fmt.Sprintf("Asking for active status, the page has it on: %v", page.visible))
 	}
 	session := e.session // one for all looks, as for a page that has lost its line for a moment
-	address, err := presenceAddress(where, session, device)
+	address, err := presenceAddress(page.where, session, page.device)
 	if err != nil {
 		return err
 	}
@@ -216,7 +222,7 @@ func (e *Engine) listen(ctx context.Context, client *messagix.Client) error {
 		return err
 	}
 	defer conn.CloseNow()
-	return e.converse(websocket.NetConn(ctx, conn, websocket.MessageBinary), hello(e.store.self, session, device))
+	return e.converse(websocket.NetConn(ctx, conn, websocket.MessageBinary), hello(e.store.self, session, page.device))
 }
 
 // converse says hello, asks who is there, waits for the whole list and hangs up.
@@ -403,28 +409,6 @@ func hello(self, session int64, device string) []byte {
 		"p": nil, "php_override": "",
 	})
 	return name
-}
-
-// presenceSettings are what Facebook gave to the page for this.
-func presenceSettings(client *messagix.Client) (where, device string, visible bool) {
-	var page struct {
-		Configs struct {
-			BrowserConfigTable struct {
-				MqttWebConfig struct {
-					Endpoint       string `json:"endpoint"`
-					ChatVisibility bool   `json:"chatVisibility"`
-				}
-				MqttWebDeviceID struct {
-					ClientID string `json:"clientID"`
-				}
-			}
-		}
-	}
-	if state, err := client.DumpState(); err == nil && state != nil {
-		_ = json.Unmarshal(state, &page)
-	}
-	settings := page.Configs.BrowserConfigTable
-	return settings.MqttWebConfig.Endpoint, settings.MqttWebDeviceID.ClientID, settings.MqttWebConfig.Endpoint == "" || settings.MqttWebConfig.ChatVisibility
 }
 
 // presenceAddress never leads away from Facebook, because the login goes along.

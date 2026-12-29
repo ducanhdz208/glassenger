@@ -212,10 +212,13 @@ interface Manage {
     suspend fun fetchAside(which: String, more: Boolean = false): String?
     suspend fun acceptRequest(chat: String): String?
     suspend fun searchMessages(words: String, chat: String = "", limit: Int = 30): List<MessageHit>
+
+    /** How many messages have to be read, from the latest on, to reach this one. 0 if it is not there. */
+    suspend fun depth(chat: String, message: String): Int = 0
 }
 
 /** Where chats come from and messages go to. The app has one that talks to Messenger, and one with made-up chats for pictures. */
-interface Messenger : Telling, Themes, Carrier, Manage {
+interface Messenger : Telling, Themes, Carrier, Manage, Groups {
     /** Null until the phone's storage has been read. */
     val loggedIn: StateFlow<Boolean?>
     val link: StateFlow<Link>
@@ -270,7 +273,7 @@ interface Messenger : Telling, Themes, Carrier, Manage {
     fun reconnect()
 
     /** Keeps a background notification engine alive after Doze or a dropped socket. Never retries auth refusals. */
-    fun keepAlive(afterFreeze: Boolean = false)
+    fun keepAlive(afterFreeze: Boolean = false, afterCheck: Boolean = false)
 
     suspend fun send(chat: String, text: String, replyTo: String = "", mentions: List<Mention> = emptyList())
     /** JPEG files, which arrive in this order, the first one as the answer to [replyTo]. Null when they are in the chat, otherwise what to tell the person. */

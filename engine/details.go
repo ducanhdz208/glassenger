@@ -35,7 +35,7 @@ func (d details) write(tx *sql.Tx, chat int64, id string) error {
 // inherit takes over what this phone knows of something it has sent itself. Facebook does not send all of it back.
 func (d *details) inherit(tx *sql.Tx, chat int64, otid, id string) {
 	var own details
-	if tx.QueryRow(`SELECT duration, size, mime, name, wave FROM orbit_messages WHERE chat = ? AND otid = ? AND id <> ? AND mime <> ''`, chat, otid, id).
+	if tx.QueryRow(`SELECT duration, size, mime, name, wave FROM orbit_messages WHERE chat = ? AND otid = ? AND otid <> '' AND id <> ? AND mime <> ''`, chat, otid, id).
 		Scan(&own.Duration, &own.Size, &own.Mime, &own.Name, &own.Wave) != nil {
 		return
 	}

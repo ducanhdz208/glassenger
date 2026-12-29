@@ -84,7 +84,7 @@ func isAsideKey(key int64) bool {
 	return false
 }
 
-// countRequests looks for new requests now and then, some time after the connection is up.
+// countRequests looks for new requests now and then, some time after somebody has opened the app.
 func (e *Engine) countRequests(ctx context.Context) {
 	select {
 	case <-ctx.Done():

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -56,7 +57,9 @@ func (e *Engine) takeCall(news *events.FBCallEvent) bool {
 	e.writing.Lock()
 	err := e.store.putMessage(message{Chat: chat, ID: "call:" + firstOf(news.ParentID, news.ID), Sender: caller, TS: at.UnixMilli(), Kind: kindCall, Text: words}, kind)
 	e.writing.Unlock()
-	if err != nil {
+	if errors.Is(err, errNotTheirs) {
+		return true // it is written down already, in the name of the other one
+	} else if err != nil {
 		e.log.Err(err).Msg("Could not store a call")
 		return false
 	}

@@ -81,6 +81,11 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import io.github.ducanhdz208.orbit.ui.parts.GlassBar
+import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.Backdrop
 
 private const val CLOSEST = 6f
 
@@ -209,6 +214,7 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
         }
     }
     BackHandler(onBack = close)
+    val photo = rememberLayerBackdrop()
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -222,7 +228,7 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
         )
 
         Box(
-            Modifier.fillMaxSize()
+            Modifier.fillMaxSize().layerBackdrop(photo)
                 .pointerInput(motion, interactive) {
                     if (!interactive) return@pointerInput
                     awaitEachGesture {
@@ -314,19 +320,10 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
             Arrangement.SpaceBetween,
             Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                    .clickable(role = Role.Button, onClick = close)
-                    .semantics { contentDescription = "Close" },
-                Alignment.Center,
-            ) {
-                Icon(Icons.Cross, null, size = 16.dp, color = Color.White)
-            }
+            Chrome(close, photo, "Close") { Icon(Icons.Cross, null, size = 17.dp, color = Color.White) }
             if (gallery.items.size > 1) {
-                Box(
-                    Modifier.clip(Capsule()).background(Color.Black.copy(alpha = 0.52f)).padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text("${pager.currentPage + 1} / ${gallery.items.size}", style = Type.footnoteStrong, color = Color.White)
+                GlassBar(photo, tint = CHROME) {
+                    Text("${pager.currentPage + 1} / ${gallery.items.size}", Modifier.padding(horizontal = 14.dp, vertical = 8.dp), Type.footnoteStrong, Color.White)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -339,26 +336,19 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
                     return if (!current.secret) current.address
                     else context.orbit.messenger.media(current.chatId, current.messageId)?.let { "file://$it" }
                 }
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                        .clickable(role = Role.Button) {
-                            scope.launch { resolveBest()?.let { saveMediaToDevice(context, it, "image/jpeg") } }
-                        }
-                        .semantics { contentDescription = "Save photo" },
-                    Alignment.Center,
-                ) { Icon(Icons.Save, null, size = 17.dp, color = Color.White) }
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                        .clickable(role = Role.Button) {
-                            scope.launch { resolveBest()?.let { shareMedia(context, it, "image/jpeg") } }
-                        }
-                        .semantics { contentDescription = "Share photo" },
-                    Alignment.Center,
-                ) { Icon(Icons.Share, null, size = 17.dp, color = Color.White) }
+                Chrome({ scope.launch { resolveBest()?.let { saveMediaToDevice(context, it, "image/jpeg") } } }, photo, "Save photo") { Icon(Icons.Save, null, size = 18.dp, color = Color.White) }
+                Chrome({ scope.launch { resolveBest()?.let { shareMedia(context, it, "image/jpeg") } } }, photo, "Share photo") { Icon(Icons.Share, null, size = 18.dp, color = Color.White) }
             }
         }
     }
 }
+
+/** Dark in every look, since it lies on a photo or on black. */
+private val CHROME = Color(0x66141416)
+
+@Composable
+private fun Chrome(onClick: () -> Unit, photo: Backdrop, label: String, icon: @Composable () -> Unit) =
+    LiquidButton(onClick, photo, Modifier.semantics { contentDescription = label }, height = 44.dp, padding = 13.dp, surfaceColor = CHROME) { icon() }
 
 @Composable
 private fun ZoomablePhotoPage(

@@ -34,6 +34,8 @@ import org.json.JSONObject
 
 /** Whatever carries a call: the page of Facebook, or something made up for pictures. */
 interface CallCarrier {
+    /** Leads nowhere any more: it failed, or was refused or ended. */
+    val spent: Boolean get() = false
     /** From here on it is laid out below the screen, and tells what it sees. */
     fun show(under: ViewGroup, onRead: (CallPage.Reading) -> Unit, onOver: (String) -> Unit)
     /** The call was taken, or is one's own: from now on the page may hear the microphone. */
@@ -52,18 +54,31 @@ interface CallCarrier {
 object Carriers {
     private val main = Handler(Looper.getMainLooper())
     private var over = false
+    private var errand: Errand? = null
     var current: CallCarrier? = null
         private set
     var taken = false
 
+    /** The line that already rings, or a new one. Null when somebody talks on the one there is, or when the phone has none to give. */
     fun open(context: Context, account: String, self: String, peer: String, incoming: Boolean, video: Boolean): CallCarrier? {
-        // The last call may still be saying goodbye. The next one has the process to itself then.
-        if (over) {
-            main.removeCallbacksAndMessages(null)
-            close {}
+        val next = Errand(account, peer, incoming)
+        val there = current
+        if (there != null) when (errand?.fate(next, over || there.spent, taken)) {
+            Errand.Fate.USED -> return there
+            Errand.Fate.BUSY -> return null
+            else -> Unit
         }
-        current?.let { return it }
-        return runCatching { makeCarrier(context.applicationContext, account, self, peer, incoming, video) }.getOrNull()?.also { current = it }
+        // The last call may still be saying goodbye, or another one ring. The next has the process to itself.
+        main.removeCallbacksAndMessages(null)
+        close {}
+        errand = next
+        return runCatching { makeCarrier(context.applicationContext, account, self, peer, incoming, video) }
+            .onFailure { CallReceiver.note(context, "no line, ${it.javaClass.simpleName}") }.getOrNull()?.also { current = it }
+    }
+
+    /** Lets go of [line] while the screen still says how its call ended. */
+    fun drop(line: CallCarrier) {
+        if (current === line) close {}
     }
 
     fun close(then: () -> Unit) {
@@ -104,12 +119,21 @@ class CallBrowser private constructor(
     private var onRead: (CallPage.Reading) -> Unit = {}
     private var onOver: ((String) -> Unit)? = null
     private var failed: String? = null
+    private var ring: String? = null // what was heard
+    private var handed = false // the page that rings has it
+    private var refused = false // Facebook answered with a no
+    private var reopened = false
+    private var waits = false // before it is opened again
+    private var broken = false // the phone ended the browser behind the page
     private var declined: (() -> Unit)? = null
+    private var settled = false
+    private val settling = Runnable { settle() }
     private var phase = CallPage.Phase.OPENING
     private var answered = false
     private var begun = false
     private var closed = false
-    private var opener = Opener(SystemClock.elapsedRealtime(), clears = !incoming)
+    private var opener = Opener(SystemClock.elapsedRealtime(), clears = !incoming, again = true)
+    private val pulse = Pulse(incoming)
     private var told = 0 // how often the log heard what the page looks like
     private val mishaps = HashSet<String>()
     private var camera = false
@@ -120,9 +144,27 @@ class CallBrowser private constructor(
 
     private fun script(id: Int) = context.resources.openRawResource(id).use { it.readBytes().decodeToString() }
 
-    init {
-        val login = Secret(context, "login$account").read()
-        main.post { if (!closed) if (login == null || !CallPage.isAccount(peer)) fail("The call could not be started") else load(login) }
+    override val spent get() = closed || failed != null || declined != null || phase == CallPage.Phase.ENDED
+
+    init { main.post { enter(account, 4) } }
+
+    /** Begins with the login. The other process may be writing it at this very moment, so it is read more than once. */
+    private fun enter(account: String, tries: Int) {
+        if (closed || phase == CallPage.Phase.ENDED) return
+        val login = runCatching { Secret(context, "login$account").read() }.getOrNull()
+        if (login == null && tries > 0) {
+            main.postDelayed({ enter(account, tries - 1) }, 150)
+            return
+        }
+        if (login == null || !CallPage.isAccount(peer)) {
+            if (login == null) note("the login could not be read")
+            return fail(CallPage.UNSTARTED)
+        }
+        // A phone that is just getting a new browser has none for a moment.
+        runCatching { load(login) }.onFailure {
+            note("the browser did not start, ${it.javaClass.simpleName}")
+            fail(CallPage.UNSTARTED)
+        }
     }
 
     override fun show(under: ViewGroup, onRead: (CallPage.Reading) -> Unit, onOver: (String) -> Unit) {
@@ -136,14 +178,22 @@ class CallBrowser private constructor(
     override fun answer() {
         answered = true
         since = SystemClock.elapsedRealtime()
-        opener = Opener(since, clears = !incoming)
+        opener = Opener(since, clears = !incoming, again = !reopened)
     }
 
     override fun refuse(done: () -> Unit) {
         if (answered || declined != null) return
         declined = done
         opener = Opener(SystemClock.elapsedRealtime(), clears = false)
-        if (failed != null) done() else main.postDelayed(done, DECLINING)
+        if (failed != null) settle() else main.postDelayed(settling, DECLINING)
+    }
+
+    /** Tells whoever declined that the line is no longer needed, once. */
+    private fun settle() {
+        main.removeCallbacks(settling)
+        if (settled) return
+        settled = true
+        declined?.invoke()
     }
 
     override fun camera(allowed: Boolean) {
@@ -176,6 +226,7 @@ class CallBrowser private constructor(
         closed = true
         onOver = null
         main.removeCallbacksAndMessages(null)
+        settle() // the service that rings would wait for ever
         for (window in listOfNotNull(call, rang, ear)) {
             (window.parent as? ViewGroup)?.removeView(window)
             window.destroy()
@@ -192,16 +243,13 @@ class CallBrowser private constructor(
 
     private fun fail(why: String) {
         if (closed || failed != null) return
-        note("$why, while ${phase.name.lowercase()}, on ${at(call ?: rang)}")
+        // Facebook's own no is said as that, so that nobody is offered to try again.
+        val said = if (refused && phase == CallPage.Phase.OPENING && why != CallPage.CHECK) CallPage.REFUSED else why
+        note("$why, while ${phase.name.lowercase()}, on ${at(call ?: rang)}" + if (said == why) "" else ", after a refusal")
         if (phase == CallPage.Phase.OPENING) note(CallPage.tells(sight))
-        failed = why
+        failed = said
         main.removeCallbacks(look)
-        declined?.let {
-            main.removeCallbacks(it)
-            it()
-            return
-        }
-        onOver?.invoke(why)
+        if (declined != null) settle() else onOver?.invoke(said)
     }
 
     private fun load(login: String) {
@@ -218,15 +266,16 @@ class CallBrowser private constructor(
             return first.loadDataWithBaseURL(CallPage.HOME, stand, "text/html", "utf-8", null)
         }
         val cookies = JSONObject(login).run { keys().asSequence().map { it to getString(it) }.toList() }
+        val me = self.takeIf(CallPage::isAccount) ?: cookies.firstOrNull { it.first == "c_user" }?.second.orEmpty()
         val jar = CookieManager.getInstance().apply { setAcceptCookie(true) }
         val hosts = listOf(CallPage.HOME, "https://web.facebook.com/")
         var left = cookies.size * hosts.size
-        if (left == 0) return fail("The call could not be started")
+        if (left == 0) return fail(CallPage.UNSTARTED)
         for (host in hosts) for ((name, value) in cookies) jar.setCookie(host, "$name=$value; Domain=.facebook.com; Path=/; Secure") {
             if (--left > 0 || closed) return@setCookie
             jar.flush()
             if (incoming) {
-                ear?.loadDataWithBaseURL(CallPage.HOME, CallPage.listens(self, peer), "text/html", "utf-8", null)
+                if (CallPage.isAccount(me)) ear?.loadDataWithBaseURL(CallPage.HOME, CallPage.listens(me, peer), "text/html", "utf-8", null) else deafen()
                 first.loadUrl(CallPage.rings(peer))
             } else {
                 // First the note at the other address, where Facebook may lead the call. Made only once the page is there, it could come too late.
@@ -240,8 +289,35 @@ class CallBrowser private constructor(
     private fun begin() {
         if (begun || closed || phase == CallPage.Phase.ENDED) return
         begun = true
-        call?.loadDataWithBaseURL(CallPage.HOME, CallPage.begins(peer, video, nonce = nonce), "text/html", "utf-8", null)
+        call?.loadDataWithBaseURL(CallPage.HOME, stand ?: CallPage.begins(peer, video, nonce = nonce), "text/html", "utf-8", null)
     }
+
+    /** Opens the page once more, if that can do no harm, or says that it can't. On its way through a mobile network one page in many gets lost. */
+    private fun again(why: String, after: Long = 0): Boolean {
+        if (closed || failed != null || declined != null || !opener.mayReopen(reopened, refused, phase)) return false
+        reopened = true
+        waits = true
+        note("$why, so the page is opened again")
+        main.postDelayed({
+            waits = false
+            if (closed || failed != null || phase != CallPage.Phase.OPENING) return@postDelayed
+            opener = Opener(SystemClock.elapsedRealtime(), clears = !incoming || call != null)
+            sight = CallPage.Sight()
+            val window = call
+            if (window == null) rang?.let(::ringAgain) else if (incoming) window.reload() else {
+                if (broken) {
+                    (window.parent as? ViewGroup)?.removeView(window)
+                    window.destroy()
+                    call = window().also(::put)
+                }
+                begun = false
+                begin()
+            }
+        }, after)
+        return true
+    }
+
+    private fun ringAgain(window: WebView) = if (stand != null) window.loadDataWithBaseURL(CallPage.HOME, stand, "text/html", "utf-8", null) else window.loadUrl(CallPage.rings(peer))
 
     private fun window(): WebView = WebView(context).apply {
         isFocusable = false
@@ -321,13 +397,16 @@ class CallBrowser private constructor(
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             if (closed || phase == CallPage.Phase.ENDED) return
             if (!incoming && view === call && url?.let(Uri::parse)?.let(::isFacebook) == true) view.evaluateJavascript(CallPage.seedE2ee(nonce), null)
-            if (view === rang) view.evaluateJavascript(CallPage.HEARS, null)
+            if (view === rang) {
+                handed = false
+                view.evaluateJavascript(CallPage.HEARS, null)
+            }
             if (view !== ear) view.evaluateJavascript(eyes, null)
             if (view === call) watch(view)
             if (view === call && !begun) return
             val path = url?.let(Uri::parse)?.path.orEmpty()
             note("${if (view === call) "the call's page" else if (view === rang) "the page that rings" else "the page that listens"} opens ${at(view)}")
-            if (path.startsWith("/login") || path.startsWith("/checkpoint") || path.startsWith("/two_")) fail(CHECK)
+            if (isFront(view) && (path.startsWith("/login") || path.startsWith("/checkpoint") || path.startsWith("/two_"))) fail(CallPage.CHECK)
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
@@ -335,56 +414,75 @@ class CallBrowser private constructor(
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, answer: WebResourceResponse) {
-            if (!request.isForMainFrame) return
+            if (!request.isForMainFrame || !isFront(view)) return
             note("the page answers ${answer.statusCode}")
-            if (answer.statusCode >= 500) fail("Facebook's call page did not open")
+            if (answer.statusCode < 500) refused = true
+            else if (!waits && !again("Facebook has trouble", BREATH)) fail("Facebook's call page did not open")
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame) fail("No connection")
+            if (!request.isForMainFrame || !isFront(view)) return
+            note("the page did not come, error ${error.errorCode}")
+            if (!waits && !again("the network failed", BREATH)) fail("No connection")
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            fail("Call ended")
+            if (!isFront(view)) return true
+            note(if (detail.didCrash()) "the browser crashed" else "the phone ended the browser")
+            broken = true
+            if (incoming || !again("the browser is gone")) fail(if (phase == CallPage.Phase.OPENING) CallPage.FAILED else CallPage.LOST)
             return true
         }
     }
+
+    /** Whether the call depends on this page now. What becomes of the one that rang no longer matters once it has opened the call. */
+    private fun isFront(view: WebView): Boolean = view === (call ?: rang)
 
     /** Reads the page a few times a second for as long as the call lasts. */
     private val look = object : Runnable {
         override fun run() {
             if (closed || failed != null) return
             ear?.evaluateJavascript(CallPage.HEARD) { heard ->
-                val ring = CallPage.handOn(heard)
-                if (closed || ear == null || ring == null) return@evaluateJavascript
-                rang?.evaluateJavascript(ring, null)
-                note("the ring was heard and handed on")
+                val sound = CallPage.handOn(heard)
+                if (closed || ear == null || sound == null) return@evaluateJavascript
+                ring = sound
+                note("the ring was heard")
                 deafen()
             }
+            if (call == null) handOn()
             val window = call ?: rang
             if (window != null) watch(window)
-            if (window === call || answered || declined != null) window?.evaluateJavascript(CallPage.LOOK) { json ->
-                if (!closed && failed == null && phase != CallPage.Phase.ENDED && window === (call ?: rang)) seen(window, CallPage.read(json, phase))
+            if (!waits && (window === call || answered || declined != null)) window?.evaluateJavascript(CallPage.look(ring = window === rang)) { json ->
+                if (!closed && failed == null && !waits && phase != CallPage.Phase.ENDED && isFront(window)) seen(window, CallPage.read(json, phase, ring = window === rang))
             }
-            val waited = if (answered) SystemClock.elapsedRealtime() - since else 0
-            // The one who called may be gone before this side came in.
-            if (phase == CallPage.Phase.OPENING && waited > OPENING || incoming && phase == CallPage.Phase.CALLING && waited > JOINING) {
+            if (answered && phase == CallPage.Phase.OPENING && SystemClock.elapsedRealtime() - since > OPENING) {
                 tap(CallPage.Tap.END)
-                return fail("Could not connect")
+                return fail(CallPage.FAILED)
             }
             main.postDelayed(this, LOOKING)
+        }
+    }
+
+    /** Gives the ring to the page that waits for it, again if that was opened anew. It may have been heard long before there was one. */
+    private fun handOn() {
+        val sound = ring?.takeIf { !handed && opener.pressed == 0 } ?: return
+        rang?.evaluateJavascript(sound) { took ->
+            if (took != "true" || closed) return@evaluateJavascript
+            handed = true
+            note("the ring was handed on")
         }
     }
 
     private var sight = CallPage.Sight()
 
     private fun seen(window: WebView, now: CallPage.Reading) {
-        if (now.login) return fail(CHECK)
+        if (now.login) return fail(CallPage.CHECK)
         sight = now.sight
         if (now.phase != phase) note("${phase.name.lowercase()} → ${now.phase.name.lowercase()}")
         if (window === call) {
             phase = now.phase
             onRead(now)
+            pulse.stops(now, SystemClock.elapsedRealtime())?.let { return fail(it) }
             if (phase != CallPage.Phase.OPENING || !answered) return
         }
         press(window)
@@ -402,7 +500,10 @@ class CallBrowser private constructor(
         val move = opener.next(if (what == CallPage.Tap.DECLINE) sight.copy(door = sight.door?.copy(free = false)) else sight, SystemClock.elapsedRealtime())
         when (move) {
             Opener.Move.WAIT -> return
-            Opener.Move.GIVE_UP -> return if (declined != null) Unit else fail(if (window === call) opener.why(sight) else "Could not connect")
+            Opener.Move.AGAIN, Opener.Move.GIVE_UP -> {
+                if (declined == null && !(move == Opener.Move.AGAIN && again("the button does not come"))) fail(if (window === call) opener.why(sight) else CallPage.FAILED)
+                return
+            }
             Opener.Move.CLEAR -> {
                 note("puts a question away")
                 window.evaluateJavascript(CallPage.CLEAR, null)
@@ -415,9 +516,9 @@ class CallBrowser private constructor(
         if (finger) sight.door?.let { touch(window, it) } else window.evaluateJavascript(CallPage.tap(what), null)
         if (opener.pressed > 1) return
         if (window === rang) deafen()
-        declined?.let {
-            main.removeCallbacks(it)
-            main.postDelayed(it, SAYING)
+        if (declined != null) {
+            main.removeCallbacks(settling)
+            main.postDelayed(settling, SAYING)
         }
     }
 
@@ -436,9 +537,10 @@ class CallBrowser private constructor(
 
     /** Once in every page, however often it is run. */
     private fun watch(window: WebView) {
-        window.evaluateJavascript("(window.orbitPage?1:0)+(window.orbitVideo?2:0)") { there ->
+        window.evaluateJavascript("(window.orbitPage?1:0)+(window.orbitVideo?2:0)+(window.orbitRing?4:0)") { there ->
             if (closed) return@evaluateJavascript
             val has = there?.toIntOrNull() ?: return@evaluateJavascript
+            if (has and 4 == 0 && window === rang) window.evaluateJavascript(CallPage.HEARS, null)
             if (has and 1 == 0) window.evaluateJavascript(eyes, null)
             if (has and 2 == 0 && window === call) window.evaluateJavascript("$pictures;window.orbitVideo&&orbitVideo.allow($camera)", null)
         }
@@ -459,14 +561,12 @@ class CallBrowser private constructor(
 
     companion object {
         private const val LOOKING = 400L
-        private const val OPENING = 75_000L // Opener gives up long before
-        private const val SEEDING = 1_500L
+        private const val OPENING = 150_000L // Opener gives up long before
+        private const val SEEDING = 6_000L // only for a page that never says it is there. The first one after a while can take seconds.
+        private const val BREATH = 1_500L // for a phone that changes its network
         private val TELLING = longArrayOf(5_000, 14_000)
-        private const val JOINING = 30_000L
         private const val DECLINING = 25_000L
         private const val SAYING = 1_200L
-
-        private const val CHECK = "Facebook wants you to log in again"
 
         const val PROCESS = ":call"
 

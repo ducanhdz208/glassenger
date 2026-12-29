@@ -12,14 +12,18 @@ import io.github.ducanhdz208.orbit.core.Carrier
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.ChatInfo
 import io.github.ducanhdz208.orbit.core.Fetched
+import io.github.ducanhdz208.orbit.core.Finding
+import io.github.ducanhdz208.orbit.core.Found
 import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Link
+import io.github.ducanhdz208.orbit.core.Made
 import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.MessageHit
 import io.github.ducanhdz208.orbit.core.Messenger
+import io.github.ducanhdz208.orbit.core.People
 import io.github.ducanhdz208.orbit.core.Reacted
 import io.github.ducanhdz208.orbit.core.MessengerTheme
 import io.github.ducanhdz208.orbit.core.Piece
@@ -27,6 +31,7 @@ import io.github.ducanhdz208.orbit.core.Reaction
 import io.github.ducanhdz208.orbit.core.Reader
 import io.github.ducanhdz208.orbit.core.Typist
 import io.github.ducanhdz208.orbit.core.Unlocked
+import io.github.ducanhdz208.orbit.core.search
 import io.github.ducanhdz208.orbit.data.EngineMessenger
 import io.github.ducanhdz208.orbit.ui.withMine
 import kotlinx.coroutines.CoroutineScope
@@ -247,7 +252,7 @@ private class Pretend(
     }
     override fun rest(atOnce: Boolean) = Unit
     override fun reconnect() = Unit
-    override fun keepAlive(afterFreeze: Boolean) = Unit
+    override fun keepAlive(afterFreeze: Boolean, afterCheck: Boolean) = Unit
 
     override suspend fun send(chat: String, text: String, replyTo: String, mentions: List<Mention>) {
         val target = if (replyTo.isNotEmpty()) said.value[chat].orEmpty().firstOrNull { it.id == replyTo } else null
@@ -257,7 +262,7 @@ private class Pretend(
             replyUrl = target?.url.orEmpty(), replyKind = target?.kind.orEmpty(),
         )
         said.update { it + (chat to it[chat].orEmpty() + message) }
-        chats.update { list -> list?.map { if (it.id == chat) it.copy(snippet = message.text, mine = true, activity = message.ts, unread = false) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
+        listed(chat) { it.copy(snippet = message.text, mine = true, activity = message.ts, unread = false) }
         delay(500)
         // "fail" shows what a message looks like that did not get through.
         settle(chat, message.id, if (message.text == "fail") Message.FAILED else Message.SENT)
@@ -437,7 +442,19 @@ private class Pretend(
         return "Messenger refused the theme"
     }
 
-    private val nicks = MutableStateFlow(mapOf("21" to "Linh", "22" to "Captain"))
+    private fun idOf(name: String, otherwise: String) = chats.value.orEmpty().firstOrNull { it.name == name }?.id ?: otherwise
+
+    private val nicks = MutableStateFlow(mapOf(idOf("Linh Trần", "21") to "Linh", idOf("Tuấn Lê", "22") to "Captain"))
+
+    /** Who is in which group. In one there is nobody who manages it, and in one it is somebody else. */
+    private val crowds = MutableStateFlow(
+        chats.value.orEmpty().filter { it.group }.associate { chat ->
+            chat.id to listOf(
+                Member(me.value.id, me.value.name, me = true, admin = chat.name == "CS study group" || chat.name == "Old class"), Member(idOf("Linh Trần", "21"), "Linh Trần", admin = chat.name != "Badminton"),
+                Member(idOf("Tuấn Lê", "22"), "Tuấn Lê"), Member(idOf("Kiên Đỗ", "23"), "Kiên Đỗ"),
+            )
+        },
+    )
 
     override suspend fun nickname(chat: String, person: String, name: String): String? {
         delay(600)
@@ -447,10 +464,97 @@ private class Pretend(
         return null
     }
 
-    override fun info(chat: String): Flow<ChatInfo> = combine(said, nicks) { all, nick ->
-        val group = chats.value.orEmpty().any { it.id == chat && it.group }
-        val people = listOf(Member("11", "Main Account", me = true), Member("21", "Linh Trần"), Member("22", "Tuấn Lê"), Member("23", "Kiên Đỗ")).map { it.copy(nick = nick[it.id].orEmpty()) }
-        ChatInfo("Mai Phạm Thu", if (group) people else emptyList(), all[chat].orEmpty().filter { it.kind == Message.PHOTO })
+    override fun info(chat: String): Flow<ChatInfo> = combine(said, nicks, crowds) { all, nick, crowd ->
+        ChatInfo("Mai Phạm Thu", crowd[chat].orEmpty().map { it.copy(nick = nick[it.id].orEmpty()) }, all[chat].orEmpty().filter { it.kind == Message.PHOTO })
+    }
+
+    /** On Messenger, but in no list of this phone. */
+    private val strangers = listOf(
+        "Lan Phương" to "Lives in Hanoi", "Linh Chi" to "Lives in Da Nang", "Mai Anh" to "3 mutual friends", "Minh Quân" to "", "Hoàng Long" to "Studies in Hue", "Tuấn Kiệt" to "12 mutual friends",
+        "An Khánh" to "Lives in Can Tho", "Bảo Ngọc" to "", "Hà My" to "1 mutual friend", "Đức Huy" to "Lives in Hanoi",
+    ).mapIndexed { index, (name, about) -> Found("${800 + index}", name, if (index % 4 == 1) page else "", about) }
+
+    private fun named(id: String): Chat = chats.value.orEmpty().firstOrNull { it.id == id } ?: strangers.firstOrNull { it.id == id }?.let { Chat(it.id, it.name, it.picture) }
+        ?: friends.value.firstOrNull { it.id == id }?.let { Chat(it.id, it.name, it.picture) } ?: crowds.value.values.flatten().firstOrNull { it.id == id }?.let { Chat(it.id, it.name, it.picture) } ?: Chat(id)
+
+    /** Changes a chat, which comes into the list with the first word that is said there. */
+    private fun listed(chat: String, change: (Chat) -> Chat) = chats.update { list ->
+        val all = list.orEmpty()
+        (if (all.any { it.id == chat }) all.map { if (it.id == chat) change(it) else it } else all + change(named(chat).copy(encrypted = true))).sortedWith(compareBy({ !it.pinned }, { -it.activity }))
+    }
+
+    /** "fail" shows what a search looks like that Facebook does not answer. Everybody with a chat is found as well, by their real name. */
+    override suspend fun findPeople(words: String): Finding {
+        delay(800)
+        if (words == "fail") return Finding(problem = "Messenger didn't answer")
+        val all = strangers + chats.value.orEmpty().filter { !it.group }.map { Found(it.id, it.name, it.picture) }
+        val fits = search(all.map { Chat(it.id, it.name) }, words).mapTo(HashSet()) { it.id }
+        return Finding(all.filter { it.id in fits })
+    }
+
+    override suspend fun meet(person: String): String? {
+        delay(900)
+        return null
+    }
+
+    private fun happened(chat: String, what: String) {
+        val line = Message("info-${System.nanoTime()}", ts = System.currentTimeMillis(), kind = Message.INFO, text = what)
+        said.update { it + (chat to it[chat].orEmpty() + line) }
+        listed(chat) { it.copy(snippet = what, mine = false, sender = "", activity = line.ts) }
+    }
+
+    /** A group with the name "fail" does not come about. */
+    override suspend fun createGroup(people: List<String>, name: String): Made {
+        delay(1_100)
+        if (name == "fail") return Made(problem = "Messenger refused")
+        val id = "${770_000 + crowds.value.size}"
+        val others = people.map(::named)
+        crowds.update { all -> all + (id to listOf(Member(me.value.id, me.value.name, me = true, admin = true)) + others.map { Member(it.id, it.name, picture = it.picture) }) }
+        chats.update { it.orEmpty() + Chat(id, name.ifEmpty { People.nameOf(others) }, group = true) }
+        happened(id, "You created the group")
+        return Made(id)
+    }
+
+    override suspend fun rename(chat: String, name: String): String? {
+        delay(700)
+        if (name == "fail") return "Messenger refused"
+        listed(chat) { it.copy(name = name) }
+        happened(chat, "You named the group $name")
+        return null
+    }
+
+    override suspend fun groupPicture(chat: String, file: String): String? {
+        val copy = withContext(Dispatchers.IO) { File(file).copyTo(File(context.cacheDir, "face-${System.nanoTime()}.jpg")) }
+        delay(1_500)
+        if (named(chat).encrypted) return "The picture of an encrypted group can only be changed in Messenger"
+        listed(chat) { it.copy(picture = "file://$copy") }
+        happened(chat, "You changed the picture of the group")
+        return null
+    }
+
+    private fun crowd(chat: String, change: (List<Member>) -> List<Member>) = crowds.update { it + (chat to change(it[chat].orEmpty())) }
+
+    override suspend fun addPeople(chat: String, people: List<String>): String? {
+        delay(900)
+        val new = people.map(::named)
+        crowd(chat) { inside -> inside + new.filter { one -> inside.none { it.id == one.id } }.map { Member(it.id, it.name, picture = it.picture) } }
+        happened(chat, "You added ${People.nameOf(new)}")
+        return null
+    }
+
+    override suspend fun removePerson(chat: String, person: String): String? {
+        delay(900)
+        crowd(chat) { inside -> inside.filterNot { it.id == person } }
+        happened(chat, "You removed ${named(person).short}")
+        return null
+    }
+
+    /** The captain wants to be none. */
+    override suspend fun makeAdmin(chat: String, person: String, on: Boolean): String? {
+        delay(700)
+        if (nicks.value[person] == "Captain") return "Messenger refused"
+        crowd(chat) { inside -> inside.map { if (it.id == person) it.copy(admin = on) else it } }
+        return null
     }
 
     override fun noPicture(chat: String, why: String) = Unit
@@ -492,6 +596,7 @@ private class Pretend(
         return null
     }
     override suspend fun leaveGroup(chat: String): String? {
+        crowd(chat) { inside -> inside.filterNot { it.me } }
         chats.update { list -> list?.map { if (it.id == chat) it.copy(left = true) else it } }
         return null
     }
@@ -503,6 +608,8 @@ private class Pretend(
         if (accepted != null) chats.update { list -> (list.orEmpty() + accepted).sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
         return null
     }
+    override suspend fun depth(chat: String, message: String): Int = said.value[chat].orEmpty().let { list -> list.indexOfFirst { it.id == message }.let { if (it < 0) 0 else list.size - it } }
+
     override suspend fun searchMessages(words: String, chat: String, limit: Int): List<MessageHit> {
         val q = words.trim().lowercase()
         if (q.isEmpty()) return emptyList()

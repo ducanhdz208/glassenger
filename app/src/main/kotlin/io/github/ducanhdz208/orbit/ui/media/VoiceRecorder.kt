@@ -37,8 +37,9 @@ class VoiceRecorder(private val context: Context, private val scope: CoroutineSc
     fun start(): Boolean {
         if (recording) return true
         val file = File(context.cacheDir, "voice-${System.nanoTime()}.m4a")
-        val rec = runCatching {
-            MediaRecorder(context).apply {
+        val rec = MediaRecorder(context)
+        runCatching {
+            rec.apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
@@ -48,7 +49,8 @@ class VoiceRecorder(private val context: Context, private val scope: CoroutineSc
                 prepare()
                 start()
             }
-        }.getOrElse {
+        }.onFailure {
+            rec.release()
             file.delete()
             return false
         }

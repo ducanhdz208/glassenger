@@ -24,7 +24,8 @@ import (
 // archived_at: how far the chat had come when it was put away.
 const manageSchema = `
 CREATE TABLE IF NOT EXISTS orbit_gone (chat INTEGER PRIMARY KEY, at INTEGER NOT NULL);
-CREATE TRIGGER IF NOT EXISTS orbit_put_away AFTER UPDATE OF folder ON orbit_chats WHEN NEW.folder = 'archived' BEGIN
+DROP TRIGGER IF EXISTS orbit_put_away; -- up to 1.4.6 a chat that had come back with something new went away again when Facebook named its folder
+CREATE TRIGGER IF NOT EXISTS orbit_put_away_again AFTER UPDATE OF folder ON orbit_chats WHEN NEW.folder = 'archived' AND (OLD.folder <> 'archived' OR NEW.news <= NEW.read_to) BEGIN
 	UPDATE orbit_chats SET archived_at = NEW.activity WHERE id = NEW.id;
 END;
 CREATE TRIGGER IF NOT EXISTS orbit_put_away_new AFTER INSERT ON orbit_chats WHEN NEW.folder = 'archived' BEGIN
@@ -336,7 +337,7 @@ func (e *Engine) Archive(chat string, away bool) error {
 	if away {
 		folder = "archived"
 	}
-	if err := e.here(id, `UPDATE orbit_chats SET folder = ? WHERE id = ?`, folder, id); err != nil {
+	if err := e.here(id, `UPDATE orbit_chats SET folder = ?1, archived_at = CASE WHEN ?1 = 'archived' THEN activity ELSE archived_at END WHERE id = ?2`, folder, id); err != nil {
 		return err
 	}
 	key, group, err := e.place(id)
@@ -400,7 +401,10 @@ func (s *archive) forget(chat int64) error {
 // isGone tells whether a message is from before its chat was deleted here.
 func isGone(tx *sql.Tx, m message) bool {
 	var at int64
-	return tx.QueryRow(`SELECT at FROM orbit_gone WHERE chat = ?`, m.Chat).Scan(&at) == nil && m.TS <= at
+	if tx.QueryRow(`SELECT at FROM orbit_gone WHERE chat = ?`, m.Chat).Scan(&at) == nil && m.TS <= at {
+		return true
+	}
+	return tx.QueryRow(`SELECT at FROM orbit_changes WHERE chat = ? AND id = ? AND sender = 0`, m.Chat, m.ID).Scan(&at) == nil // see DeleteForMe
 }
 
 // MuteUntil turns the notifications and calls of a chat off until a moment, for ever with -1, or on again with 0. In Messenger as well.

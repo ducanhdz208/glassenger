@@ -88,17 +88,32 @@ class Ringer(private val app: OrbitApp) {
 
     fun heard(account: String, peer: String, video: Boolean) {
         app.scope.launch(Dispatchers.Main) {
-            if (ringing != null || app.line.running.value != null || CallService.isBusy(app)) return@launch
+            if (ringing != null) return@launch app.note("A ring was dropped: somebody else rings")
+            if (app.line.running.value != null) return@launch app.note("A ring was dropped: a call goes on")
             val messenger = app.accounts.messenger(account)
             val chat = messenger.chats.value.orEmpty().firstOrNull { it.id == peer } ?: Chat(peer)
             if (chat.muted) return@launch
             val callee = Callee(account, messenger.me.value.id, peer, chat.title, chat.picture.ifEmpty { chat.spare }, video)
             ringing = callee
-            if (bound) { // the last one is still being told that nobody answers
-                hangUp()
-                delay(1_500)
-                if (ringing != callee) return@launch
+            // The last call may still be on its way out, and whoever calls back at once is not to be lost.
+            var waited = 0L
+            while (ringing == callee && waited < CLEARING && CallService.isBusy(app)) {
+                delay(250)
+                waited += 250
             }
+            if (ringing != callee) return@launch app.note("A ring was dropped: it ended while the last call was still going away")
+            if (CallService.isBusy(app)) {
+                ringing = null
+                return@launch app.note("A ring was dropped: the last call did not go away")
+            }
+            // A line that was declined a moment ago keeps the service started, and a service that lives is not bound anew.
+            val was = bound
+            hangUp()
+            val lived = runCatching { app.stopService(Intent(app, RingService::class.java)) }.getOrDefault(false)
+            if (was || lived) delay(1_500)
+            val ended = CallProcess.clear(app, account)
+            if (ringing != callee) return@launch app.note("A ring was dropped: it ended before the line was free")
+            fun screen() = CallActivity.intent(app, callee, incoming = true, answer = false).apply { if (ended) addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK) }
             val quiet = app.getSystemService(NotificationManager::class.java).getNotificationChannel(RINGING)?.importance?.let { it < NotificationManager.IMPORTANCE_DEFAULT } == true
             val plan = sound.plan()
             val how = if (quiet) "calls are kept quiet in the settings" else sound.begin(plan, PATIENCE)
@@ -121,10 +136,10 @@ class Ringer(private val app: OrbitApp) {
                         power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "orbit:ring").acquire(3_000L)
                     }
                 }
-                runCatching { app.startActivity(CallActivity.intent(app, callee, incoming = true, answer = false)) }
+                runCatching { app.startActivity(screen()) }
             }
             // Somebody who allows no notifications still sees who calls while Orbit is open.
-            if (!Bell.allowed(app)) return@launch if (app.inView) app.startActivity(CallActivity.intent(app, callee, incoming = true, answer = false)) else Unit
+            if (!Bell.allowed(app)) return@launch if (app.inView) app.startActivity(screen()) else Unit
             show(callee, null, plan)
             val face = app.bell.picture(callee.picture) ?: return@launch // can take seconds
             if (ringing == callee) show(callee, face, plan)
@@ -145,7 +160,12 @@ class Ringer(private val app: OrbitApp) {
         }
     }
 
-    /** The call screen has it now, and holds the line itself. */
+    /** A screen that rings wants to know whether it still should: it may have missed the end. */
+    internal fun asked(peer: String) {
+        if (ringing?.peer != peer) app.sendBroadcast(Intent(CallActivity.OVER).setPackage(app.packageName).putExtra("peer", peer))
+    }
+
+    /** A call screen began a call. It holds the line itself, whether it answered or called somebody else. */
     internal fun answered() {
         silence()
         hangUp()
@@ -197,6 +217,7 @@ class Ringer(private val app: OrbitApp) {
         const val RINGING = "ringing"
         private const val DISTURBING = "ringing in do not disturb"
         private const val PATIENCE = 55_000L
+        private const val CLEARING = 6_000L // a call that ended takes a few seconds to be gone
         private const val ID = 7
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     }
@@ -209,6 +230,7 @@ class CallReceiver : BroadcastReceiver() {
         DECLINED -> context.orbit.ringer.declined()
         REFUSED -> context.orbit.ringer.refused()
         HUSH -> context.orbit.ringer.hush()
+        ASK -> context.orbit.ringer.asked(intent.getStringExtra("peer").orEmpty())
         NOTE -> context.orbit.note("Call: " + intent.getStringExtra("words").orEmpty())
         else -> Unit
     }
@@ -218,6 +240,7 @@ class CallReceiver : BroadcastReceiver() {
         const val DECLINED = "declined"
         const val REFUSED = "refused"
         const val HUSH = "hush"
+        const val ASK = "ask"
         private const val NOTE = "note"
 
         /** The process of a call has no log of its own. Never a name, a number or an address with one in it. */
@@ -243,7 +266,7 @@ class RingService : Service() {
 
     override fun onDestroy() {
         // Nobody answered. Where the call screen has the page, it goes with that.
-        if (!Carriers.taken) Carriers.close { if (!Carriers.taken && Carriers.current == null) Process.killProcess(Process.myPid()) }
+        if (!Carriers.taken) Carriers.close { if (!Carriers.taken && Carriers.current == null && CallActivity.current == null) Process.killProcess(Process.myPid()) }
     }
 
     companion object {

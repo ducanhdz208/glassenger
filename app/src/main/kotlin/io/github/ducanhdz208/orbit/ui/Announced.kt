@@ -65,6 +65,8 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
+import androidx.compose.runtime.CompositionLocalProvider
 
 /** What comes in above everything else while Orbit is open: a message from another chat, and once the set-up of notifications. */
 @Composable
@@ -75,9 +77,10 @@ fun Announced(content: @Composable () -> Unit) {
     val seat by app.accounts.seat.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
         // The whole page is only drawn into the glass while there is one.
-        Box(if (up) Modifier.fillMaxSize().layerBackdrop(behind) else Modifier.fillMaxSize()) { content() }
+        val setup by app.bell.setup.collectAsStateWithLifecycle()
+        Box(if (up || lingering(setup)) Modifier.fillMaxSize().layerBackdrop(behind) else Modifier.fillMaxSize()) { content() }
         Banner(behind) { up = it }
-        NotificationSetup()
+        CompositionLocalProvider(LocalUnder provides behind) { NotificationSetup() }
     }
     LaunchedEffect(seat) {
         if (app.settings.value.tell.asked) return@LaunchedEffect

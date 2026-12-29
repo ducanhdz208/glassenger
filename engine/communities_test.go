@@ -25,7 +25,7 @@ func TestTheThumbIsAnEmoji(t *testing.T) {
 	}
 	e := open(t)
 	_ = e.store.putMessage(message{Chat: mai, ID: "mid.1", Sender: mai, TS: 5, Kind: kindSticker, URL: "https://x/v/t39/39178562_1505197616293642_54_n.png?a=b"}, table.ONE_TO_ONE)
-	if _, err := e.store.db.Exec(askAgain); err != nil {
+	if _, err := e.store.db.Exec(tidied); err != nil {
 		t.Fatal(err)
 	}
 	if m := messages(t, e, mai)[0]; m.Kind != kindText || m.Text != "👍" || m.URL != "" {

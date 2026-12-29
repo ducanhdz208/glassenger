@@ -79,11 +79,15 @@ import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Orb
+import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
 import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.parts.pane
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import io.github.ducanhdz208.orbit.ui.parts.SmallButton
+import kotlinx.coroutines.Dispatchers
 
 /** Snapshot of the exact bubble being lifted on long-press, including its already-resolved media address. */
 @Immutable
@@ -171,7 +175,7 @@ private fun MessageMenuBody(
     LaunchedEffect(visible, kept.key) { if (visible) allEmoji = false }
 
     BackHandler(visible, onClose)
-    val surface = if (palette.dark) palette.cardSolid else palette.ground
+    val under = LocalUnder.current
     val canReact = kept.state == Message.SENT && kept.kind != Message.UNSENT
     val canCopy = kept.text.isNotBlank() && kept.kind != Message.UNSENT
     val canForward = kept.state == Message.SENT && kept.kind in listOf(Message.TEXT, Message.PHOTO, Message.LINK) && (kept.text.isNotBlank() || kept.url.isNotEmpty() || kept.link.isNotEmpty())
@@ -274,16 +278,14 @@ private fun MessageMenuBody(
                     if (expanded) {
                         val s = RoundedRectangle(26.dp)
                         Column(
-                            Modifier.shadow(8.dp, s, ambientColor = shadowAmbient, spotColor = shadowSpot)
-                                .clip(s).background(surface).border(0.75.dp, palette.rule, s).width(328.dp).padding(10.dp),
+                            Modifier.pane(under, s).width(328.dp).padding(10.dp),
                         ) {
                             EmojiGrid(chosen.ifEmpty { quick[0] }, onChoose = pickEmoji)
                         }
                     } else {
                         val s = Capsule()
                         Row(
-                            Modifier.shadow(8.dp, s, ambientColor = shadowAmbient, spotColor = shadowSpot)
-                                .clip(s).background(surface).border(0.75.dp, palette.rule, s).padding(horizontal = 6.dp, vertical = 5.dp),
+                            Modifier.pane(under, s).padding(horizontal = 6.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             val list = if (chosen.isEmpty() || quick.any { sameEmoji(it, chosen) }) quick else quick.dropLast(1) + chosen
@@ -341,10 +343,7 @@ private fun MessageMenuBody(
             Row(
                 Modifier.widthIn(max = 520.dp)
                     .fillMaxWidth()
-                    .shadow(8.dp, s, ambientColor = shadowAmbient, spotColor = shadowSpot)
-                    .clip(s)
-                    .background(surface)
-                    .border(0.75.dp, palette.rule, s)
+                    .pane(under, s)
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 Arrangement.spacedBy(2.dp),
                 Alignment.CenterVertically,
@@ -422,17 +421,14 @@ fun ForwardSheet(
                         Text(chat.title, Modifier.weight(1f), style = Type.subheadStrong, maxLines = 1)
                         val done = status == "sent"
                         val busy = status == "sending"
-                        Box(
-                            Modifier.clip(Capsule())
-                                .then(if (done) Modifier.background(palette.fill) else Modifier.background(palette.accentBrush))
-                                .clickable(enabled = !done && !busy, role = Role.Button) {
-                                    sent[chat.id] = "sending"
-                                    scope.launch {
-                                        val err = app.messenger.forward(fromChat, target.id, chat.id)
-                                        sent[chat.id] = err ?: "sent"
-                                    }
+                        SmallButton(
+                            {
+                                sent[chat.id] = "sending"
+                                app.scope.launch(Dispatchers.Main) {
+                                    val err = app.messenger.forward(fromChat, target.id, chat.id)
+                                    sent[chat.id] = err ?: "sent"
                                 }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            }, enabled = !done && !busy, lit = !done,
                         ) {
                             Text(
                                 when {

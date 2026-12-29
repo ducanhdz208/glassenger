@@ -1,24 +1,24 @@
 package io.github.ducanhdz208.orbit.ui
 
 import io.github.ducanhdz208.orbit.call.CallActivity
+import io.github.ducanhdz208.orbit.call.callElsewhere
 import kotlinx.coroutines.delay
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.BasicTextField
 import io.github.ducanhdz208.orbit.ui.theme.ownBubbleBrush
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +85,7 @@ import io.github.ducanhdz208.orbit.core.ChatInfo
 import io.github.ducanhdz208.orbit.core.ChatLook
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.Rights
 import io.github.ducanhdz208.orbit.core.Scene
 import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.orbit
@@ -104,9 +106,9 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.dressOf
 import kotlinx.coroutines.launch
 
-/** Everything about one chat: who is in it, how it looks, and what pictures were sent. */
+/** Everything about one chat: who is in it, how it looks, and what pictures were sent. What opens above it, see [InfoSheets]. */
 @Composable
-fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -> Unit) {
+fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoSheet) -> Unit = {}, onName: (Member) -> Unit) {
     val context = LocalContext.current
     val app = context.orbit
     val palette = LocalPalette.current
@@ -117,6 +119,10 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
     val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsState(ChatInfo())
     val showGallery = LocalGallery.current
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) app.scope.launch { app.looks.usePhoto(key, uri) } }
+    val groupPicture = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) changePicture(context, chat.id, uri) }
+    var everybody by rememberSaveable(chat.id) { mutableStateOf(false) }
+    val rights = remember(chat, info.members) { Rights.of(chat, info.members) }
+    val addPeople = { onSheet(InfoSheet.Add(info.members.mapTo(HashSet()) { it.id })) }
 
     // Neither back nor a tap may be held up by a page that is already on its way out.
     BackHandler(shown, onClose)
@@ -143,8 +149,9 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
                     }
                     Row(Modifier.padding(top = 16.dp), Arrangement.spacedBy(10.dp)) {
                         val own = CallActivity.canCall(context, chat)
-                        Deed(Icons.Call, "Call") { if (own) CallActivity.call(context, chat, video = false) else openInMessenger(context, chat) }
+                        Deed(Icons.Call, "Call") { if (own) CallActivity.call(context, chat, video = false) else callElsewhere(context, chat) }
                         if (own) Deed(Icons.Video, "Video") { CallActivity.call(context, chat, video = true) }
+                        if (rights.change) Deed(Icons.AddPerson, "Add", tap = addPeople)
                         Deed(Icons.Muted, if (chat.muted) "Unmute" else "Mute", chat.muted) {
                             scope.launch { app.messenger.mute(chat.id, !chat.muted)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
                         }
@@ -162,6 +169,23 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
                         Text("Nickname", Modifier.weight(1f))
                         Text(if (info.name.isNotEmpty() && info.name != chat.title) chat.title else "Set", color = palette.control, maxLines = 1)
                     }
+                }
+            }
+            if (rights.change) item("group") {
+                Card(Modifier.padding(horizontal = 16.dp).padding(top = 22.dp)) {
+                    Fact("Name", chat.title) { onSheet(InfoSheet.Rename) }
+                    if (rights.picture) Fact("Picture", "Change") { groupPicture.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
+                }
+            }
+            if (chat.group && info.members.isNotEmpty()) {
+                item("members") { Head("People") }
+                if (rights.change) item("add") { AddPeople(addPeople) }
+                items(if (everybody || info.members.size <= FEW + 2) info.members else info.members.take(FEW), { "member ${it.id}" }) { member ->
+                    // Of oneself there is only the nickname to change, unless one is an admin.
+                    Person(member, Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 420f), fadeOutSpec = tween(120))) { if (member.me && !rights.admins) onName(member) else onSheet(InfoSheet.Of(member, rights)) }
+                }
+                if (!everybody && info.members.size > FEW + 2) item("everybody") {
+                    Text("Show all ${info.members.size} people", Modifier.animateItem().fillMaxWidth().clickable(role = Role.Button) { everybody = true }.padding(horizontal = 78.dp, vertical = 16.dp), color = palette.control)
                 }
             }
             item("theme") {
@@ -202,10 +226,6 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
                     EmojiGrid(look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } }, Modifier.padding(8.dp)) { emoji -> app.looks.change(key) { it.copy(emoji = emoji) } }
                 }
             }
-            if (chat.group && info.members.isNotEmpty()) {
-                item("members") { Head("People") }
-                items(info.members, { "member ${it.id}" }) { member -> Person(member) { onName(member) } }
-            }
             if (info.photos.isNotEmpty()) {
                 item("photos") { Head("Photos") }
                 items(info.photos.chunked(3), { row -> "photos ${row.first().id}" }) { row ->
@@ -217,45 +237,14 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
             }
             if (!chat.group || !chat.left) {
                 item("manage") {
-                    var confirming by remember { mutableStateOf(false) }
-                    val dangerLabel = if (chat.group) "Leave group" else if (chat.blocked) "Unblock ${chat.short}" else "Block ${chat.short}"
-                    val dangerIcon = if (chat.group) Icons.Leave else Icons.Block
                     Card(Modifier.padding(horizontal = 16.dp).padding(top = 24.dp)) {
                         Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { confirming = true }.heightIn(min = 54.dp).padding(horizontal = 18.dp),
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) { onSheet(InfoSheet.Part) }.heightIn(min = 54.dp).padding(horizontal = 18.dp),
                             Arrangement.spacedBy(12.dp),
                             Alignment.CenterVertically,
                         ) {
-                            Icon(dangerIcon, null, size = 20.dp, color = palette.danger)
-                            Text(dangerLabel, color = palette.danger)
-                        }
-                    }
-                    SheetOver(confirming, { confirming = false }) {
-                        val card = rememberCanvasBackdrop { drawRect(palette.sheet) }
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 20.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
-                            Text(dangerLabel, style = Type.headline)
-                            Text(
-                                if (chat.group) "You will stop receiving messages from this group."
-                                else if (chat.blocked) "Allow ${chat.title} to message and call you again."
-                                else "They won't be able to message or call you on Messenger.",
-                                style = Type.subhead, color = palette.secondary, align = TextAlign.Center,
-                            )
-                            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-                                LiquidButton({ confirming = false }, card, Modifier.weight(1f), height = 48.dp, floats = false, surfaceColor = palette.fill) {
-                                    Text("Cancel", style = Type.subheadStrong)
-                                }
-                                LiquidButton(
-                                    {
-                                        confirming = false
-                                        scope.launch {
-                                            val err = if (chat.group) app.messenger.leaveGroup(chat.id) else app.messenger.block(chat.id, !chat.blocked)
-                                            if (err != null) Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
-                                            else if (chat.group) onClose()
-                                        }
-                                    },
-                                    card, Modifier.weight(1f), height = 48.dp, floats = false, surfaceColor = palette.danger,
-                                ) { Text(if (chat.group) "Leave" else if (chat.blocked) "Unblock" else "Block", style = Type.subheadStrong, color = Color.White) }
-                            }
+                            Icon(if (chat.group) Icons.Leave else Icons.Block, null, size = 20.dp, color = palette.danger)
+                            Text(parting(chat), color = palette.danger)
                         }
                     }
                 }
@@ -266,6 +255,9 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onName: (Member) -
         // The button back belongs to the page behind and stays where it is, see Root.
     }
 }
+
+/** So many people of a large group stand on the page, or the rest of it would be far away. */
+private const val FEW = 6
 
 @Composable
 private fun Head(title: String) = Text(title, Modifier.padding(start = 20.dp, top = 28.dp, bottom = 10.dp).semantics { heading() }, Type.title3)
@@ -311,21 +303,41 @@ private fun Preview(look: ChatLook, dress: Dress, name: String, on: Boolean, tap
     }
 }
 
+/** Something about a group that can be changed here. */
 @Composable
-private fun Person(member: Member, onName: () -> Unit) {
+private fun Fact(name: String, what: String, tap: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Change", onClick = tap).heightIn(min = 54.dp).padding(horizontal = 18.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+) {
+    Text(name)
+    Text(what, Modifier.weight(1f), color = LocalPalette.current.control, align = TextAlign.End, maxLines = 1)
+}
+
+@Composable
+private fun AddPeople(tap: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = tap).heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+) {
+    val palette = LocalPalette.current
+    Box(Modifier.size(44.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(Icons.AddPerson, null, size = 21.dp, color = palette.control) }
+    Text("Add people", color = palette.control)
+}
+
+@Composable
+private fun Person(member: Member, modifier: Modifier, tap: () -> Unit) {
+    val palette = LocalPalette.current
     val name = member.nick.ifEmpty { member.name }.ifEmpty { "Somebody" }
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Change the nickname", onClick = onName).heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 6.dp),
+        modifier.fillMaxWidth().clickable(role = Role.Button, onClick = tap).heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 6.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
         Orb(remember(member) { Chat(member.id, name, member.picture) }, 44.dp)
         Column(Modifier.weight(1f)) {
             Text(if (member.me) "$name (you)" else name, maxLines = 1)
             if (member.nick.isNotEmpty() && member.name.isNotEmpty() && member.nick != member.name) {
-                Text(member.name, style = Type.footnote, color = LocalPalette.current.secondary, maxLines = 1)
+                Text(member.name, style = Type.footnote, color = palette.secondary, maxLines = 1)
             }
         }
-        Icon(Icons.Pen, null, size = 17.dp, color = LocalPalette.current.control)
+        AnimatedVisibility(member.admin, enter = fadeIn() + scaleIn(spring(0.6f, 700f), 0.5f), exit = fadeOut() + scaleOut(targetScale = 0.5f)) { AdminMark() }
+        Icon(Icons.Forward, null, size = 13.dp, color = palette.faint)
     }
 }
 
@@ -366,13 +378,8 @@ fun Naming(chat: Chat, member: Member?, onClose: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 18.dp, bottom = 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
             Orb(remember(who) { Chat(who.id, who.name.ifEmpty { who.nick }, who.picture) }, 72.dp)
             Text(if (who.me) "Your nickname" else "Nickname for ${who.name.ifEmpty { "them" }}", style = Type.headline, align = TextAlign.Center)
-            Box(Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(palette.fill).padding(horizontal = 16.dp, vertical = 14.dp)) {
-                if (words.text.isEmpty()) Text(who.name.ifEmpty { "Nickname" }, color = palette.secondary, maxLines = 1)
-                BasicTextField(
-                    words, Modifier.fillMaxWidth().focusRequester(focus), inputTransformation = InputTransformation.maxLength(50), textStyle = Type.body.copy(color = palette.ink),
-                    cursorBrush = SolidColor(palette.control), lineLimits = TextFieldLineLimits.SingleLine, keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-                    onKeyboardAction = { save(words.text.toString().trim()) },
-                )
+            Box(Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(palette.fill).padding(horizontal = 16.dp)) {
+                OneLine(words, who.name.ifEmpty { "Nickname" }, Modifier.focusRequester(focus), 50) { save(words.text.toString().trim()) }
             }
             Text("Everybody in this chat sees it, in Messenger too.", style = Type.footnote, color = palette.secondary, align = TextAlign.Center)
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {

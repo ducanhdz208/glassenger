@@ -47,6 +47,8 @@ import io.github.ducanhdz208.orbit.ui.parts.Orb
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import io.github.ducanhdz208.orbit.ui.parts.LocalPage
+import io.github.ducanhdz208.orbit.ui.parts.pane
 
 /** An account looks like a person in the chat list. */
 fun Me.asChat() = Chat(id, name.ifBlank { "Your account" }, picture)
@@ -62,12 +64,10 @@ fun AccountButton(modifier: Modifier = Modifier) {
             Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { open = true }.semantics { contentDescription = "Accounts" },
             Alignment.Center,
         ) { Orb(book.current.me.asChat(), 38.dp) }
-        val palette = LocalPalette.current
         val place = with(LocalDensity.current) { remember { Corner(right = true, below = true, gap = -(6.dp.roundToPx())) } }
         Pop(open, { open = false }, place, TransformOrigin(0.92f, 0f)) {
                 Column(
-                    Modifier.shadow(18.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp))
-                        .background(if (palette.dark) palette.pressed else palette.ground).width(270.dp).padding(vertical = 6.dp),
+                    Modifier.pane(LocalPage.current, RoundedRectangle(24.dp)).width(270.dp).padding(vertical = 6.dp),
                 ) { AccountRows { open = false } }
         }
     }

@@ -227,7 +227,7 @@ func TestADatabaseOfTheFirstVersionIsKept(t *testing.T) {
 		if m := messages(t, e, mai); len(m) != 1 || m[0].Text != "hi" {
 			t.Errorf("%+v", m)
 		}
-		_ = e.store.db.Close()
+		e.store.shut()
 	}
 }
 
@@ -286,7 +286,7 @@ func TestPeopleOf020AreAskedForOnceMore(t *testing.T) {
 	}
 	_, _ = e.store.db.Exec(`INSERT INTO orbit_people (id, asked) VALUES (300, 77); DELETE FROM orbit_notes WHERE name = 'asked again'`)
 	asked := func() (at int64) {
-		_ = e.store.db.Close()
+		e.store.shut()
 		if e, err = Open(dir, &quiet{}); err != nil {
 			t.Fatal(err)
 		}
@@ -300,5 +300,5 @@ func TestPeopleOf020AreAskedForOnceMore(t *testing.T) {
 	if asked() != 88 {
 		t.Error("asked again at every start")
 	}
-	_ = e.store.db.Close()
+	e.store.shut()
 }

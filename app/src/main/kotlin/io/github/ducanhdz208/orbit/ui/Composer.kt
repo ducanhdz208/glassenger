@@ -90,6 +90,7 @@ import io.github.ducanhdz208.orbit.ui.theme.LocalTint
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.spoken
 import java.io.File
+import io.github.ducanhdz208.orbit.ui.parts.pane
 
 /** Where one writes: the field in its glass bar, what is answered or changed, and what goes along with the words. */
 @Composable
@@ -187,7 +188,7 @@ internal fun Composer(
             enter = expandVertically(spring(0.84f, 520f)) + fadeIn(tween(140)),
             exit = shrinkVertically(spring(1f, 700f)) + fadeOut(tween(100)),
         ) {
-            MentionPicker(candidates) { pick ->
+            MentionPicker(candidates, page) { pick ->
                 val active = activeMention ?: return@MentionPicker
                 val (updated, cursor) = Mentions.apply(draft.text.toString(), active, pick)
                 draft.edit {
@@ -353,11 +354,10 @@ internal fun Composer(
 }
 
 @Composable
-private fun MentionPicker(candidates: List<MentionCandidate>, onPick: (MentionCandidate) -> Unit) {
+private fun MentionPicker(candidates: List<MentionCandidate>, page: com.kyant.backdrop.Backdrop, onPick: (MentionCandidate) -> Unit) {
     val palette = LocalPalette.current
-    val ground = if (palette.dark) palette.cardSolid else palette.ground
     Column(
-        Modifier.fillMaxWidth().shadow(14.dp, RoundedRectangle(22.dp)).clip(RoundedRectangle(22.dp)).background(ground).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().pane(page, RoundedRectangle(22.dp)).padding(vertical = 4.dp),
     ) {
         for (item in candidates) {
             Row(

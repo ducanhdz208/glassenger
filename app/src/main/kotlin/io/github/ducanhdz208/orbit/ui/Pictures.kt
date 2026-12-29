@@ -54,6 +54,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
+import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 
 const val MOST_PICTURES = 10
 private const val LONGEST = 4096
@@ -81,13 +86,36 @@ fun ChosenPictures(chosen: SnapshotStateList<Uri>, shown: Boolean) {
     }
 }
 
+/** Pictures that are being made ready for a chat, and are no messages yet. */
+@Immutable
+class Leaving(val key: Long, val chat: String, val pictures: List<Uri>)
+
+/** More at a time would need too much memory: a photo of a phone takes some 50 MB while it is open. */
+private val two = Dispatchers.IO.limitedParallelism(2)
+
 /** Makes the pictures ready and sends them, then the words. Goes on when the chat is left. */
 fun sendPictures(context: Context, chat: String, chosen: List<Uri>, words: String, replyTo: String = "", mentions: List<Mention> = emptyList()) {
     val app = context.orbit
     val messenger = app.messenger
+    // Making them ready takes a moment for each, and until then nothing else would show that they are on their way.
+    val batch = Leaving(System.nanoTime(), chat, chosen)
+    app.leaving.update { it + batch }
     app.scope.launch {
-        val files = withContext(Dispatchers.IO) { chosen.mapIndexedNotNull { index, uri -> runCatching { ready(context, uri, index) }.onFailure { app.note("A picture could not be opened: ${it.javaClass.simpleName}") }.getOrNull() } }
+        val files = try {
+            withContext(two) {
+                chosen.mapIndexed { index, uri ->
+                    async { runCatching { ready(context, uri, index) }.onFailure { app.note("A picture could not be opened: ${it.javaClass.simpleName}") }.getOrNull() }
+                }.awaitAll().filterNotNull()
+            }
+        } catch (e: Throwable) {
+            app.leaving.update { it - batch }
+            throw e
+        }
         val problem = if (files.isEmpty()) null else messenger.sendPictures(chat, files.map { it.path }, replyTo)
+        launch {
+            delay(150) // by now they stand in the chat themselves
+            app.leaving.update { it - batch }
+        }
         withContext(Dispatchers.IO) { files.forEach { it.delete() } }
         if (words.isNotBlank()) messenger.send(chat, words, if (files.isEmpty()) replyTo else "", mentions)
         val lost = chosen.size - files.size
@@ -165,6 +193,8 @@ private fun preparePickedPiece(context: Context, uri: Uri, mostBytes: Long): Pai
                 mmr.setDataSource(context, uri)
                 width = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
                 height = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                // A phone that is held upright films lying down and writes beside it how it was held.
+                if (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() in setOf(90, 270)) width = height.also { height = width }
                 duration = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                 val frame = mmr.getFrameAtTime(0)
                 if (frame != null) {

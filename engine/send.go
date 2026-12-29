@@ -15,7 +15,6 @@ import (
 	waTypes "go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 
-	"go.mau.fi/mautrix-meta/pkg/messagix"
 	"go.mau.fi/mautrix-meta/pkg/messagix/methods"
 	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
@@ -48,8 +47,42 @@ func (e *Engine) SendWith(chat, text, replyToID, mentionsJSON string) error {
 	}
 	e.listener.Changed("messages", chat)
 	e.listener.Changed("chats", "")
-	go e.guard("sending", func() { e.deliver(m, kind) })
+	wait, done := e.inTurn(id)
+	go e.guard("sending", func() {
+		defer done()
+		wait()
+		e.deliver(m, kind)
+	})
 	return nil
+}
+
+// inTurn keeps what is written quickly in the order in which it was written. Each text goes out by itself, and after a break all of them
+// would start at the same moment. Nobody waits for ever: the one before may be stuck.
+func (e *Engine) inTurn(chat int64) (wait, done func()) {
+	mine := make(chan struct{})
+	e.lock.Lock()
+	defer e.lock.Unlock()
+	if e.turns == nil {
+		e.turns = make(map[int64]chan struct{})
+	}
+	before := e.turns[chat]
+	e.turns[chat] = mine
+	return func() {
+			if before == nil {
+				return
+			}
+			select {
+			case <-before:
+			case <-time.After(turnTakes):
+			}
+		}, func() {
+			close(mine)
+			e.lock.Lock()
+			defer e.lock.Unlock()
+			if e.turns[chat] == mine {
+				delete(e.turns, chat)
+			}
+		}
 }
 
 // Again sends a message that failed. It keeps its ID, so it can't arrive twice.
@@ -87,8 +120,15 @@ func (e *Engine) meet(id int64) {
 	e.take(news)
 }
 
+const (
+	turnTakes  = 12 * time.Second // for the text before
+	sendWithin = time.Minute      // a text, with the time that a phone needs to find its network again
+	answerIn   = 10 * time.Second // an encrypted message that nobody confirms for so long went into a dead line
+)
+
 func (e *Engine) deliver(m message, kind table.ThreadType) {
-	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 45*time.Second)
+	begun := time.Now()
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), sendWithin)
 	if carried := m.Kind != kindText; carried {
 		cancel()
 		ctx, cancel = e.working(strconv.FormatInt(m.Chat, 10), m.ID, 3*time.Minute+time.Duration(m.Size/40_000)*time.Second)
@@ -109,6 +149,8 @@ func (e *Engine) deliver(m message, kind table.ThreadType) {
 	if err != nil {
 		e.log.Err(err).Msg("A message was not sent")
 		state = stateFailed
+	} else if m.Kind == kindText {
+		e.pace.sent(time.Since(begun))
 	}
 	e.writing.Lock()
 	err = e.store.settle(m.Chat, m.ID, newID, at, state)
@@ -119,53 +161,10 @@ func (e *Engine) deliver(m message, kind table.ThreadType) {
 	e.listener.Changed("messages", strconv.FormatInt(m.Chat, 10))
 }
 
-func (e *Engine) waitClient(ctx context.Context, limit time.Duration) *messagix.Client {
-	deadline := time.Now().Add(limit)
-	for {
-		e.lock.Lock()
-		client, state := e.client, e.now.State
-		e.lock.Unlock()
-		if client != nil {
-			return client
-		}
-		if (state != StateConnecting && state != StateOnline) || time.Now().After(deadline) {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(150 * time.Millisecond):
-		}
-	}
-}
-
-func (e *Engine) waitSecret(ctx context.Context, limit time.Duration) *whatsmeow.Client {
-	deadline := time.Now().Add(limit)
-	for {
-		e.lock.Lock()
-		secret, state, trouble := e.secret, e.now.State, e.now.Trouble
-		e.lock.Unlock()
-		if secret != nil {
-			return secret
-		}
-		if (state != StateConnecting && state != StateOnline) || trouble != "" || time.Now().After(deadline) {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(150 * time.Millisecond):
-		}
-	}
-}
-
 func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadType) (string, error) {
-	client := e.waitClient(ctx, 12*time.Second)
+	client := e.clientUp(ctx)
 	if client == nil {
 		return "", errors.New("not connected")
-	}
-	if err := client.WaitUntilCanSendMessages(ctx, 15*time.Second); err != nil {
-		return "", err
 	}
 	syncGroup := int64(1)
 	if inCommunity(kind) {
@@ -206,9 +205,17 @@ func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadTy
 			task.Text = ""
 		}
 	}
-	answer, err := client.ExecuteTasks(ctx, task,
-		&socket.ThreadMarkReadTask{ThreadId: m.Chat, LastReadWatermarkTs: time.Now().UnixMilli(), SyncGroup: syncGroup},
-	)
+	read := &socket.ThreadMarkReadTask{ThreadId: m.Chat, LastReadWatermarkTs: time.Now().UnixMilli(), SyncGroup: syncGroup}
+	answer, err := client.ExecuteTasks(ctx, task, read)
+	if silent(err) && ctx.Err() == nil {
+		// The line is dead. Facebook knows the message by its number, so it can't arrive twice.
+		client.ForceReconnect()
+		pause(ctx, 300*time.Millisecond)
+		if client = e.clientUp(ctx); client == nil {
+			return "", err
+		}
+		answer, err = client.ExecuteTasks(ctx, task, read)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -237,8 +244,8 @@ func sentID(answer *table.LSTable, otid string) (string, error) {
 }
 
 func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.ThreadType) (int64, error) {
-	secret := e.waitSecret(ctx, 12*time.Second)
-	if secret == nil || !secret.WaitForConnection(15*time.Second) {
+	secret := e.secretUp(ctx)
+	if secret == nil {
 		return 0, errors.New("encrypted chats are not connected")
 	}
 	wireText := m.Text
@@ -278,8 +285,14 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 			Participant: proto.String(participant),
 		}
 	}
-	answer, err := secret.SendFBMessage(ctx, address(m.Chat, kind), content, meta,
-		whatsmeow.SendRequestExtra{ID: m.ID})
+	answer, err := secret.SendFBMessage(ctx, address(m.Chat, kind), content, meta, whatsmeow.SendRequestExtra{ID: m.ID, Timeout: answerIn})
+	if silent(err) && ctx.Err() == nil { // the same here
+		e.redial(secret)
+		if secret = e.secretUp(ctx); secret == nil {
+			return 0, err
+		}
+		answer, err = secret.SendFBMessage(ctx, address(m.Chat, kind), content, meta, whatsmeow.SendRequestExtra{ID: m.ID, Timeout: 2 * answerIn})
+	}
 	if err != nil {
 		return 0, err
 	}

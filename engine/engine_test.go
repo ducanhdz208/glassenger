@@ -41,7 +41,7 @@ func open(t *testing.T) *Engine {
 		t.Fatal(err)
 	}
 	e.store.self = me
-	t.Cleanup(func() { _ = e.store.db.Close() })
+	t.Cleanup(func() { e.store.shut() })
 	return e
 }
 
@@ -215,7 +215,7 @@ func TestEncryptedMessageOpensItsChat(t *testing.T) {
 
 func TestEncryptedMessageIsNotAcknowledgedWhenItCannotBeStored(t *testing.T) {
 	e := open(t)
-	_ = e.store.db.Close()
+	e.store.shut()
 	if e.takeSecret(encrypted("1", mai, waTypes.JID{User: fmt.Sprint(mai), Server: waTypes.MessengerServer}, 10, words("lost?"))) {
 		t.Error("it would never be sent again")
 	}
@@ -257,7 +257,7 @@ func TestInterruptedSendingIsMarkedAsFailed(t *testing.T) {
 	e.store.self = me
 	_ = e.store.setNote("self", fmt.Sprint(me))
 	_ = e.store.putMessage(message{Chat: mai, ID: "local:1", OTID: "1", Sender: me, TS: 1, Kind: kindText, Text: "a", State: stateSending}, table.ONE_TO_ONE)
-	_ = e.store.db.Close()
+	e.store.shut()
 	e, err := Open(dir, &quiet{})
 	if err != nil {
 		t.Fatal(err)

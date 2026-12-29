@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import android.app.AlarmManager
 
 /**
  * Keeps the process alive so that messages can come in. There is no server that could wake the phone, so Orbit has to stay
@@ -48,6 +49,7 @@ class Stay : Service() {
     private var watching: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var looked = SystemClock.elapsedRealtime()
+    private var words = "Waiting for messages"
     private val waking = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = look()
     }
@@ -61,7 +63,12 @@ class Stay : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ServiceCompat.startForeground(this, ID, sign("Waiting for messages"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        // Android starts it again by itself, and at some moments does not allow what it asks for.
+        runCatching { ServiceCompat.startForeground(this, ID, sign(words), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }.onFailure {
+            orbit.note("Android did not let Orbit stay: ${it.javaClass.simpleName}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!orbit.settings.value.notify) {
             stopSelf()
             return START_NOT_STICKY
@@ -69,6 +76,7 @@ class Stay : Service() {
         orbit.accounts.staying = true
         orbit.accounts.follow()
         registerNetworkWatch()
+        Alarm.next(this)
         if (watching == null) {
             begun++
             watching = orbit.scope.launch {
@@ -112,7 +120,10 @@ class Stay : Service() {
             Link.ERROR -> "Not connected. Open Orbit to see why."
             else -> "Waiting for messages"
         }
-    }.distinctUntilChanged().collect { getSystemService(android.app.NotificationManager::class.java).notify(ID, sign(it)) }
+    }.distinctUntilChanged().collect {
+        words = it
+        getSystemService(android.app.NotificationManager::class.java).notify(ID, sign(it))
+    }
 
     private fun sign(words: String): Notification = NotificationCompat.Builder(this, Channels.CONNECTION).setSmallIcon(R.drawable.bell).setContentTitle(words)
         .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setOngoing(true).setSilent(true).build()
@@ -174,6 +185,31 @@ class Stay : Service() {
     }
 }
 
+/**
+ * Wakes the phone for a moment every few minutes to see whether the connection still stands. While it sleeps deeply no clock of the app runs, and a
+ * dead connection would only be noticed when somebody takes the phone in their hand.
+ */
+class Alarm : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (!context.orbit.settings.value.notify) return
+        next(context)
+        context.orbit.stayUp()
+        context.orbit.accounts.keepAlive(afterCheck = true)
+    }
+
+    companion object {
+        private const val EVERY = 9 * 60_000L // Android does not allow it more often in Doze
+
+        private fun way(context: Context) = PendingIntent.getBroadcast(context, 0, Intent(context, Alarm::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        fun next(context: Context) {
+            runCatching { context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + EVERY, way(context)) }
+        }
+
+        fun none(context: Context) = context.getSystemService(AlarmManager::class.java).cancel(way(context))
+    }
+}
+
 /** Looks from time to time whether Orbit is still there: some phones close everything that runs for long. */
 class Watchman : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
@@ -191,6 +227,7 @@ class Watchman : JobService() {
         fun follow(context: Context, on: Boolean) {
             val jobs = context.getSystemService(JobScheduler::class.java)
             if (!on) {
+                Alarm.none(context)
                 jobs.cancel(ID)
                 jobs.cancel(NUDGE)
                 return

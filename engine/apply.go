@@ -2,6 +2,7 @@ package engine
 
 import (
 	"database/sql"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -220,13 +221,25 @@ func (a *applier) chats(news *table.LSTable) {
 		if described[t.ThreadKey] { // it was only replaced
 			continue
 		}
-		a.run(`DELETE FROM orbit_chats WHERE id = ?`, a.chat(t.ThreadKey))
+		// The normal chat that an encrypted one came from has the same number, or leads to it, and may go.
+		a.run(`DELETE FROM orbit_chats WHERE id = ?1 AND (type NOT IN (15, 16) OR fb_key = ?2)`, a.chat(t.ThreadKey), t.ThreadKey)
 	}
 }
 
 func (a *applier) messages(news *table.LSTable) {
+	ranged := make(map[int64]bool)
+	for _, r := range news.LSInsertNewMessageRange {
+		ranged[r.ThreadKey] = true
+	}
+	for _, m := range news.LSUpsertMessage { // the library drops a page that comes without its range
+		if !ranged[m.ThreadKey] {
+			ranged[m.ThreadKey] = true
+			news.LSInsertNewMessageRange = append(news.LSInsertNewMessageRange, &table.LSInsertNewMessageRange{ThreadKey: m.ThreadKey, HasMoreBefore: true})
+		}
+	}
 	older, fresh := news.WrapMessages()
 	for _, page := range older {
+		a.hole(page.Range)
 		for _, m := range page.Messages {
 			a.message(m, true)
 		}
@@ -234,13 +247,48 @@ func (a *applier) messages(news *table.LSTable) {
 	for _, m := range fresh {
 		a.message(m, false)
 	}
-	for _, m := range news.LSEditMessage {
-		a.run(`UPDATE orbit_messages SET text = ? WHERE id = ?`, m.Text, m.MessageID)
+	for _, m := range news.LSEditMessage { // it does not say in which chat
+		var chat int64
+		if a.err == nil && a.tx.QueryRow(`SELECT chat FROM orbit_messages WHERE id = ?`, m.MessageID).Scan(&chat) == nil {
+			a.changed[chat] = true
+			a.run(`UPDATE orbit_messages SET text = ? WHERE chat = ? AND id = ? AND kind <> ?`, m.Text, chat, m.MessageID, kindUnsent)
+		}
+	}
+	for _, m := range news.LSDeleteThenInsertMessage { // this is how somebody takes a message back
+		if !m.IsUnsent {
+			continue
+		}
+		if chat := a.chat(m.ThreadKey); a.err == nil {
+			a.err = erase(a.tx, chat, m.MessageId)
+		}
 	}
 	for _, m := range news.LSDeleteMessage {
 		if chat := a.chat(m.ThreadKey); a.err == nil {
 			a.err = erase(a.tx, chat, m.MessageId)
 		}
+	}
+}
+
+// hole remembers where messages are missing between a page that comes now and what was stored before: after a longer break Facebook only
+// tells the end of a chat. fillHole asks for the rest. It runs before the page is stored.
+func (a *applier) hole(r *table.LSInsertNewMessageRange) {
+	if r == nil || r.MinTimestampMs == 0 || a.err != nil {
+		return
+	}
+	chat := a.chat(r.ThreadKey)
+	var after, before, last int64
+	if a.tx.QueryRow(`SELECT after, before FROM orbit_holes WHERE chat = ?`, chat).Scan(&after, &before) == nil && r.MinTimestampMs < before && r.MaxTimestampMs > after {
+		if !r.HasMoreBefore || r.MinTimestampMs <= after {
+			a.run(`DELETE FROM orbit_holes WHERE chat = ?`, chat)
+		} else {
+			a.run(`UPDATE orbit_holes SET before = ?, id = ? WHERE chat = ?`, r.MinTimestampMs, r.MinMessageId, chat)
+		}
+		return
+	}
+	var known bool
+	if a.err = a.tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_messages WHERE chat = ?1 AND id = ?2), coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = ?1 AND ts < ?3 AND id LIKE 'mid.%'), 0)`,
+		chat, r.MinMessageId, r.MinTimestampMs).Scan(&known, &last); a.err == nil && r.HasMoreBefore && !known && last > 0 {
+		a.run(`INSERT INTO orbit_holes VALUES (?, ?, ?, ?) ON CONFLICT (chat) DO UPDATE SET before = excluded.before, id = excluded.id`, chat, last, r.MinTimestampMs, r.MinMessageId)
 	}
 }
 
@@ -284,10 +332,13 @@ func (a *applier) message(m *table.WrappedMessage, past bool) {
 	} else if url != "" && len(m.Stickers) > 0 {
 		stored.Width, stored.Height = m.Stickers[0].PreviewWidth, m.Stickers[0].PreviewHeight
 	}
-	a.err = put(a.tx, a.self, stored)
+	if a.err = put(a.tx, a.self, stored); errors.Is(a.err, errNotTheirs) {
+		a.err = nil // one strange message must not cost all the others of the table
+		return
+	}
 	a.named(chat, m)
 	if len(m.BlobAttachments) > 0 && a.err == nil { // what was stored of it before may have been more
-		a.run(`DELETE FROM orbit_messages WHERE chat = ?1 AND id LIKE ?2 || '#%' AND CAST(substr(id, length(?2) + 2) AS INTEGER) >= ?3`, chat, m.MessageId, len(m.BlobAttachments))
+		a.run(`DELETE FROM orbit_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$' AND CAST(substr(id, length(?2) + 2) AS INTEGER) >= ?3`, chat, m.MessageId, len(m.BlobAttachments))
 	}
 	// Several pictures, videos or files in one message stand below each other.
 	for i := 1; i < len(m.BlobAttachments) && !m.IsUnsent && !m.IsAdminMessage && a.err == nil; i++ {

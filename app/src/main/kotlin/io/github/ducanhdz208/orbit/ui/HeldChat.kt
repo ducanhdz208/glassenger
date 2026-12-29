@@ -1,6 +1,7 @@
 package io.github.ducanhdz208.orbit.ui
 
 import io.github.ducanhdz208.orbit.call.CallActivity
+import io.github.ducanhdz208.orbit.call.callElsewhere
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -42,6 +43,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.RoundedRectangle
@@ -55,6 +57,8 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
+import io.github.ducanhdz208.orbit.ui.parts.pane
 
 private data class HoldAction(val icon: ImageVector, val name: String, val on: Boolean = false, val danger: Boolean = false, val tap: () -> Unit)
 
@@ -74,6 +78,7 @@ fun HeldChat(held: Held, onOpen: (Chat) -> Unit, onGone: () -> Unit) {
     val scope = rememberCoroutineScope()
     val rise = remember { Animatable(0f) }
     var leaving by remember { mutableStateOf(false) }
+    var sure by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { rise.animateTo(1f, spring(0.74f, 520f)) }
     fun leave(then: suspend () -> Unit = {}) {
         if (leaving) return
@@ -103,13 +108,14 @@ fun HeldChat(held: Held, onOpen: (Chat) -> Unit, onGone: () -> Unit) {
             else add(HoldAction(Icons.MarkUnread, "Unread") {
                 leave { messenger.markUnread(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             })
-            add(HoldAction(Icons.Call, "Call") { leave(); if (CallActivity.canCall(context, chat)) CallActivity.call(context, chat, video = false) else openInMessenger(context, chat) })
+            add(HoldAction(Icons.Call, "Call") { leave(); if (CallActivity.canCall(context, chat)) CallActivity.call(context, chat, video = false) else callElsewhere(context, chat) })
             val archived = chat.folder == "archived"
             add(HoldAction(Icons.Archive, if (archived) "Unarchive" else "Archive", archived) {
                 leave { messenger.archive(chat.id, !archived)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             })
-            add(HoldAction(Icons.Trash, "Delete", danger = true) {
-                leave { messenger.deleteChat(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+            // It is gone in Messenger too, and the button lies beside others. So the first tap only asks.
+            add(HoldAction(Icons.Trash, if (sure) "Tap to delete" else "Delete", danger = true) {
+                if (!sure) sure = true else leave { messenger.deleteChat(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             })
         }
         val rows = actions.chunked(3)
@@ -127,18 +133,19 @@ fun HeldChat(held: Held, onOpen: (Chat) -> Unit, onGone: () -> Unit) {
                         transformOrigin = TransformOrigin(0.5f, if (y == below) 0f else 1f)
                     }
                 }
-            }.shadow(10.dp, RoundedRectangle(30.dp)).clip(RoundedRectangle(30.dp)).background(ground).border(0.75.dp, palette.rule, RoundedRectangle(30.dp)).padding(horizontal = 10.dp, vertical = 12.dp),
+            }.pane(LocalUnder.current, RoundedRectangle(30.dp)).padding(horizontal = 10.dp, vertical = 12.dp),
             Arrangement.spacedBy(10.dp),
         ) {
             for (row in rows) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (action in row) Tile(action.icon, action.name, action.on, action.danger, action.tap)
+                for (action in row) Tile(action.icon, action.name, on = action.on, danger = action.danger, tap = action.tap)
             }
         }
     }
 }
 
+/** One of the few things that can be done with somebody or something: a symbol, and below what it is called. */
 @Composable
-private fun Tile(icon: ImageVector, name: String, on: Boolean = false, danger: Boolean = false, tap: () -> Unit) {
+internal fun Tile(icon: ImageVector, name: String, modifier: Modifier = Modifier.width(78.dp), on: Boolean = false, danger: Boolean = false, lines: Int = 1, tap: () -> Unit) {
     val palette = LocalPalette.current
     val bg = when {
         danger -> palette.danger.copy(alpha = 0.12f)
@@ -151,9 +158,9 @@ private fun Tile(icon: ImageVector, name: String, on: Boolean = false, danger: B
         else -> palette.ink
     }
     Column(
-        Modifier.width(78.dp).clip(RoundedRectangle(20.dp)).clickable(role = Role.Button, onClick = tap).padding(vertical = 4.dp), Arrangement.spacedBy(7.dp), Alignment.CenterHorizontally,
+        modifier.clip(RoundedRectangle(20.dp)).clickable(role = Role.Button, onClick = tap).padding(vertical = 4.dp), Arrangement.spacedBy(7.dp), Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(50.dp).clip(CircleShape).background(bg), Alignment.Center) { Icon(icon, null, color = fg) }
-        Text(name, style = Type.footnoteStrong, color = if (danger) palette.danger else palette.ink, maxLines = 1)
+        Text(name, style = Type.footnoteStrong, color = if (danger) palette.danger else palette.ink, align = TextAlign.Center, maxLines = lines)
     }
 }

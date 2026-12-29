@@ -210,19 +210,9 @@ func (e *Engine) olderSecret(ctx context.Context, client *messagix.Client, chat 
 	if len(found) < len(page.Messages) {
 		e.log.Warn().Msg("Some old messages could not be decrypted: " + strconv.Itoa(len(page.Messages)-len(found)))
 	}
+	list := e.fromPage(found, chat)
 	e.writing.Lock()
-	for _, old := range found {
-		if m, ok := fromArchive(old, chat); ok {
-			if len(m.mentioned) > 0 {
-				m.Text = e.resolveSecretMentions(chat, m.Text, m.mentioned)
-			}
-			if err = e.store.putMessage(m, kind); errors.Is(err, errNotTheirs) {
-				err = nil
-			} else if err != nil {
-				break
-			}
-		}
-	}
+	_, err = e.store.putAll(list, kind)
 	e.writing.Unlock()
 	if err != nil {
 		return false, err
@@ -273,22 +263,9 @@ func (e *Engine) recentSecret(ctx context.Context, client *messagix.Client, chat
 	}
 	group := kind == table.ENCRYPTED_OVER_WA_GROUP
 	found := page.Decrypt(ctx, device, strconv.FormatInt(chat, 10), e.store.self, group)
+	list := e.fromPage(found, chat)
 	e.writing.Lock()
-	wrote := 0
-	for _, old := range found {
-		if m, ok := fromArchive(old, chat); ok {
-			if len(m.mentioned) > 0 {
-				m.Text = e.resolveSecretMentions(chat, m.Text, m.mentioned)
-			}
-			if err = e.store.putMessage(m, kind); errors.Is(err, errNotTheirs) {
-				err = nil
-			} else if err != nil {
-				break
-			} else {
-				wrote++
-			}
-		}
-	}
+	wrote, err := e.store.putAll(list, kind)
 	// Only initialize archive_to if pagination has never started; never overwrite an older cursor.
 	if err == nil && page.Range != nil {
 		more := page.Range.HasMoreBefore != nil && *page.Range.HasMoreBefore && page.Range.Before < from
@@ -303,6 +280,19 @@ func (e *Engine) recentSecret(ctx context.Context, client *messagix.Client, chat
 		e.listener.Changed("chats", "")
 	}
 	return nil
+}
+
+// fromPage turns a page of the backup into messages.
+func (e *Engine) fromPage(found []*securehistory.DecryptedMessage, chat int64) (list []message) {
+	for _, old := range found {
+		if m, ok := fromArchive(old, chat); ok {
+			if len(m.mentioned) > 0 {
+				m.Text = e.resolveSecretMentions(chat, m.Text, m.mentioned)
+			}
+			list = append(list, m)
+		}
+	}
+	return
 }
 
 // fromArchive turns an entry of the backup into a message, with its last edit. Entries that are none say false.
@@ -355,6 +345,7 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 			m.Text, m.mentioned, m.Edited = edit.GetMessage().GetText(), edit.GetMessage().GetMentionedJID(), editedAt(edit, at)
 		}
 	}
+	m.reactedAt = reacted
 	return m, true
 }
 

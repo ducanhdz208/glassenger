@@ -13,6 +13,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/google/uuid"
+	"go.mau.fi/util/exhttp"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix"
 	"go.mau.fi/mautrix-meta/pkg/messagix/graphql"
@@ -289,8 +290,15 @@ func (e *Engine) fetchPeople(ctx context.Context, client *messagix.Client, every
 	}
 	// Noted before the answer: after a refusal it is not asked again at once.
 	_ = e.store.setNote("people asked", strconv.FormatInt(time.Now().UnixMilli(), 10))
+	// Somebody who leaves the app, or a network that does, has refused nothing. It is their turn again in a minute.
+	soon := func() {
+		_ = e.store.setNote("people asked", strconv.FormatInt(time.Now().UnixMilli()-every.Milliseconds()+60_000, 10))
+	}
 	people, err := readTray(ctx, client)
 	if err != nil {
+		if ctx.Err() != nil || exhttp.IsNetworkError(err) {
+			soon()
+		}
 		e.result("row of people", "not told: "+plain(err))
 		return
 	}
@@ -306,7 +314,9 @@ func (e *Engine) fetchPeople(ctx context.Context, client *messagix.Client, every
 		var answer bucketsAnswer
 		if err = ask(ctx, client, docBuckets, bucketsRequest(up[from:min(from+bucketsAsked, len(up))]), &answer); err != nil {
 			e.log.Err(err).Msg("Could not ask for notes")
-			whole = false
+			if whole = false; ctx.Err() != nil || exhttp.IsNetworkError(err) {
+				soon()
+			}
 			break
 		}
 		for bucket, n := range answer.notes() {
@@ -314,6 +324,7 @@ func (e *Engine) fetchPeople(ctx context.Context, client *messagix.Client, every
 		}
 		select {
 		case <-ctx.Done():
+			soon()
 			return
 		case <-time.After(300 * time.Millisecond):
 		}

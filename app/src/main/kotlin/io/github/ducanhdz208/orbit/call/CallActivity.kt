@@ -9,8 +9,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -29,6 +31,7 @@ import io.github.ducanhdz208.orbit.MainActivity
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.theme.GlowTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -43,7 +46,15 @@ data class CallState(
     val place: CallAudio.Place? = null,
     val places: Boolean = false,
     val over: String? = null,
-)
+    val incoming: Boolean = false,
+    val barred: Boolean = false, // Facebook turned it down, so it is not to be tried again
+    val blind: Boolean = false, // the camera can only be allowed in the phone's settings
+) {
+    /** Whether the screen stays, to be read and answered, when the call is over. */
+    val stays get() = over != null && over != CallPage.OVER
+    val again get() = over != null && !barred && CallPage.mayRepeat(incoming, over)
+    val settings get() = over == CallPage.SHUT
+}
 
 /** The screen of one call, in a process of its own. */
 class CallActivity : ComponentActivity() {
@@ -51,6 +62,7 @@ class CallActivity : ComponentActivity() {
     private val stage by lazy { FrameLayout(this) }
     private var audio: CallAudio? = null
     private var sounds: LineSound? = null
+    private var line: CallCarrier? = null // the one this screen took; [Carriers] may have the next one already
     private var released = false
     private var ear: PowerManager.WakeLock? = null
     private var camera = false
@@ -58,7 +70,8 @@ class CallActivity : ComponentActivity() {
     private val permissions = registerForActivityResult(RequestMultiplePermissions()) { asked(has(Manifest.permission.RECORD_AUDIO)) }
     private val hears = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (state?.rings == true) leave()
+            val peer = intent.getStringExtra("peer")
+            if (state?.rings == true && state?.over == null && (peer == null || peer == state?.callee?.peer)) leave()
         }
     }
 
@@ -67,7 +80,7 @@ class CallActivity : ComponentActivity() {
         val callee = Callee.from(intent)
         val last = current
         // One call at a time, and one that Android closed for want of memory never calls again by itself.
-        if (callee == null || savedInstanceState != null || last != null && last.state?.over == null) return finish()
+        if (callee == null || savedInstanceState != null || last != null && !last.isFinishing && last.state?.over == null) return finish()
         current = this
         last?.release() // still on its way out
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
@@ -77,14 +90,22 @@ class CallActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = if (incoming) AudioManager.STREAM_RING else AudioManager.STREAM_VOICE_CALL
         ContextCompat.registerReceiver(this, hears, IntentFilter(OVER), ContextCompat.RECEIVER_NOT_EXPORTED)
-        state = CallState(callee, rings = incoming)
+        state = CallState(callee, rings = incoming, incoming = incoming)
+        if (incoming) {
+            // It may have stopped ringing before anybody here could hear that.
+            sendBroadcast(Intent(this, CallReceiver::class.java).setAction(CallReceiver.ASK).putExtra("peer", callee.peer))
+            lifecycleScope.launch {
+                delay(LONGEST_RING)
+                if (state?.rings == true && state?.over == null) leave()
+            }
+        }
         setContent {
             GlowTheme(orbit.settings.value.look, dark = true) {
                 state?.let { CallScreen(it, stage, ::act) { top, bottom -> Carriers.current?.edges(top, bottom) } }
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { moveTaskToBack(true) } // the call goes on
+            override fun handleOnBackPressed() { if (state?.over == null) moveTaskToBack(true) else leave() } // a call goes on
         })
         if (!incoming || intent.getBooleanExtra(ANSWER, false)) take()
     }
@@ -115,22 +136,40 @@ class CallActivity : ComponentActivity() {
 
     private fun has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
+    /** Whether Android no longer asks, so that only the settings can allow it. Known right after it was asked for. */
+    private fun shut(permission: String) = !has(permission) && !shouldShowRequestPermissionRationale(permission)
+
+    private fun blind() {
+        state = state?.copy(blind = true)
+        lifecycleScope.launch {
+            delay(8_000)
+            state = state?.copy(blind = false)
+        }
+    }
+
     /** Answers, or calls. Without the microphone there is no call. */
     private fun take() {
         val callee = state?.callee ?: return
         if (state?.rings == true) hush()
         val wanted = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA.takeIf { callee.video }).filterNot(::has)
-        asked = { heard -> if (heard) begin() else over("Orbit needs the microphone for calls") }
+        asked = { heard ->
+            if (heard) {
+                begin()
+                if (callee.video && shut(Manifest.permission.CAMERA)) blind()
+            } else over(if (shut(Manifest.permission.RECORD_AUDIO)) CallPage.SHUT else CallPage.DEAF)
+        }
         if (wanted.isEmpty()) begin() else permissions.launch(wanted.toTypedArray())
     }
 
     private fun begin() {
         val was = state ?: return
         val callee = was.callee
-        val line = Carriers.open(this, callee.account, callee.self, callee.peer, was.rings, callee.video) ?: return over("The call could not be started")
+        val line = Carriers.open(this, callee.account, callee.self, callee.peer, was.rings, callee.video) ?: return over(CallPage.UNSTARTED)
+        this.line = line
         Carriers.taken = true
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
-        if (was.rings) sendBroadcast(Intent(this, CallReceiver::class.java).setAction(CallReceiver.ANSWERED))
+        // Also for one's own call: whoever rings meanwhile has to fall silent.
+        sendBroadcast(Intent(this, CallReceiver::class.java).setAction(CallReceiver.ANSWERED))
         state = was.copy(rings = false)
         CallService.begin(this, callee.name, 0)
         tell()
@@ -163,7 +202,8 @@ class CallActivity : ComponentActivity() {
             audio?.aloud(now.theirs || now.mine)
             nearEar()
         }
-        if (now.phase == CallPage.Phase.ENDED) over(now.reason ?: CallPage.OVER)
+        // A page that says it is over before anything began was turned down by Facebook.
+        if (now.phase == CallPage.Phase.ENDED) over(now.reason ?: CallPage.OVER, barred = now.reason == CallPage.UNSTARTED)
     }
 
     /** The rest of Orbit shows a way back to the call. */
@@ -174,8 +214,18 @@ class CallActivity : ComponentActivity() {
 
     private fun act(what: CallDeed) {
         val now = state ?: return
-        val line = Carriers.current
+        val line = line
         when (what) {
+            CallDeed.CLOSE -> leave()
+            CallDeed.AGAIN -> if (!isFinishing) {
+                finish()
+                startActivity(intent(this, now.callee, incoming = false, answer = false))
+            }
+            CallDeed.SETTINGS -> {
+                val page = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { startActivity(page) }
+                if (now.over != null) leave() else state = now.copy(blind = false)
+            }
             CallDeed.ANSWER -> take()
             CallDeed.DECLINE -> {
                 sendBroadcast(Intent(this, CallReceiver::class.java).setAction(CallReceiver.DECLINED))
@@ -204,7 +254,7 @@ class CallActivity : ComponentActivity() {
                             line?.tap(CallPage.Tap.CAMERA_ON)
                             state = state?.copy(cameraPending = true)
                             CallService.begin(this, now.callee.name, now.since)
-                        }
+                        } else if (shut(Manifest.permission.CAMERA)) blind()
                     }
                     if (has(Manifest.permission.CAMERA)) asked(true) else permissions.launch(arrayOf(Manifest.permission.CAMERA))
                 }
@@ -224,19 +274,38 @@ class CallActivity : ComponentActivity() {
 
     fun hangUp() = over(CallPage.OVER)
 
-    private fun over(why: String) {
+    private fun over(why: String, barred: Boolean = false) {
         val was = state ?: return
         if (was.over != null) return
         // Whatever the reason: a page left to itself might still ring somebody.
-        if (Carriers.taken) Carriers.current?.stop()
+        line?.takeIf { it === Carriers.current }?.stop()
         sounds?.goes(unheard = why == CallPage.UNHEARD || why == CallPage.BUSY)
-        state = was.copy(over = why)
+        val now = was.copy(over = why, barred = barred)
+        state = now
         tell()
         nearEar()
         lifecycleScope.launch {
-            delay(if (why == CallPage.OVER) 1_500 else 3_000) // long enough to read why
+            if (!now.stays) {
+                delay(1_500)
+                return@launch leave()
+            }
+            delay(SAID)
+            if (released) return@launch
+            letGo()
+            delay(STAYS - SAID)
             leave()
         }
+    }
+
+    /** Only the words are left on the screen: the sounds, the page and the sign of a running call go, so that somebody can ring. */
+    private fun letGo() {
+        sounds?.end()
+        sounds = null
+        audio?.end()
+        audio = null
+        val mine = line ?: return
+        Carriers.drop(mine)
+        CallService.end(this)
     }
 
     private fun leave() {
@@ -255,12 +324,19 @@ class CallActivity : ComponentActivity() {
         if (current === this) current = null
         unregisterReceiver(hears)
         ear?.run { if (isHeld) release() }
-        val took = sounds != null
         sounds?.end()
         audio?.end()
-        if (!took && Carriers.current != null) return // it only rang here; the line belongs to the service that rings
+        val mine = line
+        // Another line is the one that rings, or the next call's: it is not to be touched.
+        if (Carriers.current != null && Carriers.current !== mine) {
+            if (mine != null) {
+                CallService.tell(null)
+                CallService.end(this)
+            }
+            return
+        }
         CallService.tell(null)
-        Carriers.current?.stop()
+        mine?.takeIf { it === Carriers.current }?.stop()
         Carriers.leave(applicationContext)
     }
 
@@ -268,6 +344,9 @@ class CallActivity : ComponentActivity() {
         const val OVER = "io.github.ducanhdz208.orbit.RING_OVER"
         private const val INCOMING = "incoming"
         private const val ANSWER = "answer"
+        private const val LONGEST_RING = 60_000L // the ringer itself gives up a little sooner
+        private const val SAID = 3_000L // the tones and the page's goodbye take no longer
+        private const val STAYS = 20_000L
 
         /** The only one, in this process. */
         var current: CallActivity? = null
@@ -280,8 +359,15 @@ class CallActivity : ComponentActivity() {
         fun canCall(context: Context, chat: Chat): Boolean = !chat.group && chat.encrypted && chat.id != context.orbit.messenger.me.value.id
 
         fun call(context: Context, chat: Chat, video: Boolean) {
-            val seat = context.orbit.accounts.seat.value
-            context.startActivity(intent(context, Callee(seat.key, seat.messenger.me.value.id, chat.id, chat.title, chat.picture.ifEmpty { chat.spare }, video), incoming = false, answer = false))
+            val app = context.orbit
+            val seat = app.accounts.seat.value
+            val callee = Callee(seat.key, seat.messenger.me.value.id, chat.id, chat.title, chat.picture.ifEmpty { chat.spare }, video)
+            app.scope.launch(Dispatchers.Main) {
+                val ended = CallProcess.clear(app, seat.key)
+                val screen = intent(app, callee, incoming = false, answer = false)
+                // A screen that went with its process would be brought back in the place of the new one.
+                app.startActivity(if (ended) screen.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK) else screen)
+            }
         }
     }
 }

@@ -54,6 +54,8 @@ import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import io.github.ducanhdz208.orbit.ui.parts.LocalPage
+import io.github.ducanhdz208.orbit.ui.parts.pane
 
 /** Messenger writes some emoji with and some without the sign that asks for colour. */
 fun sameEmoji(a: String, b: String): Boolean = a.replace("\uFE0F", "") == b.replace("\uFE0F", "")
@@ -81,16 +83,15 @@ fun ReactionBar(shown: Boolean, mine: Boolean, reactions: List<Reaction>, onReac
     val usual = remember(settings.skinTone) { Emojis.quickReactions(settings.skinTone) }
     val chosen = reactions.firstOrNull { it.mine }?.emoji.orEmpty()
     var all by remember { mutableStateOf(false) }
-    val ground = if (palette.dark) palette.pressed else palette.ground
     val react: (String) -> Unit = { emoji ->
         onClose()
         onReact(if (sameEmoji(emoji, chosen)) "" else emoji)
     }
     AnimatedContent(all, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(100)) using SizeTransform(false) { _, _ -> spring(0.8f, 500f) } }, contentAlignment = if (mine) Alignment.BottomEnd else Alignment.BottomStart, label = "emoji") { every ->
     if (every) {
-        Column(Modifier.clip(RoundedRectangle(24.dp)).background(ground).border(0.75.dp, palette.rule, RoundedRectangle(24.dp)).width(312.dp).padding(8.dp)) { EmojiGrid(chosen.ifEmpty { usual[0] }, onChoose = react) }
+        Column(Modifier.pane(LocalPage.current, RoundedRectangle(24.dp)).width(312.dp).padding(8.dp)) { EmojiGrid(chosen.ifEmpty { usual[0] }, onChoose = react) }
     } else {
-        Row(Modifier.clip(Capsule()).background(ground).border(0.75.dp, palette.rule, Capsule()).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.pane(LocalPage.current, Capsule()).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             for (emoji in if (chosen.isEmpty() || usual.any { sameEmoji(it, chosen) }) usual else usual.dropLast(1) + chosen) {
                 val on = sameEmoji(emoji, chosen)
                 Box(
@@ -113,9 +114,8 @@ fun ReactionBar(shown: Boolean, mine: Boolean, reactions: List<Reaction>, onReac
 /** Whose reactions they are. */
 @Composable
 fun WhoReacted(shown: Boolean, mine: Boolean, reactions: List<Reaction>, onClose: () -> Unit) = Beside(shown, mine, onClose) {
-    val palette = LocalPalette.current
     val shape = RoundedRectangle(20.dp)
-    Column(Modifier.clip(shape).background(if (palette.dark) palette.pressed else palette.ground).border(0.75.dp, palette.rule, shape).widthIn(min = 120.dp, max = 280.dp).padding(vertical = 5.dp)) {
+    Column(Modifier.pane(LocalPage.current, shape).widthIn(min = 120.dp, max = 280.dp).padding(vertical = 5.dp)) {
         for (one in reactions) {
             val who = listOf(if (one.mine) "You" else "", one.who).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { "Somebody" }
             Text("${colorEmoji(one.emoji)}  $who", Modifier.padding(horizontal = 16.dp, vertical = 7.dp), Type.subhead, maxLines = 3)

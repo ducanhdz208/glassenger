@@ -3,6 +3,7 @@ package engine
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -16,8 +17,14 @@ import (
 
 // archive keeps chats, people and messages. Encrypted messages are delivered only once,
 // so this is the only copy that Orbit will ever have of them.
+//
+// There are two ways in. Through db a change is in the file at once, but the phone's memory may still hold it for a moment: that outlives
+// the app, and only a battery that is pulled out can lose it. sure waits until everything up to then lies on the storage, which takes a
+// phone some ten milliseconds each time. Before a message is confirmed that will never come again, it has to; for the many small changes
+// of keys around it that would only make everything slow.
 type archive struct {
 	db   *sql.DB
+	sure *sql.DB
 	self int64
 
 	closeLock sync.Mutex
@@ -63,23 +70,30 @@ CREATE TABLE IF NOT EXISTS orbit_messages (
 	PRIMARY KEY (chat, id)
 );
 CREATE INDEX IF NOT EXISTS orbit_messages_by_time ON orbit_messages (chat, ts);
+CREATE INDEX IF NOT EXISTS orbit_messages_by_id ON orbit_messages (id);
 CREATE INDEX IF NOT EXISTS orbit_messages_by_otid ON orbit_messages (otid) WHERE otid <> '';
 CREATE TABLE IF NOT EXISTS orbit_media (chat INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (chat, id));
 CREATE TABLE IF NOT EXISTS orbit_reactions (chat INTEGER NOT NULL, id TEXT NOT NULL, person INTEGER NOT NULL, emoji TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (chat, id, person));
 CREATE INDEX IF NOT EXISTS orbit_reactions_by_time ON orbit_reactions (ts);
 CREATE TABLE IF NOT EXISTS orbit_named (chat INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY (chat, id));
 CREATE TABLE IF NOT EXISTS orbit_reads (chat INTEGER NOT NULL, person INTEGER NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (chat, person));
+CREATE TABLE IF NOT EXISTS orbit_holes (chat INTEGER PRIMARY KEY, after INTEGER NOT NULL, before INTEGER NOT NULL, id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS orbit_tray (person INTEGER PRIMARY KEY, rank INTEGER NOT NULL, note TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS orbit_notes (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS orbit_themes (id INTEGER PRIMARY KEY, data TEXT NOT NULL DEFAULT '', rank INTEGER NOT NULL DEFAULT -1, asked INTEGER NOT NULL DEFAULT 0);
 `
 
 func openStore(dir string) (*archive, error) {
-	address := "file:" + filepath.Join(dir, "orbit.db") + "?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_txlock=immediate"
-	db, err := sql.Open("sqlite3", address)
+	address := "file:" + filepath.Join(dir, "orbit.db") + "?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_txlock=immediate&_synchronous="
+	db, err := sql.Open("sqlite3", address+"NORMAL")
 	if err != nil {
 		return nil, err
 	}
+	sure, err := sql.Open("sqlite3", address+"FULL")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxIdleConns(6) // two are kept by default, and every other one is opened and closed again for a single question
 	if _, err = db.Exec(schema + changes); err == nil {
 		err = addColumns(db)
 	}
@@ -93,10 +107,10 @@ func openStore(dir string) (*archive, error) {
 		_, err = db.Exec(manageSchema)
 	}
 	if err != nil {
-		_ = db.Close()
+		_, _ = db.Close(), sure.Close()
 		return nil, fmt.Errorf("could not prepare the database: %w", err)
 	}
-	return &archive{db: db}, nil
+	return &archive{db: db, sure: sure}, nil
 }
 
 // What came after 0.1.0. A phone that is updated keeps its database, so every column is added on its own.
@@ -141,8 +155,8 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_messages", "about", "TEXT NOT NULL DEFAULT ''"}, // whether the answer is to a note, a story or a post
 	{"orbit_messages", "thumb", "TEXT NOT NULL DEFAULT ''"},
 	{"orbit_messages", "edited", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_chats", "told_to", "INTEGER NOT NULL DEFAULT 0"}, // up to where Facebook knows that it was read
-	{"orbit_chats", "news", "INTEGER NOT NULL DEFAULT 0"},    // see unread.go
+	{"orbit_chats", "told_to", "INTEGER NOT NULL DEFAULT 0"},     // up to where Facebook knows that it was read
+	{"orbit_chats", "news", "INTEGER NOT NULL DEFAULT 0"},        // see unread.go
 	{"orbit_chats", "unread_mark", "INTEGER NOT NULL DEFAULT 0"}, // how far it had come when the person marked it as unread
 	{"orbit_chats", "archived_at", "INTEGER NOT NULL DEFAULT 0"}, // the same for the archive, see manage.go
 	{"orbit_chats", "left_at", "INTEGER NOT NULL DEFAULT 0"},     // when the person left this group
@@ -161,11 +175,6 @@ INSERT OR IGNORE INTO orbit_notes VALUES ('pictures again', '1');
 -- Up to 0.3.1 reactions were left out.
 UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'reactions again');
 INSERT OR IGNORE INTO orbit_notes VALUES ('reactions again', '1');
--- Up to 0.11.0 a picture that Facebook had named twice was shown twice.
-DELETE FROM orbit_messages WHERE instr(id, '#') > 0 AND url LIKE 'http%' AND EXISTS (SELECT 1 FROM orbit_messages o WHERE o.chat = orbit_messages.chat
-	AND o.id = substr(orbit_messages.id, 1, instr(orbit_messages.id, '#') - 1) AND substr(o.url, 1, instr(o.url || '?', '?')) = substr(orbit_messages.url, 1, instr(orbit_messages.url || '?', '?')));
--- Up to 0.10.0 the thumb was shown as the sticker that it is for Facebook.
-UPDATE orbit_messages SET kind = 'Text', text = '👍', url = '' WHERE kind = 'Sticker' AND (url LIKE '%39178562_1505197616293642%' OR url LIKE '%369239%');
 -- Up to 0.9.0 cards had no words.
 UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'cards again')
 	AND id IN (SELECT chat FROM orbit_messages WHERE kind = 'Link' AND text = '');
@@ -181,6 +190,24 @@ INSERT OR IGNORE INTO orbit_notes VALUES ('answers again', '1');
 -- Up to 0.8.0 a detour was taken for the address of a picture.
 UPDATE orbit_people SET detour = picture, picture = '', asked = 0 WHERE picture LIKE '/%';
 UPDATE orbit_chats SET detour = picture, picture = '' WHERE picture LIKE '/%';`
+
+// tidied goes through all messages, so it is done once and not at every start.
+const tidied = `
+-- Up to 0.11.0 a picture that Facebook had named twice was shown twice.
+DELETE FROM orbit_messages WHERE instr(id, '#') > 0 AND url LIKE 'http%' AND EXISTS (SELECT 1 FROM orbit_messages o WHERE o.chat = orbit_messages.chat
+	AND o.id = substr(orbit_messages.id, 1, instr(orbit_messages.id, '#') - 1) AND substr(o.url, 1, instr(o.url || '?', '?')) = substr(orbit_messages.url, 1, instr(orbit_messages.url || '?', '?')));
+-- Up to 0.10.0 the thumb was shown as the sticker that it is for Facebook.
+UPDATE orbit_messages SET kind = 'Text', text = '👍', url = '' WHERE kind = 'Sticker' AND (url LIKE '%39178562_1505197616293642%' OR url LIKE '%369239%');`
+
+func (s *archive) tidyOnce() error {
+	if s.note("tidied") != "" {
+		return nil
+	}
+	if _, err := s.db.Exec(tidied); err != nil {
+		return err
+	}
+	return s.setNote("tidied", "1")
+}
 
 func addColumns(db *sql.DB) error {
 	for _, c := range laterColumns {
@@ -235,6 +262,7 @@ type message struct {
 	details
 	// Reactions that came along out of the history, by person.
 	Reactions map[int64]string
+	reactedAt map[int64]int64
 	Edited    int64 // when the words were last changed, in an encrypted chat
 	Past      bool  // it comes from an old page or out of the backup, see unread.go
 	mentioned []string
@@ -273,14 +301,14 @@ func put(tx *sql.Tx, self int64, m message) error {
 	}
 	if m.OTID != "" && m.Sender == self {
 		m.details.inherit(tx, m.Chat, m.OTID, m.ID)
-		if _, err := tx.Exec(`DELETE FROM orbit_messages WHERE chat = ? AND otid = ? AND id <> ?`, m.Chat, m.OTID, m.ID); err != nil {
+		if _, err := tx.Exec(`DELETE FROM orbit_messages WHERE chat = ? AND otid = ? AND otid <> '' AND id <> ?`, m.Chat, m.OTID, m.ID); err != nil {
 			return err
 		}
 	}
 	_, err = tx.Exec(`
 		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height, quote, link, reply_id, reply_sender, reply_text, reply_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (chat, id) DO UPDATE SET
-			ts = excluded.ts, kind = excluded.kind, text = excluded.text,
+			ts = CASE WHEN ts / 1000 = excluded.ts / 1000 THEN ts ELSE excluded.ts END, kind = excluded.kind, text = excluded.text,
 			url = CASE WHEN excluded.kind = 'Text' THEN excluded.url WHEN excluded.url = '' THEN url ELSE excluded.url END,
 			link = CASE WHEN excluded.link = '' THEN link ELSE excluded.link END,
 			quote = CASE WHEN excluded.quote = '' THEN quote ELSE excluded.quote END,
@@ -293,6 +321,12 @@ func put(tx *sql.Tx, self int64, m message) error {
 	if err != nil {
 		return err
 	}
+	if m.Kind == kindUnsent {
+		if err = erase(tx, m.Chat, m.ID); err != nil {
+			return err
+		}
+		return arrived(tx, self, m)
+	}
 	if _, err = tx.Exec(`UPDATE orbit_messages SET edited = ? WHERE chat = ? AND id = ?`, m.Edited, m.Chat, m.ID); err != nil {
 		return err
 	}
@@ -303,7 +337,12 @@ func put(tx *sql.Tx, self int64, m message) error {
 		return err
 	}
 	for person, emoji := range m.Reactions {
-		if err = react(tx, m.Chat, m.ID, person, emoji, m.TS); err != nil {
+		at := max(m.reactedAt[person], m.TS)
+		var known int64 // the backup lags behind what came in live
+		if tx.QueryRow(`SELECT ts FROM orbit_reactions WHERE chat = ? AND id = ? AND person = ?`, m.Chat, m.ID, person).Scan(&known) == nil && known/1000 > at/1000 {
+			continue
+		}
+		if err = react(tx, m.Chat, m.ID, person, emoji, at); err != nil {
 			return err
 		}
 	}
@@ -335,8 +374,15 @@ func ensureChat(tx *sql.Tx, id int64, kind table.ThreadType) error {
 	return err
 }
 
-func (s *archive) write(do func(tx *sql.Tx) error) error {
-	tx, err := s.db.Begin()
+func (s *archive) shut() { _, _ = s.sure.Close(), s.db.Close() }
+
+func (s *archive) write(do func(tx *sql.Tx) error) error { return within(s.db, do) }
+
+// writeForGood is for what is delivered only once.
+func (s *archive) writeForGood(do func(tx *sql.Tx) error) error { return within(s.sure, do) }
+
+func within(db *sql.DB, do func(tx *sql.Tx) error) error {
+	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
@@ -348,12 +394,34 @@ func (s *archive) write(do func(tx *sql.Tx) error) error {
 }
 
 func (s *archive) putMessage(m message, kind table.ThreadType) error {
-	return s.write(func(tx *sql.Tx) error {
-		if err := ensureChat(tx, m.Chat, kind); err != nil {
-			return err
+	return s.write(func(tx *sql.Tx) error { return s.putInto(tx, m, kind) })
+}
+
+// putForGood is putMessage for what is delivered only once. When it returns, not even an empty battery can take it away.
+func (s *archive) putForGood(m message, kind table.ThreadType) error {
+	return s.writeForGood(func(tx *sql.Tx) error { return s.putInto(tx, m, kind) })
+}
+
+// putAll stores a page out of the past in one go. Each message on its own would keep the live ones waiting.
+func (s *archive) putAll(list []message, kind table.ThreadType) (stored int, err error) {
+	err = s.write(func(tx *sql.Tx) error {
+		for _, m := range list {
+			if err := s.putInto(tx, m, kind); err == nil {
+				stored++
+			} else if !errors.Is(err, errNotTheirs) {
+				return err
+			}
 		}
-		return put(tx, s.self, m)
+		return nil
 	})
+	return
+}
+
+func (s *archive) putInto(tx *sql.Tx, m message, kind table.ThreadType) error {
+	if err := ensureChat(tx, m.Chat, kind); err != nil {
+		return err
+	}
+	return put(tx, s.self, m)
 }
 
 // settle ends the sending of a message, with the ID that Facebook gave it if there is one.

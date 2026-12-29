@@ -45,6 +45,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -79,6 +81,9 @@ import io.github.ducanhdz208.orbit.ui.parts.TopEdge
 import io.github.ducanhdz208.orbit.ui.theme.Ground
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import io.github.ducanhdz208.orbit.ui.parts.LocalPage
+import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
+import io.github.ducanhdz208.orbit.ui.parts.rememberFromWindow
 
 /** The room that the floating bar takes at the bottom, without the edge of the screen. */
 val BarRoom = 84.dp
@@ -87,6 +92,7 @@ val BarRoom = 84.dp
 @Composable
 fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     val page = rememberLayerBackdrop()
+    val window = rememberFromWindow(page)
     val saved = rememberSaveableStateHolder()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // The bar watches this reader for changes, so it has to stay the same object on every recomposition.
@@ -94,6 +100,9 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     val selected = remember { { current } }
     var searching by rememberSaveable { mutableStateOf(false) }
     var asideOpen by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var meeting by remember { mutableStateOf(false) }
     val words = rememberTextFieldState()
     val stopSearching = {
         searching = false
@@ -123,7 +132,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                 },
                 label = "tabs",
             ) { shown ->
-                CompositionLocalProvider(LocalFlight provides flight.takeIf { shown == destination }) {
+                CompositionLocalProvider(LocalFlight provides flight.takeIf { shown == destination }, LocalPage provides window) {
                     when (shown) {
                         -1 -> SearchPage(found.orEmpty(), words.text.toString(), chats.orEmpty(), Modifier.imePadding()) {
                             stopSearching()
@@ -131,7 +140,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                         }
                         else -> saved.SaveableStateProvider(shown) {
                             when (shown) {
-                                0 -> ChatsPage(chats, onShowAside = { asideOpen = true }, onOpen = onOpen)
+                                0 -> ChatsPage(chats, onShowAside = { asideOpen = true }, onNew = { meeting = true }, onOpen = onOpen)
                                 1 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
                                 else -> YouPage()
                             }
@@ -167,9 +176,15 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                 }
             }
         }
-        if (tab == 0 && !searching) {
+        if (tab == 0 && !searching) CompositionLocalProvider(LocalUnder provides page) {
             AsideSheet(here && asideOpen, { asideOpen = false }) { chat ->
                 asideOpen = false
+                onOpen(chat)
+            }
+            NewChatSheet(here && meeting, { meeting = false }) { chat ->
+                meeting = false
+                focus.clearFocus()
+                keyboard?.hide()
                 onOpen(chat)
             }
         }

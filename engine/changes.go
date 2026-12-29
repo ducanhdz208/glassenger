@@ -41,10 +41,10 @@ func takeBack(tx *sql.Tx, chat int64, id string, sender, at int64) error {
 // erase leaves nothing of a message but the fact that there was one.
 func erase(tx *sql.Tx, chat int64, id string) error {
 	for _, query := range []string{
-		`DELETE FROM orbit_media WHERE chat = ?1 AND (id = ?2 OR substr(id, 1, length(?2) + 1) = ?2 || '#')`,
-		`DELETE FROM orbit_messages WHERE chat = ?1 AND substr(id, 1, length(?2) + 1) = ?2 || '#'`, // more pictures of the same message
+		`DELETE FROM orbit_media WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$')`,
+		`DELETE FROM orbit_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$'`, // more pictures of the same message: the sign $ follows on #
 		`DELETE FROM orbit_reactions WHERE chat = ?1 AND id = ?2`,
-		`UPDATE orbit_messages SET kind = '` + kindUnsent + `', text = '', url = '', link = '', quote = '', about = '', thumb = '', reply_id = '', reply_sender = '', reply_text = '',
+		`UPDATE orbit_messages SET kind = '` + kindUnsent + `', text = '', url = '', link = '', quote = '', about = '', thumb = '', reply_id = '', reply_sender = '', reply_text = '', reply_url = '',
 			width = 0, height = 0 WHERE chat = ?1 AND id = ?2`,
 	} {
 		if _, err := tx.Exec(query, chat, id); err != nil {
@@ -126,7 +126,7 @@ func (m message) takenBack() message {
 // alter does something to an encrypted message for the one who sent news about it. What they may not do is not done, and not asked for again.
 func (e *Engine) alter(info waTypes.MessageInfo, do func(tx *sql.Tx) error) bool {
 	e.writing.Lock()
-	err := e.store.write(do)
+	err := e.store.writeForGood(do)
 	e.writing.Unlock()
 	return e.told(info, err)
 }
