@@ -181,6 +181,7 @@ class CallActivity : ComponentActivity() {
         if (!was.incoming) sounds?.waits()
         camera = callee.video && has(Manifest.permission.CAMERA)
         line.camera(camera)
+        line.tune { sounds?.learn(it) }
         line.answer()
         line.show(stage, ::read, ::over)
     }
@@ -365,6 +366,7 @@ class CallActivity : ComponentActivity() {
         fun call(context: Context, chat: Chat, video: Boolean) {
             val app = context.orbit
             val callee = callee(context, chat, video)
+            app.headStart.remember(callee)
             app.headStart.end(after = 60_000) // the call says when it has the page; Android may ask for the microphone first
             app.scope.launch(Dispatchers.Main) {
                 val ended = CallProcess.clear(app, callee.account)

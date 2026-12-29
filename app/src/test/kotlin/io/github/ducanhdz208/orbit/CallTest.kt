@@ -11,6 +11,7 @@ import io.github.ducanhdz208.orbit.call.Errand.Fate
 import io.github.ducanhdz208.orbit.call.CallPage.Door
 import io.github.ducanhdz208.orbit.call.CallPage.Phase
 import io.github.ducanhdz208.orbit.call.CallPage.Sight
+import io.github.ducanhdz208.orbit.call.HeadStart
 import io.github.ducanhdz208.orbit.call.Opener
 import io.github.ducanhdz208.orbit.call.Opener.Move
 import io.github.ducanhdz208.orbit.call.Pulse
@@ -94,16 +95,6 @@ class CallTest {
     }
 
     @Test
-    fun `a call that is led to the other address comes back, and nothing else does`() {
-        val led = "https://web.facebook.com/groupcall/ROOM:/?call_id=5&nonce=ab"
-        assertEquals("https://www.facebook.com/groupcall/ROOM:/?call_id=5&nonce=ab&_rdc=1&_rdr", CallPage.home(led))
-        assertEquals("https://www.facebook.com/groupcall/ROOM:/?call_id=5&_rdc=1&_rdr", CallPage.home("https://web.facebook.com/groupcall/ROOM:/?call_id=5&_rdc=1&_rdr"))
-        assertNull(CallPage.home("https://www.facebook.com/groupcall/ROOM:/?call_id=5"))
-        assertNull("a login or a check stays where it is", CallPage.home("https://web.facebook.com/checkpoint/?next=groupcall/"))
-        assertNull(CallPage.home("https://web.facebook.com.evil.com/groupcall/ROOM:/"))
-    }
-
-    @Test
     fun `the button of a chat is the one that calls, not an older call`() {
         fun fits(tap: CallPage.Tap, label: String) = Regex("^(${tap.label})$", RegexOption.IGNORE_CASE).matches(label)
         for (label in listOf("Start a voice call", "Voice call", "Audio call", "Bắt đầu cuộc gọi thoại", "Gọi thoại")) assertTrue(label, fits(CallPage.Tap.DIAL, label) && !fits(CallPage.Tap.DIAL_VIDEO, label))
@@ -156,9 +147,13 @@ class CallTest {
         assertEquals("not allowed: something else", CallPage.mishap("Permissions policy violation: mai is not allowed in this document."))
         assertEquals("SecurityError", CallPage.mishap("Uncaught SecurityError: Failed to read the 'localStorage' property from 'Window'"))
         assertNull(CallPage.mishap("Mai Phạm is not here"))
-        assertEquals("", CallPage.terms("Mai Phạm is not here, 0912345678"))
         assertEquals("invariant 18600", CallPage.mishap("Uncaught Error: Minified invariant #18600; Mai"))
-        assertEquals("e2ee device failed", CallPage.terms("Mai Phạm: E2EE device keyless failed 0912345678").replace(" keys", ""))
+        assertEquals("…", CallPage.masked("Mai Phạm 0912345678"))
+        assertEquals("ErrorUtils caught an error … find thread for … in ZenonCallsManager code 1357", CallPage.masked("ErrorUtils caught an error: Couldst find thread for Mai Phạm 100012345678901 in ZenonCallsManager, code 1357"))
+        assertEquals("no year, no price", "… in …", CallPage.masked("Mai1 in 2024 https://a.b/c"))
+        assertEquals("search chats", CallPage.known("Search chats"))
+        assertNull(CallPage.known("Chat with Mai"))
+        assertNull(CallPage.known("Mai"))
     }
 
     private val open = Door(ready = true, taken = true, free = true, x = 0.5f, y = 1f)
@@ -260,6 +255,38 @@ class CallTest {
             assertTrue(all.maxOf { kotlin.math.abs(it.toInt()) } in 8_000..10_000)
             assertTrue("a jump", (1 until all.size).all { kotlin.math.abs(all[it] - all[it - 1]) < 4_000 })
         }
+    }
+
+    @Test
+    fun `a press that brings a mistake and nothing else is not repeated`() {
+        val opener = Opener(0, true, presses = 2)
+        val done = ArrayList<Pair<Long, Move>>()
+        for (now in 200L..10_000L step 200) {
+            val move = opener.next(Sight(open), now, moaned = if (opener.pressed > 0) 700 else 0)
+            if (move != Move.WAIT) done += now to move
+            if (move == Move.GIVE_UP) break
+        }
+        assertEquals(listOf(Move.CLICK, Move.GIVE_UP), done.map { it.second })
+        assertTrue(done.toString(), done[1].first - done[0].first < 2_000)
+        val early = Opener(0, true, presses = 2)
+        assertTrue("a mistake from before the press says nothing", (200L..3_800L step 200).map { early.next(Sight(open), it, moaned = 100) }.contains(Move.FINGER))
+    }
+
+    @Test
+    fun `a call is prepared on a guess only for somebody who was called lately, and not often`() {
+        val day = 86_400_000L
+        val now = 100 * day
+        assertTrue(HeadStart.likely(now - day, 0, now))
+        assertFalse("never called", HeadStart.likely(0, 0, now))
+        assertFalse("long ago", HeadStart.likely(now - 31 * day, 0, now))
+        assertFalse("just guessed", HeadStart.likely(now - day, now - 60_000, now))
+    }
+
+    @Test
+    fun `the page's ringing is taken only when it is a file`() {
+        assertNull(CallPage.tune("\"\""))
+        assertNull(CallPage.tune("\"" + "A".repeat(300) + "<script>\""))
+        assertEquals(600, CallPage.tune("\"" + java.util.Base64.getEncoder().encodeToString(ByteArray(600)) + "\"")!!.size)
     }
 
     @Test

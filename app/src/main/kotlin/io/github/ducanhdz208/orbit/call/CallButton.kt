@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.RoundedRectangle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.lifecycleScope
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
@@ -41,6 +42,8 @@ import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.parts.LocalPage
 import io.github.ducanhdz208.orbit.ui.parts.pane
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** For a call that Orbit can't make: says why, before Messenger opens. */
 fun callElsewhere(context: Context, chat: Chat) {
@@ -55,7 +58,16 @@ fun CallButton(chat: Chat, page: Backdrop) {
     val palette = LocalPalette.current
     var open by remember { mutableStateOf(false) }
     val own = CallActivity.canCall(context, chat)
-    DisposableEffect(chat.id) { onDispose { if (open) context.orbit.headStart.end() } }
+    if (own) LifecycleResumeEffect(chat.id) {
+        val waits = lifecycleScope.launch {
+            delay(1_200) // whoever only looks in calls nobody
+            context.orbit.headStart.guess(chat)
+        }
+        onPauseOrDispose {
+            waits.cancel()
+            context.orbit.headStart.leave()
+        }
+    }
     Box {
         LiquidButton(
             {
@@ -69,7 +81,7 @@ fun CallButton(chat: Chat, page: Backdrop) {
         val place = with(LocalDensity.current) { remember { Corner(right = true, below = true, gap = -(4.dp.roundToPx())) } }
         val close = {
             open = false
-            context.orbit.headStart.end(after = 2_000) // for a finger that missed
+            context.orbit.headStart.end(after = 60_000) // it is there now, and may be wanted after all
         }
         Pop(open, close, place, TransformOrigin(0.92f, 0f)) {
             Column(

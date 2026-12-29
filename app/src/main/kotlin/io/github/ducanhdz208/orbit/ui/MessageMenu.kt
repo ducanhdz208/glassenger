@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -82,17 +83,17 @@ import io.github.ducanhdz208.orbit.core.search
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
-import io.github.ducanhdz208.orbit.ui.parts.Orb
 import io.github.ducanhdz208.orbit.ui.parts.Lift
 import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
+import io.github.ducanhdz208.orbit.ui.parts.Orb
+import io.github.ducanhdz208.orbit.ui.parts.SmallButton
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.pane
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import io.github.ducanhdz208.orbit.ui.parts.SmallButton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Snapshot of the exact bubble being lifted on long-press, including its already-resolved media address. [room] is what its reactions
@@ -410,12 +411,12 @@ fun ForwardSheet(
     val target = remember { mutableStateOf(message) }.apply { if (message != null) value = message }.value
     val sent = remember(target?.id) { mutableStateMapOf<String, String>() } // chatId -> "sending" | "sent" | error
 
-    SheetOver(message != null, onClose) {
+    SheetOver(message != null, onClose, stretches = true) {
         if (target == null) return@SheetOver
         val query = rememberTextFieldState()
         val found = remember(chats, query.text.toString()) { search(chats.orEmpty(), query.text.toString()) }
         Column(
-            Modifier.fillMaxWidth().imePadding().padding(top = 14.dp, bottom = 12.dp),
+            Modifier.fillMaxWidth().weight(1f).padding(top = 14.dp),
             Arrangement.spacedBy(10.dp),
         ) {
             Text("Forward to", Modifier.padding(horizontal = 20.dp), Type.headline)
@@ -430,8 +431,8 @@ fun ForwardSheet(
                     lineLimits = TextFieldLineLimits.SingleLine,
                 )
             }
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-                items(found.take(30), { it.id }) { chat ->
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+                items(found, { it.id }) { chat ->
                     val status = sent[chat.id]
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 6.dp),

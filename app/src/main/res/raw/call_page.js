@@ -39,6 +39,19 @@
 
   // Orbit rings with a sound of its own, where the call is heard. The page's files are silent, the other person never is.
   var heard = [], play = HTMLMediaElement.prototype.play;
+  // The one that goes on and on is what Messenger plays while it rings over there. Orbit plays it itself, where the call is heard.
+  var tune = '', asked = '';
+  function sung(one) {
+    var from = one.currentSrc || one.src;
+    if (!from || one.srcObject || asked === from || !(one.loop || one.duration > 2)) return;
+    asked = from;
+    fetch(from).then(function (answer) { return answer.blob(); }).then(function (file) {
+      if (file.size > 3000000) return;
+      var reader = new FileReader();
+      reader.onload = function () { tune = String(reader.result).split(',')[1] || ''; };
+      reader.readAsDataURL(file);
+    }).catch(function () {});
+  }
   function hush(one) {
     if (one.srcObject) { if (one.orbitHushed) { one.orbitHushed = false; one.muted = false; } }
     else if (!one.muted) { one.orbitHushed = true; one.muted = true; }
@@ -47,6 +60,7 @@
     if (this instanceof HTMLAudioElement) {
       if (heard.indexOf(this) < 0) heard.push(this);
       hush(this);
+      sung(this);
     }
     return play.apply(this, arguments);
   };
@@ -103,11 +117,12 @@
     look: function (said, name, asked) {
       var all = buttons(), at = function (name, asked) { return find(all, said[name], asked); }, start = at('start'), rings = at('accept', true);
       heard.concat([].slice.call(document.querySelectorAll('audio'))).forEach(hush);
-      var signs = [], strange = 0;
+      if (!name) heard.forEach(function (one) { if (!one.paused) sung(one); });
+      var signs = [], strange = 0, labels = [];
       all.forEach(function (one) {
         var words = label(one), known = false;
         for (var name in said.signs) if (said.signs[name].test(words)) { known = true; if (signs.indexOf(name) < 0) signs.push(name); }
-        if (!known && size(one)) strange++;
+        if (!known && size(one)) { strange++; if (one.getAttribute('aria-label') && labels.length < 40) labels.push(words.slice(0, 41)); }
       });
       return {
         start: !!start, end: !!at('end'), redial: !!at('redial'), rings: !!rings,
@@ -119,9 +134,10 @@
         door: door(name ? at(name, asked) : start), aside: !!aside(all, said),
         live: calls.filter(function (call) { return call.connectionState !== 'closed'; }).length, states: states(), mic: mic,
         host: location.hostname, lang: document.documentElement.lang || '', loaded: document.readyState === 'complete', fetched: fetched(),
-        dialogs: document.querySelectorAll('[role=dialog],[role=alertdialog]').length, signs: signs, strange: strange
+        dialogs: document.querySelectorAll('[role=dialog],[role=alertdialog]').length, signs: signs, strange: strange, labels: labels, tune: !!tune
       };
     },
+    tune: function () { return tune; },
     tap: function (said, asked) {
       var one = find(buttons(), said, asked);
       if (one) { if (one.scrollIntoViewIfNeeded) one.scrollIntoViewIfNeeded(); one.click(); }

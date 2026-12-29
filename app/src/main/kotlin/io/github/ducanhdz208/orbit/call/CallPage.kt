@@ -60,7 +60,7 @@ object CallPage {
     data class Sight(
         val door: Door? = null, val aside: Boolean = false, val live: Int = 0, val asked: Int = 0, val given: Int = 0, val refused: Int = 0, val why: String = "", val host: String = "", val lang: String = "",
         val loaded: Boolean = false, val dialogs: Int = 0, val strange: Int = 0, val signs: List<String> = emptyList(), val states: List<String> = emptyList(), val fetched: Int = 0,
-        val says: List<String> = emptyList(),
+        val says: List<String> = emptyList(), val others: List<String> = emptyList(), val tune: Boolean = false,
     )
 
     /** What the page shows. [known] is whether it said anything, [end] whether it has the button to hang up, and [on] whether a connection stands. */
@@ -101,18 +101,8 @@ object CallPage {
     ): String {
         require(isAccount(peer))
         val url = HOME + "groupcall/ROOM:/?call_id=$call&has_video=$video&initialize_video=$video&is_e2ee_mandated=true&nonce=$nonce" +
-            "&peer_id=$peer&referrer_context=zenon_precall&thread_type=15&use_joining_context=true&users_to_ring%5B0%5D=$peer&use_www=true&locale=en_US"
+            "&peer_id=$peer&referrer_context=zenon_precall&thread_type=15&use_joining_context=true&users_to_ring%5B0%5D=$peer&locale=en_US"
         return "<!DOCTYPE html><body bgcolor=black><script>${seedE2ee(nonce)};location.replace('$url')</script>"
-    }
-
-    /**
-     * The same call at Facebook's usual address, when it leads to the other one, or null for any other page. What the page keeps for encrypted
-     * calls belongs to one address only: at the other it is a device that nobody knows. The mark at the end is Facebook's own, for somebody
-     * who was led on already.
-     */
-    fun home(url: String): String? {
-        if (!url.startsWith(WEB + "groupcall/")) return null
-        return HOME + url.removePrefix(WEB) + if (Regex("[?&]_rdr(&|$)").containsMatchIn(url)) "" else (if ('?' in url) "&" else "?") + "_rdc=1&_rdr"
     }
 
     /** Messenger's own page, where a call rings. It answers, and opens the call page itself in a second window, as it does for a call from there. */
@@ -220,6 +210,7 @@ object CallPage {
             place(page.optString("host")), page.optString("lang").lowercase().take(2).takeIf { it.length == 2 && it.all { c -> c in 'a'..'z' } }.orEmpty(), page.optBoolean("loaded"),
             page.optInt("dialogs"), page.optInt("strange"), (0 until (signs?.length() ?: 0)).map { signs!!.optString(it) }.filter { it in known }.distinct(),
             STATES.filter { states.optInt(it) > 0 }.map { "${states.optInt(it)} $it" }, page.optInt("fetched"),
+            others = page.optJSONArray("labels")?.let { all -> (0 until all.length()).mapNotNull { known(all.optString(it)) }.distinct().take(8) }.orEmpty(), tune = page.optBoolean("tune"),
         )
     }
 
@@ -236,7 +227,7 @@ object CallPage {
     /** What a page that does not get on looks like, for the technical log. Never a word of the page itself. */
     fun tells(sight: Sight): String = listOfNotNull(
         "on ${sight.host.ifEmpty { "nothing" }}" + (if (sight.lang.isEmpty()) "" else " in ${sight.lang}") + if (sight.loaded) "" else ", still loading",
-        "buttons: ${sight.signs.joinToString(" ").ifEmpty { "none known" }} and ${sight.strange} others",
+        "buttons: ${sight.signs.joinToString(" ").ifEmpty { "none known" }} and ${sight.strange} others" + if (sight.others.isEmpty()) "" else sight.others.joinToString(", ", " (", ")"),
         sight.door?.let { door ->
             "the button is " + listOfNotNull(if (door.ready) "ready" else "off", if (door.taken) null else "not taken by the scripts yet", if (door.free) null else "covered").joinToString(", ")
         },
@@ -265,14 +256,45 @@ object CallPage {
 
     private val INVARIANT = Regex("invariant[^#]{0,40}#(\\d{1,8})", RegexOption.IGNORE_CASE)
 
-    /** Of a mistake of no known kind only these words are told: they are from the page's program, and none can be a name or something said. */
-    private val TERMS = listOf(
-        "call id already exists", "already exists", "e2ee", "encryption", "identity", "device", "keys", "server state", "signaling", "gateway", "join", "ring", "offer", "sdp", "ice", "media", "track", "codec", "peer", "participant",
-        "conference", "room", "thread", "window", "opener", "popup", "iframe", "origin", "cookie", "storage", "indexeddb", "worker", "sharedworker", "serviceworker", "wasm", "script", "module", "bootloader", "graphql", "mutation", "payload",
-        "socket", "network", "timeout", "timed out", "expired", "rate limit", "not supported", "unsupported", "undefined", "null", "denied", "blocked", "refused", "unauthorized", "forbidden", "invalid", "failed", "abort", "audio", "sink", "play()", "autoplay",
-    ).map { it to Regex("(?<![a-z])" + Regex.escape(it), RegexOption.IGNORE_CASE) }
+    /** Words of a program and its buttons, none of which can be a name. Everything else is left out of the log. */
+    private val PLAIN = (
+        "a an and are as at be by can cannot can't could did do does doesn't during either empty for from had has have if in into is it its missing must never no not of on only or out should than that the there this to too unless until was were when while will with without would your " +
+            "abort aborted accept access account action active actor add already another api app argument array async attempt audio await bad block blocked browser buffer bundle button call caller calling calls camera cancelled cannot caught chat chats check chrome client close closed code component conference config connect connected connection context continue conversation conversations create created creating " +
+            "data database decrypt default define defined denied description device devices different disabled disconnected duplicate enable enabled encrypt encrypted encryption end ended endpoint error errors exception exist exists expected expired failed failure fatal feature fetch file find found function gateway generate get given got group handle handler history id identity ids ignored index info information init initialize initialized input internal " +
+            "invalid invariant invite join joining json key keys language leave length level link load loaded loading local lock log login logged mandated media menu message messages method microphone missing mode module more mute mutation name navigation network new nonce nonfatal null number object offer open opened operation option options origin other page parameter params parse participant participants peer pending permission person phone pin platform play policy " +
+            "popup port possible primary product profile promise properties property protocol provided provider query queue read reading ready reason receive received recipient record reject rejected remote render request requested require required requires requiring resolve resource response restore result retry return returned ring room route run script sdk search secure see send sending server service session set settings setup signaling start started starting state status stop storage store stream string " +
+            "subscribe subsequent success supported sync table task thread threads thrown time timed timeout token track transaction transport try trying type types unable unavailable uncaught undefined unexpected unhandled unknown unload unmute unsupported update url use user users valid value values version video view voice wait waiting warning wasm web window worker write wrong yet"
+        ).split(' ').toSet()
+    private val PROGRAM = Regex("(Zenon|RTWeb|RTC|MAW|MWE|MWX|MWP|E2ee|E2EE|Comet|Relay|GraphQL|Multiway|Signaling|FrameEncryption|IndexedDB|ErrorUtils|DOMException|Promise)[A-Za-z0-9_]{0,40}|[a-z]{2,12}(?:E2ee|E2EE|Id|ID|Key|Error|State|Manager)[A-Za-z]{0,20}")
+    private val NUMBERED = setOf("error", "code", "status", "invariant", "#")
 
-    fun terms(message: String): String = TERMS.filter { it.second.containsMatchIn(message) }.take(7).joinToString(" ") { it.first }
+    /** A complaint of the page with everything taken out that is not from its program, for the log. */
+    fun masked(message: String): String {
+        val told = StringBuilder()
+        var last = ""
+        for (word in Regex("https?:\\S+|#|[\\p{L}\\p{N}_]+(?:'[a-z]+)?").findAll(message.take(600).replace('\u2019', '\'')).map { it.value }) {
+            val fits = word.lowercase() in PLAIN || PROGRAM.matches(word) || word.length <= 6 && word.all { it in '0'..'9' } && last in NUMBERED || word == "#"
+            val next = if (fits) word else "…"
+            last = word.lowercase()
+            if (next == "…" && told.endsWith("…")) continue
+            if (told.length + next.length > 170) break
+            if (told.isNotEmpty() && !told.endsWith("#")) told.append(' ')
+            told.append(next)
+        }
+        return told.toString()
+    }
+
+    /** The label of a button, if it is nothing but such words. */
+    fun known(label: String): String? = label.trim().lowercase().takeIf { it.length in 2..40 && it.split(' ').all { word -> word in PLAIN } }
+
+    /** The page's own sound of a phone that rings, as `call_page.js` hands it over: what kind of file, and what is in it. */
+    fun tune(json: String?): ByteArray? {
+        val said = Regex("\"([A-Za-z0-9+/]{200,}={0,2})\"").matchEntire(json.orEmpty())?.groupValues?.get(1) ?: return null
+        return runCatching { java.util.Base64.getDecoder().decode(said) }.getOrNull()?.takeIf { it.size in 500..3_000_000 }
+    }
+
+    /** Asks for that sound. Until it is there the answer is nothing. */
+    const val TUNE = "window.orbitPage?orbitPage.tune():''"
 
     /** What kind of mistake the page complains of, or null when it is of no known kind. */
     fun mishap(message: String): String? {

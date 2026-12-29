@@ -1,15 +1,10 @@
 package io.github.ducanhdz208.orbit.ui
 
-import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalDensity
-import io.github.ducanhdz208.orbit.ui.parts.Segments
-import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -25,19 +20,24 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -55,9 +55,11 @@ import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -77,20 +79,29 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
@@ -101,22 +112,26 @@ import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.LiveOrb
+import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
 import io.github.ducanhdz208.orbit.ui.parts.Orb
+import io.github.ducanhdz208.orbit.ui.parts.Segments
+import io.github.ducanhdz208.orbit.ui.parts.SmallButton
 import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.parts.pane
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import io.github.ducanhdz208.orbit.ui.parts.rememberNow
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Tint
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
-import io.github.ducanhdz208.orbit.ui.parts.pane
-import com.kyant.backdrop.Backdrop
-import io.github.ducanhdz208.orbit.ui.parts.SmallButton
 
 /** What is open about notes. */
 sealed interface NotePage {
@@ -209,13 +224,13 @@ fun NotePages(page: NotePage?, chats: List<Chat>, onShow: (NotePage?) -> Unit, o
 
 /** A sheet above everything, with the rest in the dark. */
 @Composable
-fun SheetOver(shown: Boolean, onClose: () -> Unit, back: Boolean = true, behind: Backdrop? = LocalUnder.current, content: @Composable ColumnScope.() -> Unit) {
+fun SheetOver(shown: Boolean, onClose: () -> Unit, back: Boolean = true, behind: Backdrop? = LocalUnder.current, stretches: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     if (back) BackHandler(shown, onClose)
     AnimatedVisibility(shown, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (behind == null) 0.5f else 0.38f)).clickable(null, null, onClickLabel = "Close", onClick = onClose))
     }
     AnimatedVisibility(shown, enter = slideInVertically(spring(0.86f, 420f)) { it }, exit = slideOutVertically(spring(1f, 600f)) { it }) {
-        Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { Sheet(onClose, behind, content) }
+        Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { if (stretches) TallSheet(onClose, behind, content) else Sheet(onClose, behind, content) }
     }
 }
 
@@ -235,6 +250,107 @@ private fun Sheet(onClose: () -> Unit, behind: Backdrop?, content: @Composable C
                 rememberDraggableState { by -> scope.launch { pulled.snapTo((pulled.value + by).coerceAtLeast(0f)) } }, Orientation.Vertical,
                 onDragStopped = { speed -> if (pulled.value > 320f || speed > 1400f) onClose() else pulled.animateTo(0f, spring(0.85f, 500f)) },
             ).pointerInput(Unit) { detectTapGestures {} }.imePadding().navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.padding(top = 9.dp).size(36.dp, 5.dp).clip(CircleShape).background(palette.track))
+        content()
+    }
+}
+
+/** How high a [TallSheet] is. [pulled] is how far it was drawn below its lower height, on its way out. */
+private class Stretch {
+    var high by mutableFloatStateOf(0f)
+    var pulled by mutableFloatStateOf(0f)
+    var low = 0f
+    var most = 0f
+
+    /** Follows a finger, down when [by] is more than nothing, and says how much of it was used. */
+    fun drag(by: Float): Float {
+        val risen = if (by < 0) by.coerceAtLeast(-pulled) else 0f
+        pulled += risen
+        val rest = by - risen
+        val was = high
+        high = (high - rest).coerceIn(low, most)
+        val left = rest - (was - high)
+        if (left > 0) pulled += left
+        return if (left > 0) by else risen + (was - high)
+    }
+}
+
+/**
+ * A sheet for a long list: a little more than half of the screen, or nearly all of it when it is drawn up, by its top or by the list. The list
+ * in it takes the room that is left with a weight. It never goes under the clock, also not with the keyboard.
+ */
+@Composable
+private fun TallSheet(onClose: () -> Unit, behind: Backdrop?, content: @Composable ColumnScope.() -> Unit) = BoxWithConstraints(Modifier.fillMaxSize(), Alignment.BottomCenter) {
+    val palette = LocalPalette.current
+    val density = LocalDensity.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val scope = rememberCoroutineScope()
+    val shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)
+    val top = WindowInsets.statusBars.getTop(density) + with(density) { 10.dp.toPx() }
+    val ime = WindowInsets.ime
+    val bars = WindowInsets.navigationBars
+    val whole = constraints.maxHeight.toFloat()
+    val stretch = remember { Stretch() }
+    // What the keyboard takes comes on top, as far as there is room.
+    fun keys() = (ime.getBottom(density) - bars.getBottom(density)).coerceAtLeast(0)
+    remember(whole, top) {
+        val up = stretch.high > stretch.low
+        stretch.low = minOf(whole * 0.58f, whole - top)
+        stretch.most = whole - top
+        stretch.high = if (up) stretch.most else stretch.low
+    }
+    val settling = remember { mutableStateOf<Job?>(null) }
+    val onDone by rememberUpdatedState(onClose)
+    fun settle(speed: Float) {
+        settling.value?.cancel()
+        if (stretch.pulled > 0f && (stretch.pulled > whole * 0.14f || speed > 1_400f)) return onDone()
+        val up = if (kotlin.math.abs(speed) > 700f) speed < 0 else stretch.high > (stretch.low + stretch.most) / 2
+        settling.value = scope.launch {
+            launch { animate(stretch.pulled, 0f, animationSpec = spring(0.85f, 500f)) { at, _ -> stretch.pulled = at.coerceAtLeast(0f) } }
+            animate(stretch.high, if (up) stretch.most else stretch.low, -speed, spring(0.9f, 420f)) { at, _ -> stretch.high = at.coerceIn(stretch.low, stretch.most) }
+        }
+    }
+    val list = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                val follows = available.y < 0 && (stretch.pulled > 0 || stretch.high + keys() < stretch.most)
+                if (!follows) return Offset.Zero
+                settling.value?.cancel()
+                return Offset(0f, stretch.drag(available.y))
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.y <= 0) return Offset.Zero
+                settling.value?.cancel()
+                return Offset(0f, stretch.drag(available.y))
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (stretch.pulled <= 0f && (stretch.high <= stretch.low || stretch.high >= stretch.most)) return Velocity.Zero
+                settle(available.y)
+                return available
+            }
+        }
+    }
+    Column(
+        Modifier.widthIn(max = 640.dp).fillMaxWidth()
+            .layout { measurable, limits ->
+                val height = (stretch.high + keys()).coerceAtMost(stretch.most).roundToInt()
+                val placed = measurable.measure(limits.copy(minHeight = height, maxHeight = height))
+                layout(placed.width, height) { placed.place(0, 0) }
+            }
+            .graphicsLayer { translationY = stretch.pulled }.then(if (behind == null) Modifier.clip(shape).background(palette.sheet) else Modifier.pane(behind, shape, SHEET_VEIL))
+            .draggable(
+                rememberDraggableState { by -> stretch.drag(by) }, Orientation.Vertical,
+                onDragStarted = {
+                    settling.value?.cancel()
+                    keyboard?.hide()
+                },
+                onDragStopped = { speed -> settle(speed) },
+            ).nestedScroll(list).pointerInput(Unit) { detectTapGestures {} }.imePadding().navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.padding(top = 9.dp).size(36.dp, 5.dp).clip(CircleShape).background(palette.track))

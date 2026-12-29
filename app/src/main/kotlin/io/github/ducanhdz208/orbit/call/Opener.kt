@@ -32,7 +32,8 @@ class Opener(private val began: Long, private val clears: Boolean, private val a
     private var stirred = began // when the page last got something more
     private var fetched = 0
 
-    fun next(sight: Sight, now: Long): Move {
+    /** [moaned] is when the page last complained of a mistake: right after a press that did nothing, it will not do more for a second one. */
+    fun next(sight: Sight, now: Long, moaned: Long = 0): Move {
         val door = sight.door
         if (sight.fetched != fetched) {
             fetched = sight.fetched
@@ -53,6 +54,7 @@ class Opener(private val began: Long, private val clears: Boolean, private val a
         }
         if (joined) return Move.GIVE_UP
         if (ready == 0L) ready = now
+        if (pressed == 1 && presses < MOST && moaned > at && now - at > MOANING) return Move.GIVE_UP
         if (pressed == presses) return if (now - at > if (presses < MOST) SOON else LAST) Move.GIVE_UP else Move.WAIT
         val waits = when {
             pressed > 0 -> PAUSES[pressed - 1]
@@ -103,6 +105,7 @@ class Opener(private val began: Long, private val clears: Boolean, private val a
         private const val HEARING = 8_000L // from the microphone to the connection
         private const val READING = 1_500L
         private const val LAST = 5_000L
+        private const val MOANING = 1_200L
         private const val SOON = 2_500L // where there is another way
         private const val LOADING = 45_000L // the first time, all of the page has to come over the mobile network
         private const val GOING = 45_000L // the first call of a phone has to make keys

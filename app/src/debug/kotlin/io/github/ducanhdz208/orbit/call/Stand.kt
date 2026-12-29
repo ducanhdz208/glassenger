@@ -4,13 +4,12 @@ package io.github.ducanhdz208.orbit.call
  * Pages that stand in for Facebook's, for trying out how CallBrowser gets along with one that is late, off, covered or stubborn. The
  * [ways] are words with spaces between them: `late` its scripts come after four seconds, `off` its button is off for as long again, `finger` it
  * only takes real touches, `question` something lies over it, `deaf` it never takes anything, `silent` nobody answers, `slow` it connects late,
- * `eager` it wants the microphone before anybody has called, `web` it leads to Facebook's other address first. Where the
- * page of a call is `deaf` that of the chat can still make one, and with `lost` neither does.
+ * `eager` it wants the microphone before anybody has called, `moans` it complains when it is pressed for nothing. Where the
+ * page of a call is `deaf` that of the chat can still make one, and with `lost` neither does. `shy` a call works only once the chat was open, which has no button.
  */
 object Stand {
     fun page(ways: String, incoming: Boolean, chat: Boolean): String {
-        if (chat && !incoming) return chat(page(if ("lost" in ways) ways else ways.replace("deaf", ""), incoming = false, chat = false), late = "late" in ways)
-        if ("web" in ways) return "<!DOCTYPE html><body><script>console.log('stand: goes to the other address');location.replace('https://web.facebook.com/groupcall/ROOM:/?call_id=1&has_video=false')</script>"
+        if (chat && !incoming) return chat(page(if ("lost" in ways) ways else ways.replace("deaf", ""), incoming = false, chat = false), late = "late" in ways, shy = "shy" in ways)
         val script = "var ways='${ways.filter { it.isLetter() || it == ' ' }}';$SCRIPT"
         val call = "<!DOCTYPE html><html lang=vi><link rel=icon href='data:,'><meta name=viewport content='width=device-width'><body style='background:#222;color:#fff'>$BODY<script>$script</script>"
         if (!incoming) return call
@@ -20,11 +19,20 @@ object Stand {
     }
 
     /** Messenger's own page of a chat, from which [call] opens in a window. */
-    private fun chat(call: String, late: Boolean) = "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><div role=button aria-label='Start a voice call' id=dial>c</div>" +
+    private fun chat(call: String, late: Boolean, shy: Boolean) = if (shy) "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><button aria-label='Continue'>c</button><button aria-label='Mai Phạm'>m</button><button aria-label='Search chats'>s</button><script>console.log('stand: the chat has no button');localStorage.known='1'</script>" else "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><div role=button aria-label='Start a voice call' id=dial>c</div>" +
         "<div role=button aria-label='Start a video call' id=film>v</div><button>Audio call</button><script>console.log('stand: the chat is there');var call=atob('${java.util.Base64.getEncoder().encodeToString(call.toByteArray())}');" +
         "setTimeout(function(){[dial,film].forEach(function(b){b.__reactFiber={};b.onclick=function(){console.log('stand: the chat calls');var w=window.open('');w.document.write(call);w.document.close()}})},${if (late) 4_000 else 300})</script>"
 
-    private const val BODY = "<audio id=tune loop src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='></audio><p>Ready to call?</p><div style='height:500px'></div>" +
+    /** A low tone, unlike Orbit's own. */
+    private fun wav(): ByteArray {
+        val length = 12_000
+        val head = java.nio.ByteBuffer.allocate(44 + length).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        head.put("RIFF".toByteArray()).putInt(36 + length).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(8_000).putInt(8_000).putShort(1).putShort(8).put("data".toByteArray()).putInt(length)
+        repeat(length) { head.put((128 + 60 * kotlin.math.sin(it * 0.2)).toInt().toByte()) }
+        return head.array()
+    }
+
+    private val BODY = "<audio id=tune loop src='data:audio/wav;base64,${java.util.Base64.getEncoder().encodeToString(wav())}'></audio><p>Ready to call?</p><div style='height:500px'></div>" +
         "<div id=place><div role=button aria-label='Start call' id=go style='background:#2a4;padding:20px;width:200px'>Start call</div></div>"
 
     private const val SCRIPT = """
@@ -68,7 +76,9 @@ function ready() {
     document.body.appendChild(box);
     shut.onclick = function () { console.log('stand: question gone'); box.remove(); };
   }
-  if (!has('deaf')) go.addEventListener('click', function (e) {
+  var shy = has('shy') && localStorage.known !== '1';
+  if (has('moans') && (shy || has('deaf'))) go.addEventListener('click', function () { console.error('ErrorUtils caught an error: Could not find thread for Mai Pham 100012345678901 in ZenonCallsManager, code 1357'); });
+  if (!has('deaf') && !shy) go.addEventListener('click', function (e) {
     console.log('stand: click, real: ' + e.isTrusted);
     if (go.getAttribute('aria-disabled') || has('finger') && !e.isTrusted || has('question') && document.querySelector('[role=dialog]')) return;
     ring();

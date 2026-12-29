@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.5.1 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.5.2 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -68,6 +68,20 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.5.2
+
+- **Outgoing calls work on the owner's phone, but not to everybody at once.** The guess of 1.5.1 was wrong: a call on `web.facebook.com` connected, 3.9 s after the tap, so the address is not the reason,
+  and leading the page back to `www` is gone again (Facebook sent it to `web` anyway). In the same log the first call did nothing on Start, with an error of no known kind. Messenger's own page
+  of the chat was opened after that and had no call button after 5 s, and the next call worked. Either the page needs the chat loaded once at that address, or it depends on the person: **not known**.
+  - So after a Start that does nothing: the page of the chat (`dial`), and if that has no button within 6 s, the page of the call once more with the chat open beneath (`comeBack`). Nothing after that.
+  - A complaint of the page right after the first press leads there after 1.2 s instead of a second press (`moaned`).
+  - The log now has the page's complaint with every word taken out that is not from a list (`CallPage.masked`), and the labels of buttons made only of such words. **Read these first.**
+- **Faster**: in the chat of somebody who was called in the past month the page is opened 1.2 s after the chat, for three minutes (`HeadStart.guess`). Not while saving power.
+- **Ringing**: Facebook's page has a sound for it, which Orbit mutes. `call_page.js` hands the file over (`tune`), and `LineSound.learn` plays it where the call is heard and keeps it for the next call
+  (`files/ringback` on the phone, never in this repository). Until there is one, Orbit's own tune plays. That the real page has such a file is assumed: look for "the page's own ringing came".
+- **Call screen** drawn anew after Messenger's: the person's colours all over, the face above the middle, the buttons in one floating bar.
+- **Forward to** and **Other chats** use `TallSheet`: a little more than half of the screen, drawn up to nearly all of it, never under the clock.
 
 ## New in 1.5.1
 
@@ -296,7 +310,7 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 
 ## Not there yet
 
-- Real-account verification of outgoing calls in 1.5.1 above all, then of the rest of 1.5.0, then of the 1.4.0 changes (camera extensions/optical lens switching, voice recording, video/file/GIF uploads & playback, message requests/archive/block/leave, lock-screen call overlay, and `keyboardios` IME popup smoothness). Note: `keyboardios` has local fix commit `ebed1f0` on `fixes-after-1.8.0` (not pushed).
+- Real-account verification of outgoing calls in 1.5.2 above all, then of the rest of 1.5.0, then of the 1.4.0 changes (camera extensions/optical lens switching, voice recording, video/file/GIF uploads & playback, message requests/archive/block/leave, lock-screen call overlay, and `keyboardios` IME popup smoothness). Note: `keyboardios` has local fix commit `ebed1f0` on `fixes-after-1.8.0` (not pushed).
 - Trying again loses the mentions of a message that failed: they are not stored.
 - Group calls and calls in chats that are not encrypted: they open Messenger.
 - Music in notes and stories.
@@ -304,7 +318,7 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 - After `Meet` the chat list does not know yet that a new chat is encrypted, so its lock and call button come with the first message.
 - `CameraSheet.kt` is only the way out when the phone has no camera app.
 
-First thing to do: ask how calling somebody went with 1.5.1 on the real phone, and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", and "Call:" after a call that failed.
+First thing to do: ask how calling different people went with 1.5.2 on the real phone, and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", and "Call:" after a call that failed.
 
 ## Things that cost time once
 

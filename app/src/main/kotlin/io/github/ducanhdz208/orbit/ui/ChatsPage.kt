@@ -1,21 +1,17 @@
 package io.github.ducanhdz208.orbit.ui
 
-import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
-import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.animateColorAsState
+import android.widget.Toast
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -50,46 +47,49 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.Sought
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.MessageHit
 import io.github.ducanhdz208.orbit.core.Talk
-import io.github.ducanhdz208.orbit.Sought
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
-import android.widget.Toast
 import io.github.ducanhdz208.orbit.ui.parts.LiveOrb
 import io.github.ducanhdz208.orbit.ui.parts.PullToRefresh
-import io.github.ducanhdz208.orbit.ui.parts.rememberNow
+import io.github.ducanhdz208.orbit.ui.parts.SmallButton
 import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
+import io.github.ducanhdz208.orbit.ui.parts.rememberNow
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.ZoneId
-import io.github.ducanhdz208.orbit.ui.parts.SmallButton
-import androidx.compose.ui.semantics.clearAndSetSemantics
 
 private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), GROUPS("Groups") }
 
@@ -180,9 +180,9 @@ internal fun AsideSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> U
         loading = false
     }
 
-    SheetOver(shown, onClose) {
+    SheetOver(shown, onClose, stretches = true) {
         val visible = remember(items, tab) { items.filter { it.folder == tab.key } }
-        Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().weight(1f).padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
             Text("Other chats", Modifier.padding(horizontal = 20.dp), Type.headline)
             Row(Modifier.padding(horizontal = 16.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
                 for (t in AsideTab.entries) {
@@ -195,7 +195,7 @@ internal fun AsideSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> U
             } else if (visible.isEmpty()) {
                 Text("Nothing in ${tab.label.lowercase()}", Modifier.fillMaxWidth().padding(28.dp), Type.subhead, palette.secondary, TextAlign.Center)
             } else {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
                     items(visible, { it.id }) { chat ->
                         Row(
                             Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(chat) }.padding(horizontal = 18.dp, vertical = 10.dp),

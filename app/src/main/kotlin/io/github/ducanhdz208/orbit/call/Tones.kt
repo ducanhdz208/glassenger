@@ -4,9 +4,11 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaPlayer
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.exp
@@ -73,7 +75,10 @@ class LineSound(context: Context) {
     private val worker = Executors.newSingleThreadExecutor()
     private val shaker = context.getSystemService(VibratorManager::class.java).defaultVibrator
     private var playing: AudioTrack? = null
-    private var rings = false
+    private var file: MediaPlayer? = null
+    private val tune = File(context.filesDir, "ringback") // what Facebook's page plays while it rings, kept for the next call
+    @Volatile private var ended = false
+    @Volatile private var rings = false
 
     /** From the moment that somebody calls: it is on its way, which takes some seconds. */
     fun waits() = play(again = true) { Tones.samples(Tones.WAITS, Tones.WAITING) }
@@ -82,8 +87,38 @@ class LineSound(context: Context) {
     fun ringback() {
         if (rings) return
         rings = true
-        play(again = true) { Tones.samples(Tones.RINGBACK, Tones.RINGING) }
+        worker.execute { if (!sing()) sound(true, Tones.samples(Tones.RINGBACK, Tones.RINGING)) }
     }
+
+    /** The page's own ringing, as Messenger has it. It takes the place of Orbit's at once, and comes first from the next call on. */
+    fun learn(sound: ByteArray) {
+        if (!ended) worker.execute {
+            val new = runCatching { tune.length() != sound.size.toLong() || !tune.readBytes().contentEquals(sound) }.getOrDefault(true)
+            if (new) runCatching { tune.writeBytes(sound) }
+            if (rings && (new || file == null)) sing()
+        }
+    }
+
+    /** Plays that file over and over. False when there is none, or none that the phone can play. */
+    private fun sing(): Boolean {
+        if (!tune.exists()) return false
+        val next = MediaPlayer()
+        return runCatching {
+            next.setAudioAttributes(attributes)
+            next.setDataSource(tune.path)
+            next.isLooping = true
+            next.prepare()
+            hush()
+            file = next
+            next.start()
+        }.onFailure {
+            next.release()
+            file = null
+            tune.delete()
+        }.isSuccess
+    }
+
+    private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
 
     fun comes() {
         rings = false
@@ -99,17 +134,19 @@ class LineSound(context: Context) {
     }
 
     fun end() {
+        ended = true
         worker.execute(::hush)
         worker.shutdown()
     }
 
-    private fun play(again: Boolean = false, sound: () -> ShortArray) = worker.execute {
-        val samples = sound()
+    private fun play(again: Boolean = false, make: () -> ShortArray) = worker.execute { sound(again, make()) }
+
+    private fun sound(again: Boolean, samples: ShortArray) {
         hush()
         // Where there is nothing to play on, the screen still says it.
         runCatching {
             val track = AudioTrack.Builder().setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(samples.size * 2)
-                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                .setAudioAttributes(attributes)
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(Tones.RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()).build()
             playing = track
             track.write(samples, 0, samples.size)
@@ -119,6 +156,8 @@ class LineSound(context: Context) {
     }
 
     private fun hush() {
+        file?.runCatching { release() }
+        file = null
         playing?.runCatching {
             setVolume(0f) // cut off in the middle it would click
             Thread.sleep(30)
