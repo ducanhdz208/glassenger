@@ -39,6 +39,7 @@ data class CallState(
     val now: CallPage.Reading = CallPage.Reading(CallPage.Phase.OPENING),
     val since: Long = 0, // when the other one came
     val muted: Boolean = false,
+    val cameraPending: Boolean? = null,
     val place: CallAudio.Place? = null,
     val places: Boolean = false,
     val over: String? = null,
@@ -147,7 +148,9 @@ class CallActivity : ComponentActivity() {
     private fun read(now: CallPage.Reading) {
         val was = state ?: return
         if (was.over != null) return
-        var next = was.copy(now = now, muted = now.muted)
+        val reportedCam = now.camera || now.mine
+        val pending = was.cameraPending?.takeIf { it != reportedCam }
+        var next = was.copy(now = now, muted = now.muted, cameraPending = pending)
         if (now.phase == CallPage.Phase.TALKING && was.since == 0L) {
             next = next.copy(since = System.currentTimeMillis())
             CallService.begin(this, was.callee.name, next.since)
@@ -186,16 +189,25 @@ class CallActivity : ComponentActivity() {
             }
             CallDeed.PLACE -> audio?.next()
             CallDeed.FLIP -> line?.flip()
-            CallDeed.CAMERA -> if (now.now.camera) line?.tap(CallPage.Tap.CAMERA_OFF) else {
-                asked = {
-                    if (has(Manifest.permission.CAMERA)) {
-                        camera = true
-                        line?.camera(true)
-                        line?.tap(CallPage.Tap.CAMERA_ON)
-                        CallService.begin(this, now.callee.name, now.since)
+            CallDeed.CAMERA -> {
+                val currentlyOn = now.cameraPending ?: (now.now.camera || now.now.mine)
+                if (currentlyOn) {
+                    camera = false
+                    line?.tap(CallPage.Tap.CAMERA_OFF)
+                    line?.camera(false)
+                    state = now.copy(cameraPending = false)
+                } else {
+                    asked = {
+                        if (has(Manifest.permission.CAMERA)) {
+                            camera = true
+                            line?.camera(true)
+                            line?.tap(CallPage.Tap.CAMERA_ON)
+                            state = state?.copy(cameraPending = true)
+                            CallService.begin(this, now.callee.name, now.since)
+                        }
                     }
+                    if (has(Manifest.permission.CAMERA)) asked(true) else permissions.launch(arrayOf(Manifest.permission.CAMERA))
                 }
-                if (has(Manifest.permission.CAMERA)) asked(true) else permissions.launch(arrayOf(Manifest.permission.CAMERA))
             }
         }
     }

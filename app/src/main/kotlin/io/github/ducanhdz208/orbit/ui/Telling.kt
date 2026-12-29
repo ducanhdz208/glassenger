@@ -268,7 +268,11 @@ private fun saysOf(step: Step, mark: Mark, phone: Phone): Pair<String, String> {
         Step.AUTOSTART -> if (phone.maker.switches.isEmpty()) "Don't put Orbit to sleep" to "Add Orbit to the apps that never sleep. $hidden"
         else "Start by itself" to "Find Orbit in the list and let it start in the background, or it may be closed. $hidden"
         // A place for whatever else a call needs to ring.
-        Step.CALLS -> "Calls on the locked screen" to if (mark == Mark.DONE) "A call may light up the screen." else "Allow full screen notifications, or a call only shows as a banner."
+        Step.CALLS -> "Calls on the locked screen" to if (mark == Mark.DONE) {
+            if (phone.maker.switches.isEmpty()) "A call may light up the screen."
+            else "Android allows full screen calls. On $maker, also turn on Display on lock screen & Background pop-up in App permissions if calls don't appear."
+        } else "Allow full screen notifications, or a call only shows as a banner."
+        Step.OVERLAY -> "Display over other apps" to if (mark == Mark.DONE) "Incoming calls can appear over other apps and the lock screen." else "Allow this so incoming calls show immediately even when the screen is locked or another app is open."
     }
 }
 

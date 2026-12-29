@@ -96,6 +96,20 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
   - Replaced `.above(lift)` constraint shrinking on `LazyColumn` and `Composer` with placement-only `Modifier.offset { IntOffset(0, -extraLift()) }`, avoiding per-frame bubble re-measure/recomposition while the keyboard animates.
   - In `keyboardios` (`KeyboardService.java`): reused the keyboard view in place, cached window blur/outline state, dropped duplicate `applyWindowTheme()` / `refreshStrip()` calls in `onStartInputView()`, and hid Android 15+ `captionBar` once per window session.
 
+### Phase 3 — Call fixes & UI polish (done, committed, unit tests + demo APK built)
+- **Camera-off button fix** (`CallPage.kt`, `call_page.js`, `call_video.js`, `CallActivity.kt`, `CallScreen.kt`):
+  - Broadened EN/VI regexes for `CAMERA_ON` / `CAMERA_OFF`.
+  - `call_video.js`: `orbitVideo.allow(false)` immediately disables the track and stops the hardware camera after 450 ms if Facebook's DOM button did not stop it; `orbitVideo.allow(true)` re-enables or re-opens the track cleanly; exposed `orbitVideo.active()`.
+  - Added optimistic `cameraPending` state in `CallActivity` so tapping Camera responds immediately even while Facebook's button label lags.
+- **3D flip & double-tap in video calls** (`call_video.js`, `CallScreen.kt`):
+  - Added perspective `rotateY` flip transition on `mine` preview + double-tap on self-preview / full viewfinder to flip cameras + 180° spring spin on the top-right flip icon.
+- **Calm call backdrop** (`CallScreen.kt`):
+  - Replaced the bright radial gradient glow with a deep dark ground (`#0A0B0E`) + heavily blurred caller photo + smooth vertical dark scrim.
+- **Lock-screen & overlay permissions** (`AndroidManifest.xml`, `FullScreenCalls.kt`, `Ringer.kt`, `Tell.kt`, `Channels.kt`, `Pages.kt`, `Telling.kt`):
+  - Added `SYSTEM_ALERT_WINDOW`, `showWhenLocked`, and `turnScreenOn` on `CallActivity`.
+  - Added `Step.OVERLAY` to notification setup so users can grant "Display over other apps", plus OriginOS/vendor note on `Step.CALLS` for Display on lock screen & Background pop-up.
+  - When overlay permission is granted and the phone is locked or in background, `Ringer` wakes the screen briefly and launches `CallActivity` directly alongside the `CallStyle` full-screen notification.
+
 ## New in 1.3.0
 
 Seven areas were begun at once and stopped halfway. What is listed here is merged, passes the tests of both sides and was seen in the made-up

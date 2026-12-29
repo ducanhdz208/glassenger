@@ -30,6 +30,7 @@ object Pages {
             Step.SEEN -> listOf(app).let { if (Setup.off(phone).isEmpty() && phone.maker.switches.isNotEmpty()) it else listOf(category(name)) + it }
             Step.AUTOSTART -> phone.maker.autostart.map { (owner, page) -> Intent().setComponent(ComponentName(owner, page)) }
             Step.CALLS -> if (Build.VERSION.SDK_INT >= 34) listOf(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, about)) else emptyList()
+            Step.OVERLAY -> listOf(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, about))
         }
         // The pages of the makers may be missing or closed to other apps. The page about Orbit is always there.
         val opened = (ways + Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, about)).indexOfFirst { way -> runCatching { context.startActivity(way) }.isSuccess }

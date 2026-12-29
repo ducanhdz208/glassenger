@@ -145,7 +145,7 @@ class SetupTest {
 
     @Test
     fun `where everything can be read nothing is left open`() {
-        assertEquals(listOf(Step.ALLOWED, Step.STAYING, Step.SEEN, Step.CALLS), Setup.of(good).map { it.first })
+        assertEquals(listOf(Step.ALLOWED, Step.STAYING, Step.SEEN, Step.CALLS, Step.OVERLAY), Setup.of(good).map { it.first })
         assertEquals(null, Setup.next(Setup.of(good)))
         assertEquals("All set", Setup.sum(Setup.of(good)))
     }
@@ -164,11 +164,12 @@ class SetupTest {
 
     @Test
     fun `what is missing is asked for in order`() {
-        val fresh = Phone(Maker.VIVO, rings = false)
+        val fresh = Phone(Maker.VIVO, rings = false, overlay = false)
         assertEquals(Step.ALLOWED, Setup.next(Setup.of(fresh)))
-        assertEquals("3 missing", Setup.sum(Setup.of(fresh)))
+        assertEquals("4 missing", Setup.sum(Setup.of(fresh)))
         assertEquals(Step.STAYING, Setup.next(Setup.of(fresh.copy(on = true, allowed = true))))
         assertEquals(Step.SEEN, Setup.next(Setup.of(fresh.copy(on = true, allowed = true, stays = true))))
+        assertEquals(Mark.MISSING, Setup.of(good.copy(overlay = false)).toMap()[Step.OVERLAY])
     }
 
     @Test

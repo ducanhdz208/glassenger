@@ -4,7 +4,7 @@
 (function () {
   if (window.orbitVideo || !navigator.mediaDevices) return;
   var media = navigator.mediaDevices, ask = media.getUserMedia.bind(media);
-  var allowed = false, side = 'user';
+  var allowed = false, side = 'user', offTimer = null, flipping = false;
   // The page's own track of the camera, and the one that is really on: another after the camera was turned around.
   var camera = null;
 
@@ -23,6 +23,17 @@
       if (kept.on !== track) kept.on.stop();
       MediaStreamTrack.prototype.stop.call(track);
     };
+  }
+
+  function swapSenderTrack(oldTrack, nextTrack) {
+    (window.orbitCalls || []).forEach(function (call) {
+      if (call.connectionState === 'closed') return;
+      call.getSenders().forEach(function (sender) {
+        if (sender.track === oldTrack || (oldTrack === null && sender.track && sender.track.kind === 'video')) {
+          replace.call(sender, nextTrack);
+        }
+      });
+    });
   }
 
   media.getUserMedia = function (wanted) {
@@ -51,13 +62,28 @@
   }
 
   var ground, theirs, mine, last = null, lastAt = 0, edges = [0, 0], corner = [1, 0], held = null;
+  var lastTapAt = 0, tapStart = null;
 
   function picture() {
     var one = document.createElement('video');
     one.autoplay = one.muted = one.playsInline = true;
-    one.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none';
+    one.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;backface-visibility:hidden';
     ground.appendChild(one);
     return one;
+  }
+
+  function handleTapUp(x, y) {
+    if (!tapStart) return;
+    var dx = x - tapStart[0], dy = y - tapStart[1];
+    tapStart = null;
+    if (dx * dx + dy * dy > 196) return; // dragged, not tapped
+    var now = Date.now();
+    if (now - lastTapAt < 320) {
+      lastTapAt = 0;
+      if (window.orbitVideo && orbitVideo.active()) orbitVideo.flip();
+    } else {
+      lastTapAt = now;
+    }
   }
 
   function build() {
@@ -68,7 +94,15 @@
     theirs = picture();
     mine = picture();
     theirs.addEventListener('resize', fit);
+    ground.addEventListener('pointerdown', function (event) {
+      if (small() && event.target === mine) return;
+      if (!small()) tapStart = [event.clientX, event.clientY];
+    });
+    ground.addEventListener('pointerup', function (event) {
+      if (!small()) handleTapUp(event.clientX, event.clientY);
+    });
     mine.addEventListener('pointerdown', function (event) {
+      tapStart = [event.clientX, event.clientY];
       if (!small()) return;
       held = [event.clientX, event.clientY, 0, 0];
       mine.setPointerCapture(event.pointerId);
@@ -81,7 +115,8 @@
       mine.style.transform = 'translate(' + held[2] + 'px,' + held[3] + 'px)' + mirrored();
     });
     ['pointerup', 'pointercancel'].forEach(function (end) {
-      mine.addEventListener(end, function () {
+      mine.addEventListener(end, function (event) {
+        if (end === 'pointerup') handleTapUp(event.clientX, event.clientY);
         if (!held) return;
         var at = mine.getBoundingClientRect();
         corner = [at.left + at.width / 2 > innerWidth / 2 ? 1 : 0, at.top + at.height / 2 > innerHeight / 2 ? 1 : 0];
@@ -96,9 +131,13 @@
   function small() { return theirs.style.display !== 'none'; }
   function mirrored() { return side === 'user' ? ' scaleX(-1)' : ''; }
 
+  function flipTransform(deg) {
+    return 'perspective(700px) rotateY(' + deg + 'deg)' + mirrored();
+  }
+
   // One's own picture is small in a corner, or all there is until the other person's comes.
   function place(moves) {
-    if (!mine) return;
+    if (!mine || flipping) return;
     var tall = mine.videoHeight >= mine.videoWidth, w = tall ? 104 : 139, h = tall ? 139 : 104, style = mine.style;
     style.transition = moves ? 'transform .15s ease-out' : '';
     if (!small()) { style.width = style.height = '100%'; style.left = style.top = '0'; style.borderRadius = '0'; style.transform = mirrored(); return; }
@@ -142,32 +181,89 @@
   }
 
   window.orbitVideo = {
-    // Whether the app may use the camera.
-    allow: function (yes) { allowed = yes; },
+    active: function () { return !!(camera && live(camera.on)); },
+    // Whether the app may use the camera. Turns off the track immediately as a fallback if the page button didn't.
+    allow: function (yes) {
+      allowed = !!yes;
+      if (offTimer) { clearTimeout(offTimer); offTimer = null; }
+      if (!allowed) {
+        if (camera && camera.on) {
+          camera.on.enabled = false;
+          if (camera.page !== camera.on) camera.page.enabled = false;
+          var kept = camera;
+          // Stop the hardware camera shortly after if Facebook's own button did not already stop it.
+          offTimer = setTimeout(function () {
+            offTimer = null;
+            if (!allowed && kept === camera && kept.on && kept.on.readyState === 'live') {
+              if (kept.on === kept.page) MediaStreamTrack.prototype.stop.call(kept.on);
+              else kept.on.stop();
+            }
+          }, 450);
+        }
+        return;
+      }
+      if (camera && camera.on && camera.on.readyState === 'live') {
+        camera.on.enabled = true;
+        if (camera.page !== camera.on) camera.page.enabled = true;
+      } else if (camera) {
+        var kept = camera, was = kept.on;
+        open().then(function (stream) {
+          if (!allowed) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+          var next = stream.getVideoTracks()[0];
+          next.enabled = true;
+          swapSenderTrack(was, next);
+          kept.on = next;
+        }, function () {});
+      }
+    },
     // The heights at the top and the bottom that the app draws over.
     edges: function (top, bottom) {
       if (edges[0] === top && edges[1] === bottom) return;
       edges = [top, bottom];
       if (ground && !held) place(true);
     },
-    // To the other camera. The first goes off before, since many phones open only one.
+    // To the other camera, with a 3D perspective flip. The first goes off before, since many phones open only one.
     flip: function () {
-      if (!camera || !live(camera.on)) return;
-      var kept = camera, was = kept.on;
-      side = side === 'user' ? 'environment' : 'user';
-      if (was === kept.page) MediaStreamTrack.prototype.stop.call(was); else was.stop();
-      var use = function (stream) {
-        var next = stream.getVideoTracks()[0];
-        next.enabled = kept.page.enabled;
-        (window.orbitCalls || []).forEach(function (call) {
-          call.getSenders().forEach(function (sender) { if (sender.track === was) replace.call(sender, next); });
-        });
-        kept.on = next;
+      if (flipping || !camera || !live(camera.on)) return;
+      flipping = true;
+      var finish = function () {
+        if (mine) {
+          mine.style.transition = 'none';
+          mine.style.transform = flipTransform(-90);
+          mine.getBoundingClientRect();
+          mine.style.transition = 'transform .2s ease-out';
+          mine.style.transform = flipTransform(0);
+          setTimeout(function () {
+            flipping = false;
+            if (!held) place(false);
+          }, 220);
+        } else {
+          flipping = false;
+        }
       };
-      open().then(use, function () {
+      var doSwap = function () {
+        var kept = camera, was = kept.on;
         side = side === 'user' ? 'environment' : 'user';
-        return open().then(use);
-      });
+        if (was === kept.page) MediaStreamTrack.prototype.stop.call(was); else was.stop();
+        var use = function (stream) {
+          var next = stream.getVideoTracks()[0];
+          next.enabled = kept.page.enabled;
+          swapSenderTrack(was, next);
+          kept.on = next;
+          finish();
+        };
+        open().then(use, function () {
+          side = side === 'user' ? 'environment' : 'user';
+          return open().then(use, finish);
+        });
+      };
+      if (mine && mine.style.display !== 'none') {
+        mine.style.transition = 'transform .15s ease-in';
+        mine.style.transform = flipTransform(90);
+        setTimeout(doSwap, 160);
+      } else {
+        doSwap();
+      }
     },
     // Brings the pictures up to date and says which there are.
     look: function () {

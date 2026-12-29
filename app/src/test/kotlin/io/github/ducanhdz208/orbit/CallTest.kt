@@ -67,6 +67,18 @@ class CallTest {
     }
 
     @Test
+    fun `camera toggle labels match english and vietnamese variants`() {
+        val on = Regex("^(${CallPage.Tap.CAMERA_ON.label})$", RegexOption.IGNORE_CASE)
+        val off = Regex("^(${CallPage.Tap.CAMERA_OFF.label})$", RegexOption.IGNORE_CASE)
+        for (s in listOf("Turn on video", "Turn on camera", "Turn camera on", "Start video", "Enable camera", "Bật video", "Bật camera", "Bật máy ảnh")) {
+            assertTrue("expected CAMERA_ON to match '$s'", on.matches(s))
+        }
+        for (s in listOf("Turn off video", "Turn off camera", "Turn camera off", "Stop video", "Disable camera", "Tắt video", "Tắt camera", "Tắt máy ảnh")) {
+            assertTrue("expected CAMERA_OFF to match '$s'", off.matches(s))
+        }
+    }
+
+    @Test
     fun `e2ee nonce seed script works on redirected web facebook origin`() {
         val seed = CallPage.seedE2ee("ab12")
         assertTrue(seed, "isE2eeMandated" in seed && "'ab12':'true'" in seed)

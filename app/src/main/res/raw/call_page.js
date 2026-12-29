@@ -106,7 +106,7 @@
       });
       return {
         start: !!start, end: !!at('end'), redial: !!at('redial'), rings: !!rings,
-        muted: !!at('unmute'), camera: !!at('cameraOff'), cameraReady: !!at('cameraOn'),
+        muted: !!at('unmute'), camera: !!(at('cameraOff') || (window.orbitVideo && orbitVideo.active && orbitVideo.active())), cameraReady: !!(at('cameraOn') || at('cameraOff')),
         login: !!document.querySelector('input[type=password][name=pass],input[type=password]#pass'),
         on: calls.some(function (call) { return call.connectionState === 'connected'; }),
         text: document.body ? document.body.innerText.slice(0, 400) : '',

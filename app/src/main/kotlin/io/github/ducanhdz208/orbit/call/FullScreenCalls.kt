@@ -11,6 +11,17 @@ import android.provider.Settings
 object FullScreenCalls {
     fun allowed(context: Context): Boolean = Build.VERSION.SDK_INT < 34 || context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
+    fun overlayAllowed(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    fun askOverlay(context: Context) {
+        val app = Uri.parse("package:${context.packageName}")
+        val pages = listOf(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app),
+        )
+        for (page in pages) if (runCatching { context.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+    }
+
     /** Opens the phone's switch for it. */
     fun ask(context: Context) {
         val app = Uri.parse("package:${context.packageName}")

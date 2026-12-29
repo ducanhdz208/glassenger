@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.call
 
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -16,7 +17,9 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Binder
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.Process
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -99,13 +102,26 @@ class Ringer(private val app: OrbitApp) {
             val quiet = app.getSystemService(NotificationManager::class.java).getNotificationChannel(RINGING)?.importance?.let { it < NotificationManager.IMPORTANCE_DEFAULT } == true
             val plan = sound.plan()
             val how = if (quiet) "calls are kept quiet in the settings" else sound.begin(plan, PATIENCE)
-            app.note("Somebody calls: $how, may be told: ${Bell.allowed(app)}, may fill the screen: ${FullScreenCalls.allowed(app)}, in view: ${app.inView}")
+            val overlay = Settings.canDrawOverlays(app)
+            val locked = app.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+            app.note("Somebody calls: $how, may be told: ${Bell.allowed(app)}, may fill the screen: ${FullScreenCalls.allowed(app)}, overlay: $overlay, locked: $locked, in view: ${app.inView}")
             // The page needs seconds to open, so it does while it rings.
             bound = runCatching { app.bindService(callee.into(Intent(app, RingService::class.java)), line, Context.BIND_AUTO_CREATE) }.getOrDefault(false)
             patience?.cancel()
             patience = launch {
                 delay(PATIENCE)
                 over()
+            }
+            // When Display-over-other-apps is granted, bring up the call screen immediately on lock screen / from background (especially helpful on vivo/OriginOS).
+            if (overlay && (locked || !app.inView)) {
+                val power = app.getSystemService(PowerManager::class.java)
+                if (power != null && !power.isInteractive) {
+                    @Suppress("DEPRECATION")
+                    runCatching {
+                        power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "orbit:ring").acquire(3_000L)
+                    }
+                }
+                runCatching { app.startActivity(CallActivity.intent(app, callee, incoming = true, answer = false)) }
             }
             // Somebody who allows no notifications still sees who calls while Orbit is open.
             if (!Bell.allowed(app)) return@launch if (app.inView) app.startActivity(CallActivity.intent(app, callee, incoming = true, answer = false)) else Unit

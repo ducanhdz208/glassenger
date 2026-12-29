@@ -48,13 +48,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -63,14 +64,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import coil3.compose.AsyncImage
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Orb
 import io.github.ducanhdz208.orbit.ui.parts.Text
-import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.ui.theme.Type
-import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import kotlinx.coroutines.delay
 
 enum class CallDeed { ANSWER, DECLINE, END, MUTE, PLACE, CAMERA, FLIP, LEAVE }
@@ -81,23 +82,29 @@ private val TAKE = Color(0xFF2FA84F)
 /** The page of Facebook lies below and is only seen when there is a picture. Everything else is drawn here. */
 @Composable
 fun CallScreen(state: CallState, stage: FrameLayout, act: (CallDeed) -> Unit, onEdges: (Int, Int) -> Unit) {
-    val palette = LocalPalette.current
     val density = LocalDensity.current
     val seen = state.over == null && (state.now.theirs || state.now.mine)
     val chat = remember(state.callee) { Chat(state.callee.peer, state.callee.name, state.callee.picture) }
-    val tint = tintOf(chat.id)
     val cover by animateFloatAsState(if (seen) 0f else 1f, tween(420), label = "cover")
+    var flipTurns by remember { mutableIntStateOf(0) }
+    val flipSpin by animateFloatAsState(flipTurns * 180f, spring(0.72f, 380f), label = "flip-spin")
     var bottom by remember { mutableIntStateOf(0) }
     val top = WindowInsets.statusBars.getTop(density)
     LaunchedEffect(seen, bottom, top) { with(density) { onEdges(top.toDp().value.toInt() + 64, bottom.toDp().value.toInt()) } }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color(0xFF0A0B0E))) {
         AndroidView({ stage }, Modifier.fillMaxSize())
         if (cover > 0f) Box(
-            Modifier.fillMaxSize().graphicsLayer { alpha = cover }.background(palette.ground).drawBehind {
-                val middle = Offset(size.width / 2, size.height * 0.34f)
-                drawRect(Brush.radialGradient(0f to tint.to.copy(alpha = 0.55f), 0.45f to tint.from.copy(alpha = 0.22f), 1f to Color.Transparent, center = middle, radius = size.height * 0.62f))
-            }.clickable(null, null) {}, // the page below is not to be touched
-        )
+            Modifier.fillMaxSize().graphicsLayer { alpha = cover }.background(Color(0xFF0A0B0E)).clickable(null, null) {}, // the page below is not to be touched
+        ) {
+            if (state.callee.picture.isNotEmpty()) {
+                AsyncImage(
+                    rememberPicture(state.callee.picture), null,
+                    Modifier.fillMaxSize().blur(72.dp).graphicsLayer { alpha = 0.34f; scaleX = 1.25f; scaleY = 1.25f },
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.68f)))))
+        }
         Column(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             // With a picture the name is a small line at the top, without one it stands below the face.
             AnimatedContent(
@@ -139,8 +146,8 @@ fun CallScreen(state: CallState, stage: FrameLayout, act: (CallDeed) -> Unit, on
         AnimatedVisibility(
             state.now.mine && state.over == null, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), enter = fadeIn() + scaleIn(initialScale = 0.7f), exit = fadeOut() + scaleOut(targetScale = 0.7f),
         ) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).clickable(role = Role.Button) { act(CallDeed.FLIP) }.semantics { contentDescription = "Turn the camera around" }, Alignment.Center) {
-                Icon(Icons.Flip, null, size = 22.dp, color = Color.White)
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)).clickable(role = Role.Button) { flipTurns++; act(CallDeed.FLIP) }.semantics { contentDescription = "Turn the camera around" }, Alignment.Center) {
+                Icon(Icons.Flip, null, Modifier.graphicsLayer { rotationZ = flipSpin }, size = 22.dp, color = Color.White)
             }
         }
     }
@@ -194,8 +201,9 @@ private fun Controls(state: CallState, act: (CallDeed) -> Unit) {
     Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 16.dp), Arrangement.SpaceEvenly) {
         val loud = state.place == CallAudio.Place.SPEAKER
         Knob(Icons.Speaker, state.place?.label ?: "Speaker", if (loud) on else off, if (loud) Color.Black else on, state.places) { act(CallDeed.PLACE) }
-        val filmed = state.now.camera
-        Knob(if (filmed) Icons.Video else Icons.VideoOff, "Camera", if (filmed) on else off, if (filmed) Color.Black else on, filmed || state.now.cameraReady) { act(CallDeed.CAMERA) }
+        val filmed = state.cameraPending ?: (state.now.camera || state.now.mine)
+        val canToggleCamera = filmed || state.now.cameraReady || state.now.phase == CallPage.Phase.TALKING || state.now.phase == CallPage.Phase.CALLING
+        Knob(if (filmed) Icons.Video else Icons.VideoOff, "Camera", if (filmed) on else off, if (filmed) Color.Black else on, canToggleCamera) { act(CallDeed.CAMERA) }
         Knob(if (state.muted) Icons.MicOff else Icons.Mic, if (state.muted) "Muted" else "Mute", if (state.muted) on else off, if (state.muted) Color.Black else on) { act(CallDeed.MUTE) }
         Knob(Icons.HangUp, "End", END, on) { act(CallDeed.END) }
     }

@@ -26,8 +26,8 @@ object CallPage {
         END("end", "(end|leave) call|kết thúc cuộc gọi|rời khỏi cuộc gọi"),
         MUTE("mute", "mute mic.*|tắt tiếng mic.*"),
         UNMUTE("unmute", "unmute mic.*|bật tiếng mic.*"),
-        CAMERA_ON("cameraOn", "turn on video|bật video|bật camera"),
-        CAMERA_OFF("cameraOff", "turn off video|tắt video|tắt camera"),
+        CAMERA_ON("cameraOn", "turn on (video|camera)|turn (video|camera) on|start video|enable (video|camera)|bật (video|camera|máy ảnh)"),
+        CAMERA_OFF("cameraOff", "turn off (video|camera)|turn (video|camera) off|stop video|disable (video|camera)|tắt (video|camera|máy ảnh)"),
         ACCEPT("accept", "accept|chấp nhận|trả lời", true),
         DECLINE("decline", "decline|từ chối", true),
     }

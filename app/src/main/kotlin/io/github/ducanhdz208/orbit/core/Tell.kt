@@ -78,7 +78,7 @@ enum class Maker(val title: String, private val names: List<String>, val switche
 
 /** What has to be right for a message to be noticed, in the order in which it is asked for. The names are stored, so none may go. */
 @Serializable
-enum class Step { ALLOWED, STAYING, SEEN, AUTOSTART, CALLS }
+enum class Step { ALLOWED, STAYING, SEEN, AUTOSTART, CALLS, OVERLAY }
 
 /** How the phone stands to notifications, as far as an app can read it. */
 data class Phone(
@@ -91,6 +91,7 @@ data class Phone(
     val shakes: Boolean = true,
     val locked: Boolean = true, // may be seen on the locked screen
     val rings: Boolean = true, // a call may light up the screen
+    val overlay: Boolean = true, // may display over other apps and wake the lock screen for calls
 )
 
 /** UNSURE is what the maker keeps to itself, LOOKED the same after the person has been there. */
@@ -105,6 +106,7 @@ object Setup {
             Step.SEEN -> if (off(phone).isNotEmpty()) (if (step in looked) Mark.LOOKED else Mark.MISSING) else if (phone.maker.switches.isEmpty()) Mark.DONE else unread(step, looked)
             Step.AUTOSTART -> if (phone.maker.autostart.isEmpty()) null else unread(step, looked)
             Step.CALLS -> read(phone.rings)
+            Step.OVERLAY -> read(phone.overlay)
         }?.let { step to it }
     }
 
