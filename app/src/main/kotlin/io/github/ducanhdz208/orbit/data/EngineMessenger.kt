@@ -220,12 +220,20 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override fun messages(chat: String, limit: Int): Flow<List<Message>> =
         news.filter { it == chat }.onStart { emit(chat) }.conflate()
-            .map { json.decodeFromString<List<Message>>(engine.await().messages(chat, limit.toLong())) }
+            .map {
+                val list = json.decodeFromString<List<Message>>(engine.await().messages(chat, limit.toLong()))
+                delay(60)
+                list
+            }
             .distinctUntilChanged().flowOn(Dispatchers.IO)
 
     override fun readers(chat: String): Flow<List<Reader>> =
         news.filter { it == chat }.onStart { emit(chat) }.conflate()
-            .map { json.decodeFromString<List<Reader>>(engine.await().readers(chat)) }
+            .map {
+                val list = json.decodeFromString<List<Reader>>(engine.await().readers(chat))
+                delay(60)
+                list
+            }
             .distinctUntilChanged().flowOn(Dispatchers.IO)
 
     override fun login(cookies: String) {

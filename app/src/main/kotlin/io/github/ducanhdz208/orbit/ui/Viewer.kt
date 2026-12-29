@@ -58,6 +58,8 @@ import coil3.size.Size
 import com.kyant.shapes.Capsule
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.media.saveMediaToDevice
+import io.github.ducanhdz208.orbit.ui.media.shareMedia
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
@@ -111,6 +113,7 @@ fun PhotoGalleryViewer(gallery: Gallery?, onClose: () -> Unit) {
 
 @Composable
 private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: Float, onClose: () -> Unit) {
+    val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val initial = gallery.start.coerceIn(0, (gallery.items.size - 1).coerceAtLeast(0))
@@ -236,7 +239,29 @@ private fun WholeGallery(gallery: Gallery, visible: Boolean, openProgress: Float
                     Text("${pager.currentPage + 1} / ${gallery.items.size}", style = Type.footnoteStrong, color = Color.White)
                 }
             }
-            Box(Modifier.size(40.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val current = gallery.items[pager.currentPage]
+                suspend fun resolveCurrent(): String? {
+                    return if (!current.secret) current.address
+                    else context.orbit.messenger.media(current.chatId, current.messageId)?.let { "file://$it" }
+                }
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(role = Role.Button) {
+                            scope.launch { resolveCurrent()?.let { saveMediaToDevice(context, it, "image/jpeg") } }
+                        }
+                        .semantics { contentDescription = "Save photo" },
+                    Alignment.Center,
+                ) { Icon(Icons.Save, null, size = 17.dp, color = Color.White) }
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(role = Role.Button) {
+                            scope.launch { resolveCurrent()?.let { shareMedia(context, it, "image/jpeg") } }
+                        }
+                        .semantics { contentDescription = "Share photo" },
+                    Alignment.Center,
+                ) { Icon(Icons.Share, null, size = 17.dp, color = Color.White) }
+            }
         }
     }
 }

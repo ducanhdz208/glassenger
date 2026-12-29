@@ -140,6 +140,16 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
   - `SearchPage`: added debounced full-text message search below chat results.
   - `InfoPage`: added Block/Unblock (1:1) and Leave group (groups) with confirmation sheet.
 
+### Phase 5c — Media UI + Shared clock & burst joining (done, committed, unit tests + demo APK built)
+- **Shared clock & burst joining** (`ui/parts/Presence.kt`, `data/EngineMessenger.kt`):
+  - Replaced per-row `produceState` timers in `rememberNow()` with one shared `StateFlow<Long>` (`SharingStarted.WhileSubscribed(1_000)`).
+  - Added `delay(60)` burst-coalescing to `messages()` and `readers()` flows in `EngineMessenger`.
+- **Voice recorder, video/file/GIF sending, video player, Save & Share** (`ui/media/VoiceRecorder.kt`, `ui/media/MediaBubbles.kt`, `ui/media/ShareSave.kt`, `ui/media/Carried.kt`, `ui/Pictures.kt`, `ui/PhotoPanel.kt`, `ui/Composer.kt`, `ui/Viewer.kt`, `ui/Conversation.kt`, `core/Model.kt`, `debug/MakeMessenger.kt`):
+  - Added `VoiceRecorder` (AAC `.m4a` + live waveform) wired to the Mic button in `Composer.kt`.
+  - Added `Video` and `File` pickers in `PhotoPanel.kt` + `sendPickedMedia` (GIF, video with poster/metadata, and files with `mostBytes` validation).
+  - Added `VideoBubble` + full-screen `VideoPlayerOverlay` and `FileBubble` + `openDownloadedFile` (via `FileProvider`, blocking executable files via `Measure.runs()`).
+  - Added `saveMediaToDevice` and `shareMedia` wired to Save & Share buttons in `Viewer.kt` and `VideoPlayerOverlay`.
+
 ## New in 1.3.0
 
 Seven areas were begun at once and stopped halfway. What is listed here is merged, passes the tests of both sides and was seen in the made-up
@@ -172,9 +182,7 @@ chats, unless it says otherwise. **None of it has met the real Facebook yet.**
 
 | What | State |
 |---|---|
-| Sending voice, video, files, GIFs; playing videos; saving and sharing | engine done and tested (`outgoing.go`, `SendMedia`, `File`), no interface |
-| A clock shared by all rows of the chat list, joining bursts of news in `EngineMessenger` | not begun |
-| Release bump (`versionCode`/`versionName`) & `scripts/release.sh` | not run yet; all changes on `main` (unpushed after `e992760`) |
+| Release bump (`versionCode`/`versionName`) & `scripts/release.sh` | next up (1.4.0) |
 
 ## New in 1.2.0
 

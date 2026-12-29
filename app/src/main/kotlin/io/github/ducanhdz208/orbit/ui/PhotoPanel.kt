@@ -14,8 +14,11 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VideoOnly
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
@@ -205,7 +208,14 @@ fun PictureButton(panel: PhotoPanel, chosen: SnapshotStateList<Uri>, onOpen: () 
 }
 
 @Composable
-fun PhotoPanelView(panel: PhotoPanel, chosen: SnapshotStateList<Uri>, onLook: (Uri) -> Unit, onSend: () -> Unit, modifier: Modifier = Modifier) {
+fun PhotoPanelView(
+    panel: PhotoPanel,
+    chosen: SnapshotStateList<Uri>,
+    onLook: (Uri) -> Unit,
+    onSend: () -> Unit,
+    onPickMedia: (Uri) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
     BackHandler(panel.open) { panel.smaller() }
     if (!panel.open && panel.height <= 0f) return
     val context = LocalContext.current
@@ -214,6 +224,8 @@ fun PhotoPanelView(panel: PhotoPanel, chosen: SnapshotStateList<Uri>, onLook: (U
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { looks++ } // a photo may have been taken meanwhile
     val photos by produceState<List<Uri>?>(null, looks) { value = withContext(Dispatchers.IO) { runCatching { latest(context) }.getOrDefault(emptyList()) } }
     val pick = rememberLauncherForActivityResult(PickMultipleVisualMedia(MOST_PICTURES)) { chosen.choose(it) }
+    val pickVideo = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) onPickMedia(uri) }
+    val pickFile = rememberLauncherForActivityResult(OpenDocument()) { uri -> if (uri != null) onPickMedia(uri) }
     val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { looks++ }
     val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     Box(
@@ -233,6 +245,8 @@ fun PhotoPanelView(panel: PhotoPanel, chosen: SnapshotStateList<Uri>, onLook: (U
                     Text("Photos", style = Type.headline)
                     Row {
                         if (!context.has(Manifest.permission.READ_MEDIA_IMAGES)) Way("Allow more") { ask.launch(wanted) }
+                        Way("Video") { pickVideo.launch(PickVisualMediaRequest(VideoOnly)) }
+                        Way("File") { pickFile.launch(arrayOf("*/*")) }
                         Way("Albums") { pick.launch(PickVisualMediaRequest(ImageOnly)) }
                     }
                 }

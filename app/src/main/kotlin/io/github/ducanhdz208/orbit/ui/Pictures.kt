@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
@@ -38,7 +40,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.core.Measure
 import io.github.ducanhdz208.orbit.core.Mention
+import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.Piece
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
@@ -89,6 +94,98 @@ fun sendPictures(context: Context, chat: String, chosen: List<Uri>, words: Strin
         val say = problem ?: if (lost == 1) "One picture could not be opened" else if (lost > 1) "$lost pictures could not be opened" else return@launch
         withContext(Dispatchers.Main) { Toast.makeText(context.applicationContext, say, Toast.LENGTH_LONG).show() }
     }
+}
+
+/** Copies a picked video, GIF, or arbitrary file to cache, builds its [Piece], checks chat size limit, and sends it. */
+fun sendPickedMedia(context: Context, chat: String, uri: Uri, replyTo: String = "") {
+    val app = context.orbit
+    val messenger = app.messenger
+    app.scope.launch {
+        val most = messenger.mostBytes(chat)
+        val built = withContext(Dispatchers.IO) { preparePickedPiece(context, uri, most) }
+        val piece = built.first
+        if (piece == null) {
+            withContext(Dispatchers.Main) { Toast.makeText(context.applicationContext, built.second, Toast.LENGTH_LONG).show() }
+            return@launch
+        }
+        val err = messenger.sendMedia(chat, listOf(piece), replyTo = replyTo)
+        withContext(Dispatchers.IO) {
+            File(piece.file).delete()
+            if (piece.poster.isNotEmpty()) File(piece.poster).delete()
+        }
+        if (err != null) {
+            withContext(Dispatchers.Main) { Toast.makeText(context.applicationContext, err, Toast.LENGTH_LONG).show() }
+        }
+    }
+}
+
+private fun preparePickedPiece(context: Context, uri: Uri, mostBytes: Long): Pair<Piece?, String> {
+    val resolver = context.contentResolver
+    val mime = resolver.getType(uri).orEmpty().ifEmpty { "application/octet-stream" }
+    var displayName = ""
+    var reportedSize = -1L
+    runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                displayName = c.getString(0).orEmpty()
+                if (!c.isNull(1)) reportedSize = c.getLong(1)
+            }
+        }
+    }
+    if (reportedSize > mostBytes) {
+        return null to "File is larger than ${Measure.size(mostBytes)}"
+    }
+    val kind = when {
+        mime == "image/gif" || displayName.lowercase().endsWith(".gif") -> Message.GIF
+        mime.startsWith("video/") -> Message.VIDEO
+        else -> Message.FILE
+    }
+    val temp = File(context.cacheDir, "media-${System.nanoTime()}")
+    val copied = runCatching {
+        resolver.openInputStream(uri)?.use { input ->
+            temp.outputStream().use { out -> input.copyTo(out) }
+            temp.length()
+        } ?: -1L
+    }.getOrDefault(-1L)
+    if (copied <= 0L) {
+        temp.delete()
+        return null to "Could not read that file"
+    }
+    if (copied > mostBytes) {
+        temp.delete()
+        return null to "File is larger than ${Measure.size(mostBytes)}"
+    }
+    var posterPath = ""
+    var width = 0
+    var height = 0
+    var duration = 0L
+    if (kind == Message.VIDEO) {
+        runCatching {
+            MediaMetadataRetriever().use { mmr ->
+                mmr.setDataSource(context, uri)
+                width = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                height = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                duration = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val frame = mmr.getFrameAtTime(0)
+                if (frame != null) {
+                    val posterFile = File(context.cacheDir, "poster-${System.nanoTime()}.jpg")
+                    posterFile.outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+                    posterPath = posterFile.path
+                    frame.recycle()
+                }
+            }
+        }
+    }
+    return Piece(
+        kind = kind,
+        file = temp.path,
+        mime = mime,
+        name = displayName.ifBlank { temp.name },
+        poster = posterPath,
+        width = width,
+        height = height,
+        duration = duration,
+    ) to ""
 }
 
 /** Upright, not larger than anybody needs, and as a new file: where and with what it was taken stays on the phone. */

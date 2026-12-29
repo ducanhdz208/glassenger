@@ -130,6 +130,7 @@ import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.media.Carried
 import io.github.ducanhdz208.orbit.ui.media.Carry
+import io.github.ducanhdz208.orbit.ui.media.VideoPlayerOverlay
 import io.github.ducanhdz208.orbit.ui.parts.GlassBar
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
@@ -199,6 +200,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     var bottom by remember { mutableIntStateOf(0) }
     val showGallery = LocalGallery.current
     var cameraOpen by remember { mutableStateOf(false) }
+    var playingVideo by remember { mutableStateOf<Pair<Message, String>?>(null) }
     var menuTarget by remember { mutableStateOf<Pair<Message, Rect>?>(null) }
     var menuShape by remember { mutableStateOf<Shape>(RoundedCornerShape(20.dp)) }
     var forwarding by remember { mutableStateOf<Message?>(null) }
@@ -274,7 +276,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     }
 
     val now by rememberUpdatedState(messages.orEmpty())
-    val carry = remember(chat) { Carry(app, chat) { now } }
+    val carry = remember(chat) { Carry(app, chat, { now }) { msg, path -> playingVideo = msg to path } }
     DisposableEffect(chat.id) {
         onDispose {
             app.voices.stop()
@@ -422,9 +424,30 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                 replying = null
                 scope.launch { messenger.send(chat.id, emoji, replyId) }
             },
+            onVoice = { piece ->
+                val replyId = replying?.id.orEmpty()
+                replying = null
+                scope.launch {
+                    val err = messenger.sendMedia(chat.id, listOf(piece), replyTo = replyId)
+                    java.io.File(piece.file).delete()
+                    if (err != null) Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                }
+            },
             onSend = send,
         )
-        PhotoPanelView(panel, pictures, { showGallery(Gallery(listOf(PhotoItem(it.toString())), 0)) }, { send("") }, Modifier.align(Alignment.BottomCenter))
+        PhotoPanelView(
+            panel,
+            pictures,
+            { showGallery(Gallery(listOf(PhotoItem(it.toString())), 0)) },
+            { send("") },
+            { uri ->
+                val replyId = replying?.id.orEmpty()
+                replying = null
+                sendPickedMedia(app, chat.id, uri, replyId)
+                if (panel.open) panel.close()
+            },
+            Modifier.align(Alignment.BottomCenter),
+        )
         MessageMenu(
             target = menuTarget,
             onReact = { msg, emoji -> hearts.react(msg, emoji) },
@@ -468,6 +491,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             onSendNow = { uri -> sendPictures(app, chat.id, listOf(uri), "", replying?.id.orEmpty()); replying = null },
             onClose = { cameraOpen = false },
         )
+        VideoPlayerOverlay(playingVideo) { playingVideo = null }
     } }
 }
 
@@ -823,10 +847,9 @@ private fun MessageBubbleContent(
     val palette = LocalPalette.current
     if (message.about.isNotEmpty()) Answered(chat, message)
     if (message.kind == Message.LINK || message.kind == Message.CALL) Shared(message, address, shape) else {
-        if (message.carries) Carried(carry, message, shape, onMenu)
+        if (message.carries) Carried(carry, chat, message, shape, onMenu)
         else if (message.url.isNotEmpty()) Photo(message, address, shape)
-        if (message.kind == Message.VIDEO && message.url.isNotEmpty()) Aside("Video, opens in Messenger", Modifier.padding(horizontal = 6.dp), Type.caption)
-        if (message.text.isNotEmpty()) Words(message, shape)
+        if (message.text.isNotEmpty() && !(message.kind == Message.FILE && message.text == message.name)) Words(message, shape)
         else if (message.url.isEmpty() && !message.carries) Text(
             message.kind, Modifier.clip(shape).background(if (LocalBusy.current) palette.bubble else palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, LocalPalette.current.secondary,
         )

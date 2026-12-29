@@ -7,8 +7,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,17 +21,27 @@ import androidx.compose.ui.unit.dp
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.stateIn
 
-/** The time, renewed twice a minute: being there wears off by itself. */
+private val clockScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+private val sharedNow = flow {
+    while (true) {
+        emit(System.currentTimeMillis())
+        delay(30_000)
+    }
+}.stateIn(clockScope, SharingStarted.WhileSubscribed(1_000), System.currentTimeMillis())
+
+/** The time, renewed twice a minute across one shared clock: being there wears off by itself. */
 @Composable
 fun rememberNow(): Long {
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            delay(30_000)
-            value = System.currentTimeMillis()
-        }
-    }
+    val now by sharedNow.collectAsState()
     return now
 }
 

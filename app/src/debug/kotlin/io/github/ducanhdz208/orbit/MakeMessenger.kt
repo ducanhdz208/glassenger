@@ -330,7 +330,26 @@ private class Pretend(
     override suspend fun kept(chat: String, message: String): String? = fetched[message]
     override fun cancel(chat: String, message: String) { stopped += message }
     override suspend fun mostBytes(chat: String): Long = if (chats.value.orEmpty().any { it.id == chat && it.encrypted }) 100_000_000 else 25_000_000
-    override suspend fun sendMedia(chat: String, pieces: List<Piece>, words: String, replyTo: String, mentions: List<Mention>): String? = "Not yet"
+    override suspend fun sendMedia(chat: String, pieces: List<Piece>, words: String, replyTo: String, mentions: List<Mention>): String? {
+        val target = if (replyTo.isNotEmpty()) said.value[chat].orEmpty().firstOrNull { it.id == replyTo } else null
+        val added = pieces.mapIndexed { idx, piece ->
+            val copy = File(context.cacheDir, "demo-${System.nanoTime()}-$idx").also { File(piece.file).copyTo(it, overwrite = true) }
+            val msg = Message(
+                "new-${System.nanoTime()}-$idx", "Me", "me", "", true, System.currentTimeMillis() + idx,
+                kind = piece.kind, text = if (idx == 0 && pieces.size == 1 && words.isNotBlank()) words else piece.name,
+                url = if (piece.poster.isNotEmpty()) "file://${piece.poster}" else if (piece.kind == Message.GIF) "file://${copy.path}" else "",
+                width = piece.width, height = piece.height, duration = piece.duration, mime = piece.mime, name = piece.name, wave = piece.wave,
+                state = Message.SENT,
+                replyId = if (idx == 0) replyTo else "",
+                replySender = if (idx == 0 && target != null) (if (target.mine) "You" else target.sender) else "",
+                replyText = if (idx == 0 && target != null) target.text.ifEmpty { target.kind } else "",
+            )
+            fetched[msg.id] = copy.path
+            msg
+        }
+        said.update { it + (chat to it[chat].orEmpty() + added) }
+        return null
+    }
 
     override suspend fun again(chat: String, message: String) {
         settle(chat, message, Message.SENDING)

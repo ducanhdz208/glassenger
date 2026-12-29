@@ -34,10 +34,12 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,12 +65,15 @@ import coil3.compose.AsyncImage
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.core.Measure
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.MentionCandidate
 import io.github.ducanhdz208.orbit.core.Mentions
 import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.Piece
 import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.media.VoiceRecorder
 import io.github.ducanhdz208.orbit.ui.parts.GlassBar
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
@@ -100,14 +105,25 @@ internal fun Composer(
     emoji: String,
     modifier: Modifier,
     onEmoji: (String) -> Unit,
+    onVoice: (Piece) -> Unit = {},
     onSend: (String) -> Unit,
 ) {
     val palette = LocalPalette.current
     val context = LocalContext.current
     val app = context.orbit
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val recorder = remember(chat.id) { VoiceRecorder(context, scope) }
+    DisposableEffect(chat.id) { onDispose { recorder.cancel() } }
     val askCamera = rememberLauncherForActivityResult(RequestPermission()) { granted ->
         if (granted) onCamera() else Toast.makeText(context, "Camera permission is needed to take a photo", Toast.LENGTH_SHORT).show()
+    }
+    val askMic = rememberLauncherForActivityResult(RequestPermission()) { granted ->
+        if (granted) {
+            if (!recorder.start()) Toast.makeText(context, "Could not start recording", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Microphone permission is needed to record voice", Toast.LENGTH_SHORT).show()
+        }
     }
     val account = app.accounts.seat.value.key
     val ready by remember(draft, pictures, editing) { derivedStateOf { draft.text.isNotBlank() || (editing == null && pictures.isNotEmpty()) } }
@@ -190,51 +206,97 @@ internal fun Composer(
                     }
                 }
                 if (editing == null) ChosenPictures(pictures, !panel.open)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (editing == null) Row(Modifier.align(Alignment.Bottom), verticalAlignment = Alignment.CenterVertically) {
+                if (recorder.recording) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                        Arrangement.spacedBy(8.dp),
+                        Alignment.CenterVertically,
+                    ) {
                         Box(
-                            Modifier.size(40.dp, 54.dp)
-                                .clickable(null, null, role = Role.Button) {
-                                    if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) onCamera()
-                                    else askCamera.launch(Manifest.permission.CAMERA)
-                                }
-                                .semantics { contentDescription = "Take photo" },
-                            Alignment.CenterEnd,
-                        ) { Icon(Icons.Camera, null, size = 23.dp, color = LocalPalette.current.control) }
-                        PictureButton(panel, pictures, onPhotos)
-                    }
-                    BasicTextField(
-                        draft,
-                        Modifier.weight(1f).focusRequester(focusRequester).onFocusChanged { onWriting(it.isFocused) }
-                            .padding(start = if (editing == null) 12.dp else 18.dp, end = 8.dp).padding(vertical = 14.dp),
-                        textStyle = Type.body.copy(color = palette.ink),
-                        cursorBrush = SolidColor(LocalTint.current.voice(palette.dark)),
-                        lineLimits = TextFieldLineLimits.MultiLine(1, 6),
-                        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
-                        decorator = { field ->
-                            Box(contentAlignment = Alignment.CenterStart) {
-                                if (draft.text.isEmpty()) Text(if (editing != null) "Edit message" else "Message ${chat.short}", color = palette.secondary, maxLines = 1)
-                                field()
+                            Modifier.size(40.dp).clip(CircleShape).background(palette.danger.copy(alpha = 0.14f))
+                                .clickable(role = Role.Button) { recorder.cancel() }
+                                .semantics { contentDescription = "Cancel voice recording" },
+                            Alignment.Center,
+                        ) { Icon(Icons.Trash, null, size = 18.dp, color = palette.danger) }
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(palette.danger))
+                        Text(Measure.clock(recorder.elapsedMs), style = Type.subheadStrong, maxLines = 1)
+                        Row(Modifier.weight(1f).height(26.dp), Arrangement.spacedBy(2.dp, Alignment.End), Alignment.CenterVertically) {
+                            for (amp in recorder.liveBars) {
+                                Box(Modifier.width(2.5.dp).height((4 + 20 * amp).dp).clip(CircleShape).background(palette.control))
                             }
-                        },
-                    )
-                    Box(Modifier.align(Alignment.Bottom).size(54.dp), Alignment.Center) {
-                        androidx.compose.animation.AnimatedVisibility(!ready && editing == null, enter = fadeIn(spring(1f, 1400f)), exit = fadeOut(spring(1f, 1400f))) {
-                            QuickEmoji(emoji, onEmoji) { other -> app.looks.change(app.looks.key(account, chat.id)) { it.copy(emoji = other) } }
                         }
-                        androidx.compose.animation.AnimatedVisibility(
-                            ready, enter = fadeIn(spring(1f, 1400f)) + scaleIn(spring(0.6f, 900f), 0.5f), exit = fadeOut(spring(1f, 1400f)) + scaleOut(spring(1f, 1400f), 0.5f),
-                        ) {
+                        Box(
+                            Modifier.size(42.dp).clip(CircleShape).background(palette.accentBrush)
+                                .clickable(role = Role.Button) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                    recorder.finish()?.let(onVoice)
+                                }
+                                .semantics { contentDescription = "Send voice message" },
+                            Alignment.Center,
+                        ) { Icon(Icons.ArrowUp, null, color = palette.onAccent) }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (editing == null) Row(Modifier.align(Alignment.Bottom), verticalAlignment = Alignment.CenterVertically) {
                             Box(
-                                Modifier.size(42.dp).clip(CircleShape).background(palette.accentBrush)
-                                    .clickable(role = Role.Button) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                        onSend(draft.text.toString())
-                                        draft.clearText()
+                                Modifier.size(40.dp, 54.dp)
+                                    .clickable(null, null, role = Role.Button) {
+                                        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) onCamera()
+                                        else askCamera.launch(Manifest.permission.CAMERA)
                                     }
-                                    .semantics { contentDescription = if (editing != null) "Save edit" else "Send" },
+                                    .semantics { contentDescription = "Take photo" },
+                                Alignment.CenterEnd,
+                            ) { Icon(Icons.Camera, null, size = 23.dp, color = LocalPalette.current.control) }
+                            PictureButton(panel, pictures, onPhotos)
+                        }
+                        BasicTextField(
+                            draft,
+                            Modifier.weight(1f).focusRequester(focusRequester).onFocusChanged { onWriting(it.isFocused) }
+                                .padding(start = if (editing == null) 12.dp else 18.dp, end = 8.dp).padding(vertical = 14.dp),
+                            textStyle = Type.body.copy(color = palette.ink),
+                            cursorBrush = SolidColor(LocalTint.current.voice(palette.dark)),
+                            lineLimits = TextFieldLineLimits.MultiLine(1, 6),
+                            keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
+                            decorator = { field ->
+                                Box(contentAlignment = Alignment.CenterStart) {
+                                    if (draft.text.isEmpty()) Text(if (editing != null) "Edit message" else "Message ${chat.short}", color = palette.secondary, maxLines = 1)
+                                    field()
+                                }
+                            },
+                        )
+                        if (!ready && editing == null) {
+                            Box(
+                                Modifier.align(Alignment.Bottom).size(38.dp, 54.dp)
+                                    .clickable(null, null, role = Role.Button) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                            if (!recorder.start()) Toast.makeText(context, "Could not start recording", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            askMic.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    }
+                                    .semantics { contentDescription = "Record voice message" },
                                 Alignment.Center,
-                            ) { Icon(if (editing != null) Icons.Check else Icons.ArrowUp, null, color = palette.onAccent) }
+                            ) { Icon(Icons.Mic, null, size = 21.dp, color = LocalPalette.current.control) }
+                        }
+                        Box(Modifier.align(Alignment.Bottom).size(54.dp), Alignment.Center) {
+                            androidx.compose.animation.AnimatedVisibility(!ready && editing == null, enter = fadeIn(spring(1f, 1400f)), exit = fadeOut(spring(1f, 1400f))) {
+                                QuickEmoji(emoji, onEmoji) { other -> app.looks.change(app.looks.key(account, chat.id)) { it.copy(emoji = other) } }
+                            }
+                            androidx.compose.animation.AnimatedVisibility(
+                                ready, enter = fadeIn(spring(1f, 1400f)) + scaleIn(spring(0.6f, 900f), 0.5f), exit = fadeOut(spring(1f, 1400f)) + scaleOut(spring(1f, 1400f), 0.5f),
+                            ) {
+                                Box(
+                                    Modifier.size(42.dp).clip(CircleShape).background(palette.accentBrush)
+                                        .clickable(role = Role.Button) {
+                                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                            onSend(draft.text.toString())
+                                            draft.clearText()
+                                        }
+                                        .semantics { contentDescription = if (editing != null) "Save edit" else "Send" },
+                                    Alignment.Center,
+                                ) { Icon(if (editing != null) Icons.Check else Icons.ArrowUp, null, color = palette.onAccent) }
+                            }
                         }
                     }
                 }

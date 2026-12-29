@@ -102,7 +102,7 @@ data class Message(
     val isSecret: Boolean get() = url.startsWith("orbit:")
 
     /** It carries something that has a look of its own, see ui/media. */
-    val carries: Boolean get() = kind == VOICE
+    val carries: Boolean get() = kind == VOICE || kind == VIDEO || kind == FILE
 
     /** The words, without the name of a file that stands in their place. */
     val words: String get() = if (kind == FILE && text == name) "" else text
