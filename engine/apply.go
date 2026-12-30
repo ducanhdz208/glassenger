@@ -21,9 +21,12 @@ func (s *archive) apply(news *table.LSTable) (map[int64]bool, bool, error) {
 		a.chats(news)
 		a.themes(news)
 		a.messages(news)
+		a.polls(news)
+		a.pins(news)
 		a.reactions(news)
 		a.quietMentions(news)
 		a.readers(news)
+		a.delivered(news)
 		a.presence(news)
 		a.manage(news)
 		if a.err == nil {
@@ -251,7 +254,7 @@ func (a *applier) messages(news *table.LSTable) {
 		var chat int64
 		if a.err == nil && a.tx.QueryRow(`SELECT chat FROM orbit_messages WHERE id = ?`, m.MessageID).Scan(&chat) == nil {
 			a.changed[chat] = true
-			a.run(`UPDATE orbit_messages SET text = ? WHERE chat = ? AND id = ? AND kind <> ?`, m.Text, chat, m.MessageID, kindUnsent)
+			a.run(`UPDATE orbit_messages SET text = ?, changed = 1 WHERE chat = ? AND id = ? AND kind <> ?`, m.Text, chat, m.MessageID, kindUnsent)
 		}
 	}
 	for _, m := range news.LSDeleteThenInsertMessage { // this is how somebody takes a message back
@@ -304,7 +307,7 @@ func (a *applier) message(m *table.WrappedMessage, past bool) {
 	kind, text, url := describe(m)
 	stored := message{
 		Chat: chat, ID: m.MessageId, Sender: m.SenderId, TS: m.TimestampMs,
-		Kind: kind, Text: text, URL: url, OTID: m.OfflineThreadingId, Past: past, aside: answeredOpen(m),
+		Kind: kind, Text: text, URL: url, OTID: m.OfflineThreadingId, Past: past, aside: answeredOpen(m), marks: marksOf(m),
 	}
 	if m.ReplySourceTypeV2 <= table.ReplySourceTypeMessage || m.ReplySourceTypeV2 != table.ReplySourceTypeForward && strings.HasPrefix(m.ReplySourceId, "mid.") {
 		stored.ReplyID = m.ReplySourceId
@@ -326,6 +329,15 @@ func (a *applier) message(m *table.WrappedMessage, past bool) {
 	}
 	if len(m.BlobAttachments) > 0 && !m.IsUnsent && !m.IsAdminMessage {
 		stored.details = detailsOfBlob(m.BlobAttachments[0])
+	}
+	if asked(m) {
+		stored.Kind, stored.Text, stored.URL, stored.Link, stored.Poll = kindPoll, m.PollQuestion, "", "", strconv.FormatInt(m.PollID, 10)
+		kind, url, stored.Width, stored.Height = kindPoll, "", 0, 0
+		for i, option := range m.PollOptions {
+			a.option(m.PollID, option.OptionID, option.Text, int64(i+1))
+		}
+	} else if kind == kindSticker && m.StickerId > 0 {
+		stored.Name = strconv.FormatInt(m.StickerId, 10) // by which it can be sent again
 	}
 	if url != "" && len(m.BlobAttachments) > 0 {
 		stored.Width, stored.Height = m.BlobAttachments[0].PreviewWidth, m.BlobAttachments[0].PreviewHeight

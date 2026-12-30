@@ -149,6 +149,52 @@ object Icons {
     val Shield = icon("shield") {
         solid("M12 2.7a1.6 1.6 0 0 1 0.62 0.13l6.1 2.5a1.6 1.6 0 0 1 1 1.48v4.3c0 4.9 -3 8.2 -7.1 10.05a1.5 1.5 0 0 1 -1.24 0C7.3 19.3 4.28 16 4.28 11.1v-4.3a1.6 1.6 0 0 1 1 -1.48l6.1 -2.5A1.6 1.6 0 0 1 12 2.7z")
     }
+
+    // The groups of the emoji.
+    val Recent = icon("recent") { line(circle(12f, 12f, 8.6f) + "M12 7.3V12L15.2 14", 2f) }
+    val Face = icon("face") {
+        line(circle(12f, 12f, 8.6f) + "M8.3 14.3C9.2 15.6 10.5 16.3 12 16.3S14.8 15.6 15.7 14.3", 2f)
+        solid(circle(9.1f, 9.9f, 1.3f) + circle(14.9f, 9.9f, 1.3f))
+    }
+    val Leaf = icon("leaf") { line("M5.4 18.6C3.6 10.4 9.6 4.4 19.6 4.4C19.6 14.4 13.6 20.4 5.4 18.6ZM4 20L12.6 11.4", 2f) }
+    val Cup = icon("cup") { line("M4.6 9.4H16V14.4a4.8 4.8 0 0 1 -4.8 4.8H9.4a4.8 4.8 0 0 1 -4.8 -4.8zM16.2 10.6h0.9a2.6 2.6 0 0 1 0 5.2h-1.4M8.2 3.8V5.9M12.4 3.8V5.9", 2f) }
+    val Car = icon("car") {
+        line("M4.2 17V12.6L6.2 7.4a1.8 1.8 0 0 1 1.7 -1.2h8.2a1.8 1.8 0 0 1 1.7 1.2l2 5.2V17zM4.4 12.5H19.6M6.6 17.4V19.2M17.4 17.4V19.2", 2f)
+        solid(circle(7.6f, 14.8f, 1.1f) + circle(16.4f, 14.8f, 1.1f))
+    }
+    val Ball = icon("ball") { line(circle(12f, 12f, 8.6f) + "M12 3.4V20.6M3.4 12H20.6M5.9 6c3.4 3.2 3.4 8.8 0 12M18.1 6c-3.4 3.2 -3.4 8.8 0 12", 1.8f) }
+    val Bulb = icon("bulb") { line("M9.4 17.2c0 -1.1 -0.4 -1.8 -1.2 -2.6a6 6 0 1 1 7.6 0c-0.8 0.8 -1.2 1.5 -1.2 2.6zM10.2 20.6H13.8", 2f) }
+    val Hash = icon("symbols") { line("M10 4.2L7.6 19.8M16.6 4.2L14.2 19.8M5.2 8.9H20M4 15.1H18.8", 2f) }
+    val Poll = icon("poll") { line("M5.4 13.4V19.4M12 5V19.4M18.6 9.6V19.4", 3f) }
+    val Place = icon("place") { line("M12 21C7.4 16.2 5.2 13 5.2 10a6.8 6.8 0 0 1 13.6 0C18.8 13 16.6 16.2 12 21Z" + circle(12f, 10f, 2.3f), 2f) }
+    val Timer = icon("timer") { line(circle(12f, 13.4f, 7.4f) + "M12 9.4V13.4L14.6 15M9.6 3.2H14.4", 2f) }
+    val Shelf = icon("stickers") { line("M19.8 12.6A7.9 7.9 0 1 1 11.4 4.2C11.4 9.4 14.4 12.6 19.8 12.6ZM11.4 4.2L19.8 12.6", 2f) }
+    val ShareOut = icon("share") { line("M12 14.6V3.8M8 7.6L12 3.6L16 7.6M6.4 11.4V18a2 2 0 0 0 2 2H15.6a2 2 0 0 0 2 -2V11.4", 2.1f) }
+    val Files = icon("folder") { line("M3.8 7.4a2 2 0 0 1 2 -2H9.6L11.8 7.8H18.2a2 2 0 0 1 2 2V16.8a2 2 0 0 1 -2 2H5.8a2 2 0 0 1 -2 -2Z", 2.1f) }
+    val LinkSign = icon("link") { line("M10 14a4 4 0 0 0 5.9 0.3l3 -3a4 4 0 0 0 -5.7 -5.7L12 6.8M14 10a4 4 0 0 0 -5.9 -0.3l-3 3a4 4 0 0 0 5.7 5.7L12 17.2", 2.1f) }
+    val Banner = icon("flags") { line("M5.6 21V4.4M5.6 5c4.2 -2.6 7.4 2.4 13.2 0v9c-5.8 2.4 -9 -2.6 -13.2 0", 2f) }
+
+    // The photo editor.
+    val Undo = icon("undo") { line("M9 4.8L4.4 9.4L9 14M4.8 9.4H14.6a5 5 0 0 1 0 10H10.5", 2.3f) }
+    val Crop = icon("crop") { line("M6.8 2.8V15.2a2 2 0 0 0 2 2H21.2M2.8 6.8H15.2a2 2 0 0 1 2 2V21.2", 2.1f) }
+    val Turn = icon("turn") {
+        line("M5.2 11.6h9.2a1.7 1.7 0 0 1 1.7 1.7v5.4a1.7 1.7 0 0 1 -1.7 1.7H5.2a1.7 1.7 0 0 1 -1.7 -1.7v-5.4a1.7 1.7 0 0 1 1.7 -1.7z", 2f)
+        line("M20 12.4V10.6A5 5 0 0 0 15 5.6H10M12.6 2.8L9.8 5.6L12.6 8.4", 2f)
+    }
+    val Mirror = icon("mirror") {
+        line("M12 3V5M12 8.4V10.4M12 13.6V15.6M12 19V21", 2f)
+        solid("M8.6 6.6V17.4H3.4a0.7 0.7 0 0 1 -0.65 -1z")
+        line("M15.6 7.4V16.6H19.9z", 1.7f)
+    }
+    val Marker = icon("marker") { line("M8.6 13.4L15.4 3.9a1.6 1.6 0 0 1 2.3 -0.3l2 1.5a1.6 1.6 0 0 1 0.3 2.2L13.2 17zM8.6 13.4L7.2 17l2.2 1.7L13.2 17M4 21.2H12", 2f) }
+    val Letters = icon("letters") {
+        line("M2.8 18.5L8 5.5L13.2 18.5M4.7 14.2H11.3", 2.2f)
+        line(circle(17.6f, 15.2f, 3.1f) + "M20.9 11.8V18.5", 2f)
+    }
+    val Smile = icon("smile") {
+        line(circle(12f, 12f, 8.8f) + "M8 14.2a4.8 4.8 0 0 0 8 0", 2.1f)
+        solid(circle(9f, 9.6f, 1.35f) + circle(15f, 9.6f, 1.35f))
+    }
 }
 
 /** [label] is what a screen reader says; null when the words beside the icon say it already. */

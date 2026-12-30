@@ -261,12 +261,13 @@ class DeedReceiver : BroadcastReceiver() {
         val app = context.orbit
         val account = intent.getStringExtra(Bell.ACCOUNT) ?: return
         val chat = intent.getStringExtra(Bell.CHAT) ?: return
-        val words = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Bell.WORDS)?.toString().orEmpty()
+        // What was typed, or the emoji of the button.
+        val words = if (intent.action == Bell.LIKED) intent.getStringExtra(Bell.WORDS).orEmpty() else RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Bell.WORDS)?.toString().orEmpty()
         val messenger = app.accounts.messenger(account)
         val busy = goAsync()
         app.scope.launch {
             try {
-                if (intent.action == Bell.ANSWER && words.isNotBlank()) {
+                if ((intent.action == Bell.ANSWER || intent.action == Bell.LIKED) && words.isNotBlank()) {
                     messenger.send(chat, words)
                     app.scope.launch { if (failed(messenger, chat, words.trim())) app.bell.unsent(account, chat, words.trim()) }
                 }

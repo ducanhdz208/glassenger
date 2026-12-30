@@ -79,6 +79,10 @@ func (e *Engine) SendMedia(chat, pieces, words, replyToID, mentionsJSON string) 
 }
 
 func (e *Engine) send(chat string, pieces []piece, words, replyToID, mentionsJSON string) error {
+	return e.sendMarked(chat, pieces, words, replyToID, mentionsJSON, marks{})
+}
+
+func (e *Engine) sendMarked(chat string, pieces []piece, words, replyToID, mentionsJSON string, beside marks) error {
 	replyToID, _, _ = strings.Cut(replyToID, "#")
 	id := number(chat)
 	kind := e.kindOf(id)
@@ -93,7 +97,7 @@ func (e *Engine) send(chat string, pieces []piece, words, replyToID, mentionsJSO
 	now := time.Now().UnixMilli()
 	for i, one := range pieces {
 		m := e.outgoing(id, kind, now+int64(i))
-		m.Kind, m.Width, m.Height = one.Kind, one.Width, one.Height
+		m.Kind, m.Width, m.Height, m.Forwarded = one.Kind, one.Width, one.Height, beside.Forwarded
 		m.details = details{Duration: one.Duration, Mime: one.Mime, Name: one.Name, Wave: one.Wave}
 		if one.isPicture() || one.Poster != "" {
 			m.URL = secretURL + m.ID
@@ -151,7 +155,9 @@ func carriesWords(what string, kind table.ThreadType) bool {
 	return !kind.IsWhatsApp() && (what == kindPhoto || what == kindVideo || what == kindFile)
 }
 
-func (p *piece) isPicture() bool { return p.Kind == kindPhoto || p.Kind == kindGIF }
+func (p *piece) isPicture() bool {
+	return p.Kind == kindPhoto || p.Kind == kindGIF || p.Kind == kindSticker
+}
 
 // check completes what the app did not say, and refuses what can't be sent.
 func (p *piece) check(most int64) error {
@@ -166,7 +172,7 @@ func (p *piece) check(most int64) error {
 		return fmt.Errorf("Messenger takes at most %d MB here", most/1_000_000)
 	}
 	switch p.Kind {
-	case kindPhoto, kindGIF:
+	case kindPhoto, kindGIF, kindSticker:
 		file, err := os.Open(p.File)
 		if err != nil {
 			return errors.New("the picture could not be read")
@@ -198,7 +204,7 @@ func (p *piece) check(most int64) error {
 
 func (p *piece) called() string {
 	switch p.Kind {
-	case kindPhoto, kindGIF:
+	case kindPhoto, kindGIF, kindSticker:
 		return "picture"
 	case kindVideo, kindVoice, kindFile:
 		return strings.ToLower(p.Kind)
@@ -227,7 +233,7 @@ func cleanName(name string) string {
 func (e *Engine) sentFile(m message) (path, name string) {
 	chat := strconv.FormatInt(m.Chat, 10)
 	switch m.Kind {
-	case kindPhoto:
+	case kindPhoto, kindSticker:
 		_, ending, _ := strings.Cut(m.Mime, "/")
 		return e.pictureFile(chat, m.ID), "image." + strings.Replace(firstOf(ending, "jpg"), "jpeg", "jpg", 1)
 	case kindGIF:
@@ -352,6 +358,8 @@ func mediaOf(m message) *media {
 	switch m.Kind {
 	case kindGIF:
 		kept.Kind = mediaGIF
+	case kindSticker:
+		kept.Kind = mediaSticker
 	case kindVideo:
 		kept.Kind = mediaVideo
 	case kindVoice:
@@ -405,6 +413,12 @@ func secretContent(m message, up, poster whatsmeow.UploadResponse, posterWidth, 
 		}
 		err = video.Set(&waMediaTransport.VideoTransport{Integral: &waMediaTransport.VideoTransport_Integral{Transport: transport}, Ancillary: extra})
 		content.Content = &waConsumerApplication.ConsumerApplication_Content_VideoMessage{VideoMessage: video}
+	case kindSticker:
+		sticker := &waConsumerApplication.ConsumerApplication_StickerMessage{}
+		err = sticker.Set(&waMediaTransport.StickerTransport{
+			Integral: &waMediaTransport.StickerTransport_Integral{Transport: transport}, Ancillary: &waMediaTransport.StickerTransport_Ancillary{Width: width, Height: height},
+		})
+		content.Content = &waConsumerApplication.ConsumerApplication_Content_StickerMessage{StickerMessage: sticker}
 	case kindVoice:
 		audio := &waConsumerApplication.ConsumerApplication_AudioMessage{PTT: proto.Bool(true)}
 		err = audio.Set(&waMediaTransport.AudioTransport{
@@ -461,7 +475,12 @@ func (e *Engine) forwardMedia(fromChat, id, toChat string) error {
 		return errors.New("Message not found")
 	}
 	var err error
-	if one.File, err = e.File(fromChat, id); err != nil {
+	if one.Kind == kindSticker {
+		one.File, err = e.Media(fromChat, id)
+	} else {
+		one.File, err = e.File(fromChat, id)
+	}
+	if err != nil {
 		e.log.Err(err).Msg("Could not fetch something to forward it")
 		return errors.New("Could not open the " + one.called() + " to forward it")
 	}
@@ -474,7 +493,11 @@ func (e *Engine) forwardMedia(fromChat, id, toChat string) error {
 	if one.Kind == kindVideo {
 		one.Poster, _ = e.Media(fromChat, id)
 	}
-	return e.send(toChat, []piece{one}, words, "", "")
+	secretly := e.kindOf(number(toChat)).IsWhatsApp()
+	if one.Kind == kindSticker && !secretly && number(one.Name) == 0 { // nobody knows which one it is, so it goes as the picture that it is
+		one.Kind = kindPhoto
+	}
+	return e.sendMarked(toChat, []piece{one}, words, "", "", marks{Forwarded: secretly})
 }
 
 // settled gives the files of a message the name that it got from Facebook. They are moved: Android allows no second name for a file.

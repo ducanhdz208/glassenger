@@ -19,6 +19,7 @@ import androidx.core.content.LocusIdCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import io.github.ducanhdz208.orbit.BubbleActivity
 import io.github.ducanhdz208.orbit.MainActivity
 import io.github.ducanhdz208.orbit.OrbitApp
 import io.github.ducanhdz208.orbit.R
@@ -31,9 +32,13 @@ import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.core.News
 import io.github.ducanhdz208.orbit.core.Noise
 import io.github.ducanhdz208.orbit.core.Reacted
+import io.github.ducanhdz208.orbit.core.Sight
 import io.github.ducanhdz208.orbit.core.Sound
+import io.github.ducanhdz208.orbit.core.Tells
 import io.github.ducanhdz208.orbit.core.Told
 import io.github.ducanhdz208.orbit.data.JsonStore
+import io.github.ducanhdz208.orbit.ui.LIKE
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +57,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** Something that came in while Orbit is open, for the banner at the top. */
 data class Fresh(val account: String, val chat: Chat, val words: String, val at: Long)
 
-/** Announces new messages: by a notification while nobody is looking at the app, and by a banner in it otherwise. */
+/** Announces new messages: by a notification while nobody is looking at the app, and by a banner in it otherwise. See [Sight] for bubbles. */
 class Bell(private val app: OrbitApp) {
 
     private val memory = JsonStore(File(app.filesDir, "told.json"), Told.serializer(), Told(), app.scope)
@@ -71,6 +76,9 @@ class Bell(private val app: OrbitApp) {
     @Volatile
     private var lookedAt = System.currentTimeMillis()
 
+    /** What of Orbit is on the screen at this moment. */
+    private fun sight() = Sight(app.paged.value, open.value?.let { tag(it.account, it.chat) }, app.floating.value.mapTo(HashSet()) { tag(it.account, it.chat) })
+
     init {
         Channels.make(app)
     }
@@ -86,14 +94,15 @@ class Bell(private val app: OrbitApp) {
     /** Runs as long as Orbit does, for every account. */
     suspend fun run() {
         if (memory.value.since == 0L) begin()
-        app.scope.launch { app.looking.collect { if (it) lookedAt = System.currentTimeMillis() } }
+        app.scope.launch { app.paged.collect { if (it) lookedAt = System.currentTimeMillis() } } // banners are only for what comes from now on
         delay(2_000) // somebody may just be opening the app
         app.accounts.book.map { book -> book.list.filter { it.me.id.isNotEmpty() }.map { it.key } }.distinctUntilChanged().collectLatest { accounts ->
             tidy(accounts)
             coroutineScope {
                 for (account in accounts) launch {
                     val messenger = app.accounts.messenger(account)
-                    combine(messenger.chats.filterNotNull(), messenger.arrivals.onStart { emit(0L) }, app.looking, messenger.link, open) { chats, _, _, _, _ -> chats }
+                    val screen = combine(app.paged, app.floating, open) { _, _, _ -> }
+                    combine(messenger.chats.filterNotNull(), messenger.arrivals.onStart { emit(0L) }, app.looking, messenger.link, screen) { chats, _, _, _, _ -> chats }
                         .collect { chats -> follow(account, messenger, chats) }
                 }
             }
@@ -108,13 +117,14 @@ class Bell(private val app: OrbitApp) {
             val old = ShortcutManagerCompat.getShortcuts(app, ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED).map { it.id }.filter { gone(it.substringBefore('/')) }
             if (old.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(app, old)
         }
+        Snaps.tidy(app, accounts)
         memory.update { told -> told.without(gone).let { it.copy(told = it.told.filterValues { at -> at > System.currentTimeMillis() - KEPT }) } }
     }
 
     private suspend fun follow(account: String, messenger: Messenger, chats: List<Chat>, settled: Boolean = false) {
         val on = app.settings.value.notify
-        val looking = app.looking.value
-        if (!on && !looking) return
+        val sight = sight()
+        if (!on && !sight.there) return
         val tell = app.settings.value.tell
         val now = System.currentTimeMillis()
         val floor = listen(account, messenger.link.value, now)
@@ -127,11 +137,14 @@ class Bell(private val app: OrbitApp) {
             val messages = withTimeoutOrNull(5_000) { messenger.messages(chat.id, READ_BACK).first() }.orEmpty()
             val news = News.loud(chat, News.of(messages, memory.value, key, floor), tell)
             val upTo = maxOf(news.lastOrNull()?.ts ?: 0, if (News.isHere(chat, messages)) chat.activity else 0)
-            when {
-                news.isEmpty() -> Unit
-                looking -> if (news.last().ts >= lookedAt - 3_000 && open.value != Wanted(account, chat.id)) show(Fresh(account, chat, said(chat, news.last()), now))
-                !settled && News.isLate(news, now) -> { late = true; continue }
-                !awake { ring(account, messenger, chat, news) } -> continue
+            if (news.isNotEmpty()) when (sight.tells(key)) {
+                Tells.NOTHING -> Unit
+                Tells.BANNER -> if (news.last().ts >= lookedAt - 3_000) show(Fresh(account, chat, said(chat, news.last()), now))
+                Tells.NOTIFICATION -> {
+                    if (!on) continue
+                    if (!settled && News.isLate(news, now)) { late = true; continue }
+                    if (!awake { ring(account, messenger, chat, news) }) continue
+                }
             }
             if (upTo > 0) memory.update { it.with(key, upTo) }
         }
@@ -157,12 +170,18 @@ class Bell(private val app: OrbitApp) {
         val left = HashSet<Pair<String, Int>>()
         for (shown in ours(account)) {
             if (shown.id != ID) continue
+            // Kept for its bubble alone. Android takes it away with the bubble when that goes for good: until then it may wait among the older
+            // ones, where there is no flag to tell. Only where the phone has no bubbles any more it is of no use at all.
+            if (kept(shown)) {
+                if (!Bubbles.allowed(app)) manager.cancel(shown.tag, ID)
+                continue
+            }
             val chat = unread[shown.tag]
             val from = shown.notification.extras.getLong(FROM)
             val messages = if (chat == null) emptyList() else withTimeoutOrNull(5_000) { messenger.messages(chat.id, READ_BACK).first() } ?: continue
             val now = if (chat == null) emptyList() else News.loud(chat, News.shown(messages, from), app.settings.value.tell)
             if (chat == null || now.isEmpty()) {
-                manager.cancel(shown.tag, ID)
+                settle(account, messenger, chats.firstOrNull { tag(account, it.id) == shown.tag }, shown)
                 left += shown.tag to ID
             } else if (sign(chat, now) != shown.notification.extras.getInt(SIGN)) post(account, messenger, chat, now, from, loud = false)
         }
@@ -172,7 +191,7 @@ class Bell(private val app: OrbitApp) {
     private suspend fun ring(account: String, messenger: Messenger, chat: Chat, news: List<Message>): Boolean {
         if (!permitted()) return false
         // As long as the notification is up, what comes later is added to it.
-        val from = ours(account).firstOrNull { it.tag == tag(account, chat.id) && it.id == ID }?.notification?.extras?.getLong(FROM)?.takeIf { it > 0 } ?: news.first().ts
+        val from = ours(account).firstOrNull { it.tag == tag(account, chat.id) && it.id == ID && !kept(it) }?.notification?.extras?.getLong(FROM)?.takeIf { it > 0 } ?: news.first().ts
         val messages = withTimeoutOrNull(5_000) { messenger.messages(chat.id, READ_BACK).first() }.orEmpty()
         post(account, messenger, chat, News.loud(chat, News.shown(messages, from), app.settings.value.tell).ifEmpty { news.takeLast(1) }, from, loud = true)
         return true
@@ -184,6 +203,8 @@ class Bell(private val app: OrbitApp) {
         // A message must not wait for a picture. Those that take longer come in afterwards.
         val faces = wanted.distinct().filter { it.isNotEmpty() }.associateWith { Faces.of(app, it, if (loud) 700 else 8_000) }
         val face = faces[chat.picture] ?: Faces.of(app, chat.spare, if (loud) 300 else 8_000)
+        val picture = messages.last().takeIf { tell.words && Snaps.has(it) }?.let { app.scope.async { Snaps.of(app, messenger, account, chat.id, it) } }
+        val snap = picture?.let { withTimeoutOrNull(if (loud) 700 else 8_000) { it.await() } }
         val style = NotificationCompat.MessagingStyle(Person.Builder().setName(messenger.me.value.name.ifBlank { "You" }).build()).setGroupConversation(chat.group)
         if (chat.group) style.conversationTitle = chat.title
         fun person(message: Message): Person {
@@ -191,22 +212,27 @@ class Bell(private val app: OrbitApp) {
             val square = (if (chat.group) faces[message.face] else face) ?: Faces.ball(if (chat.group) message.from else chat.id, name)
             return Person.Builder().setKey(message.from).setName(name).setIcon(IconCompat.createWithBitmap(Faces.round(square))).build()
         }
-        if (tell.words) for (message in messages) style.addMessage(News.words(message), message.ts, person(message))
+        if (tell.words) for (message in messages) {
+            val line = NotificationCompat.MessagingStyle.Message(News.words(message), message.ts, person(message))
+            if (message === messages.last()) snap?.let { line.setData("image/jpeg", it) }
+            style.addMessage(line)
+        }
         else style.addMessage(News.hidden(messages.size), messages.last().ts, person(messages.last()))
-        val answer = NotificationCompat.Action.Builder(null, "Reply", deed(ANSWER, account, chat.id, PendingIntent.FLAG_MUTABLE))
-            .addRemoteInput(RemoteInput.Builder(WORDS).setLabel("Message").build()).setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).build()
-        val read = NotificationCompat.Action.Builder(null, "Mark as read", deed(READ, account, chat.id, PendingIntent.FLAG_IMMUTABLE))
-            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build()
-        val notice = base(account, chat, face, messages.last().ts, loud).setStyle(style).setNumber(messages.size).addAction(answer).addAction(read)
+        // What somebody has swiped away while its bubble stays does not come back for a small change.
+        val hidden = !loud && ours(account).any { it.tag == tag(account, chat.id) && it.id == ID && it.notification.bubbleMetadata?.isNotificationSuppressed == true }
+        val notice = base(account, chat, face, messages.last().ts, loud).setStyle(style).setNumber(messages.size).deeds(account, chat)
             .setPublicVersion(plain(News.hidden(messages.size), messages.last().ts))
-            .addExtras(Bundle().apply { putLong(FROM, from); putInt(SIGN, sign(chat, messages)) }).build()
+            .addExtras(Bundle().apply { putLong(FROM, from); putInt(SIGN, sign(chat, messages)) })
+            .apply { if (tell.bubbles) setBubbleMetadata(bubble(account, chat, face, open = false, quiet = hidden)) }.build()
         send(tag(account, chat.id), ID, notice, loud)
         gather(account, tag(account, chat.id))
-        if (loud && (faces.values.any { it == null } || face == null && chat.picture.isNotEmpty())) app.scope.launch {
+        val later = picture != null && snap == null
+        if (loud && (later || faces.values.any { it == null } || face == null && chat.picture.isNotEmpty())) app.scope.launch {
             // Fetched into the store of pictures, and then drawn, if nothing has changed meanwhile.
             val now = wanted.distinct().filter { it.isNotEmpty() && faces[it] == null }.count { Faces.of(app, it, 8_000) != null }
+            val came = later && withTimeoutOrNull(60_000) { picture?.await() } != null
             val same = ours(account).any { it.tag == tag(account, chat.id) && it.id == ID && it.notification.extras.getInt(SIGN) == sign(chat, messages) }
-            if (now > 0 && same) post(account, messenger, chat, messages, from, loud = false)
+            if ((now > 0 || came) && same) post(account, messenger, chat, messages, from, loud = false)
         }
     }
 
@@ -228,11 +254,90 @@ class Bell(private val app: OrbitApp) {
     private fun plain(words: String, at: Long): Notification =
         NotificationCompat.Builder(app, Channels.MESSAGES).setSmallIcon(R.drawable.bell).setContentTitle("Orbit").setContentText(words).setWhen(at).setShowWhen(true).build()
 
+    /** Answering, and the chat's own emoji, which a locked phone asks to be unlocked for. */
+    private fun NotificationCompat.Builder.deeds(account: String, chat: Chat): NotificationCompat.Builder {
+        val emoji = app.looks.all.value[app.looks.key(account, chat.id)]?.emoji.orEmpty().ifEmpty { chat.emoji.ifEmpty { LIKE } }
+        val answer = NotificationCompat.Action.Builder(null, "Reply", deed(ANSWER, account, chat.id, PendingIntent.FLAG_MUTABLE)).setAuthenticationRequired(true)
+            .addRemoteInput(RemoteInput.Builder(WORDS).setLabel("Message").build()).setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).build()
+        val like = NotificationCompat.Action.Builder(null, emoji, deed(LIKED, account, chat.id, PendingIntent.FLAG_IMMUTABLE, emoji)).setAuthenticationRequired(true).setShowsUserInterface(false).build()
+        val read = NotificationCompat.Action.Builder(null, "Mark as read", deed(READ, account, chat.id, PendingIntent.FLAG_IMMUTABLE))
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build()
+        return addAction(answer).addAction(like).addAction(read)
+    }
+
+    // ---- Bubbles ----
+
+    /** Android takes a bubble away together with its notification. So that of a chat with a bubble stays, hidden, once it is read. */
+    private suspend fun settle(account: String, messenger: Messenger, chat: Chat?, shown: StatusBarNotification) {
+        if (chat != null && app.settings.value.tell.bubbles && floats(account, shown)) hide(account, messenger, chat, open = false)
+        else manager.cancel(shown.tag, shown.id)
+    }
+
+    /**
+     * Posts the notification of a chat so that nobody sees or hears it, only its bubble. It has the latest of the chat in it, for
+     * Android would not take it for a conversation otherwise.
+     */
+    private suspend fun hide(account: String, messenger: Messenger, chat: Chat, open: Boolean) {
+        if (!permitted()) return
+        val tell = app.settings.value.tell
+        val face = Faces.of(app, chat.picture, 700) ?: Faces.of(app, chat.spare, 300)
+        val last = withTimeoutOrNull(3_000) { messenger.messages(chat.id, READ_BACK).first() }.orEmpty().filter { it.kind != Message.INFO }.takeLast(3)
+        val style = NotificationCompat.MessagingStyle(Person.Builder().setName(messenger.me.value.name.ifBlank { "You" }).build()).setGroupConversation(chat.group)
+        if (chat.group) style.conversationTitle = chat.title
+        fun person(id: String, name: String) = Person.Builder().setKey(id).setName(name).setIcon(IconCompat.createWithBitmap(Faces.round(face ?: Faces.ball(chat.id, chat.title)))).build()
+        for (message in last) style.addMessage(if (tell.words) News.words(message) else News.hidden(1), message.ts, if (message.mine) null else person(message.from, if (chat.group) message.sender.ifBlank { "Somebody" } else chat.title))
+        if (last.isEmpty()) style.addMessage("Open the chat", System.currentTimeMillis(), person(chat.id, chat.title))
+        val at = last.lastOrNull()?.ts ?: System.currentTimeMillis()
+        val notice = base(account, chat, face, at, loud = false).setStyle(style).deeds(account, chat).setSilent(true)
+            // Apart from those that wait to be read: the line above them takes them all with it when it goes.
+            .setGroup("bubbles$account").setPublicVersion(plain("Chat", at)).addExtras(Bundle().apply { putBoolean(QUIET, true) })
+            .setBubbleMetadata(bubble(account, chat, face, open, quiet = true)).build()
+        runCatching { manager.notify(tag(account, chat.id), ID, notice) }.onFailure { app.note("A bubble could not be shown: ${it.javaClass.simpleName}") }
+    }
+
+    /**
+     * Opens a chat as a bubble because the person has asked for it. Android lets it open by itself only while Orbit is in front.
+     * Null when it is on its way, otherwise what to tell the person.
+     */
+    fun float(account: String, chat: Chat): String? {
+        if (!permitted() || !allowed(app)) return "Allow notifications for Orbit first"
+        if (!app.settings.value.tell.bubbles) return "Chat bubbles are off in the notification settings"
+        if (!Bubbles.allowed(app)) return "Your phone has bubbles switched off for Orbit"
+        app.scope.launch { hide(account, app.accounts.messenger(account), chat, open = true) }
+        return null
+    }
+
+    /** Bubbles were switched off: what waits to be read stays, without one. */
+    fun unfloat() {
+        for (shown in ours()) when {
+            shown.id != ID -> Unit
+            kept(shown) -> manager.cancel(shown.tag, ID)
+            shown.notification.bubbleMetadata != null -> runCatching {
+                manager.notify(shown.tag, ID, Notification.Builder.recoverBuilder(app, shown.notification).setBubbleMetadata(null).setOnlyAlertOnce(true).build())
+            }
+        }
+    }
+
+    /** Whether this chat has a bubble. For a moment after its notification was posted Android does not say so yet. */
+    private fun floats(account: String, shown: StatusBarNotification): Boolean = shown.notification.bubbleMetadata != null && Bubbles.allowed(app) &&
+        (shown.notification.flags and Notification.FLAG_BUBBLE != 0 || System.currentTimeMillis() - shown.postTime < SETTLING || Wanted(account, chatOf(shown.tag)) in app.floating.value)
+
+    /** Whether a notification is only there for its bubble, and announces nothing. */
+    private fun kept(shown: StatusBarNotification) = shown.notification.extras.getBoolean(QUIET)
+
+    /** Makes of the notification of a chat one that Android can show as a bubble. */
+    private fun bubble(account: String, chat: Chat, face: Bitmap?, open: Boolean, quiet: Boolean): NotificationCompat.BubbleMetadata {
+        val intent = Intent(app, BubbleActivity::class.java).setAction(Intent.ACTION_VIEW).setData(address(account, chat.id)).putExtra(ACCOUNT, account).putExtra(CHAT, chat.id)
+        // Android puts into it where the bubble is shown, so it must be open to that.
+        val way = PendingIntent.getActivity(app, 0, intent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return NotificationCompat.BubbleMetadata.Builder(way, Faces.icon(face ?: Faces.ball(chat.id, chat.title))).setDesiredHeight(600).setAutoExpandBubble(open).setSuppressNotification(open || quiet).build()
+    }
+
     private fun shortcut(account: String, chat: Chat, square: Bitmap): String {
         val id = tag(account, chat.id)
         val person = Person.Builder().setKey(chat.id).setName(chat.title).setIcon(IconCompat.createWithBitmap(Faces.round(square))).build()
         val info = ShortcutInfoCompat.Builder(app, id).setShortLabel(chat.short.ifBlank { chat.title }).setLongLabel(chat.title).setIcon(Faces.icon(square)).setIntent(way(account, chat.id))
-            .setLongLived(true).setIsConversation().setLocusId(LocusIdCompat(id)).setPerson(person).build()
+            .setLongLived(true).setIsConversation().setLocusId(LocusIdCompat(id)).setPerson(person).setCategories(setOf(io.github.ducanhdz208.orbit.share.SEND_TARGET)).build()
         runCatching { ShortcutManagerCompat.pushDynamicShortcut(app, info) }.onFailure { app.note("No shortcut for a chat: ${it.javaClass.simpleName}") }
         return id
     }
@@ -256,7 +361,7 @@ class Bell(private val app: OrbitApp) {
     /** One line above several chats. It makes no sound itself, and it takes the others with it when it goes, so it stays until the last one has gone. */
     private fun gather(account: String, just: String? = null, gone: Set<Pair<String, Int>> = emptySet()) {
         val all = ours(account).filter { (it.tag to it.id) !in gone } // Android takes a moment to forget them
-        val chats = all.filter { it.id != SUM }.mapTo(HashSet()) { chatOf(it.tag) } + listOfNotNull(just?.let(::chatOf))
+        val chats = all.filter { it.id != SUM && !kept(it) }.mapTo(HashSet()) { chatOf(it.tag) } + listOfNotNull(just?.let(::chatOf))
         val tag = "$account/"
         if (chats.isEmpty()) return manager.cancel(tag, SUM)
         if (chats.size < 2 && all.none { it.id == SUM }) return
@@ -280,10 +385,11 @@ class Bell(private val app: OrbitApp) {
         if (!tell.reactions && shown.isEmpty()) return
         val since = maxOf(memory.value.since, memory.value.told[key] ?: 0, floor)
         val all = messenger.reacted(minOf(since, shown.minOfOrNull { it.notification.extras.getLong(FROM) - 1 } ?: since))
+        val sight = sight()
         for (one in shown) {
             val chat = chatOf(one.tag)
             // Taken back, seen in the chat, or answered.
-            val seen = open.value == Wanted(account, chat) && app.looking.value
+            val seen = sight.reads(tag(account, chat))
             if (seen || all.none { it.chat == chat && it.ts >= one.notification.extras.getLong(FROM) }) {
                 manager.cancel(one.tag, LOVED)
                 gather(account, gone = setOf(one.tag to LOVED))
@@ -293,8 +399,9 @@ class Bell(private val app: OrbitApp) {
         if (news.isEmpty()) return
         if (tell.reactions) for ((id, list) in news.groupBy { it.chat }) {
             val chat = chats.firstOrNull { it.id == id && !it.muted } ?: continue
-            if (!app.looking.value) { if (on) awake { love(account, messenger, chat, list) } }
-            else if (list.last().ts >= lookedAt - 3_000 && open.value != Wanted(account, id)) {
+            val tells = sight.tells(tag(account, id))
+            if (tells == Tells.NOTIFICATION) { if (on) awake { love(account, messenger, chat, list) } }
+            else if (tells == Tells.BANNER && list.last().ts >= lookedAt - 3_000) {
                 val last = list.last()
                 val words = if (tell.words) News.words(last) else "Reacted to your message"
                 show(Fresh(account, chat, if (chat.group && last.name.isNotEmpty()) "${last.name}: $words" else words, System.currentTimeMillis()))
@@ -379,14 +486,18 @@ class Bell(private val app: OrbitApp) {
     private fun way(account: String, chat: String): Intent =
         Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(address(account, chat)).putExtra(ACCOUNT, account).putExtra(CHAT, chat)
 
-    private fun deed(what: String, account: String, chat: String, flag: Int) = PendingIntent.getBroadcast(
-        app, 0, Intent(app, DeedReceiver::class.java).setAction(what).setData(address(account, chat)).putExtra(ACCOUNT, account).putExtra(CHAT, chat),
+    private fun deed(what: String, account: String, chat: String, flag: Int, words: String = "") = PendingIntent.getBroadcast(
+        app, 0, Intent(app, DeedReceiver::class.java).setAction(what).setData(address(account, chat)).putExtra(ACCOUNT, account).putExtra(CHAT, chat).putExtra(WORDS, words),
         flag or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    fun quiet(account: String, chat: String) {
-        manager.cancel(tag(account, chat), ID)
-        if (ours(account).none { it.id != SUM && (it.tag != tag(account, chat) || it.id != ID) }) manager.cancel("$account/", SUM)
+    /** A button of the notification has seen to it. */
+    suspend fun quiet(account: String, chat: String) {
+        val up = ours(account)
+        val shown = up.firstOrNull { it.tag == tag(account, chat) && it.id == ID }
+        if (shown == null) manager.cancel(tag(account, chat), ID)
+        else app.accounts.messenger(account).let { messenger -> settle(account, messenger, messenger.chats.value.orEmpty().firstOrNull { it.id == chat }, shown) }
+        if (up.none { it.id != SUM && !kept(it) && (it.tag != tag(account, chat) || it.id != ID) }) manager.cancel("$account/", SUM)
     }
 
     /** An answer that was given in a notification and did not get through. Nobody would see it otherwise. */
@@ -408,6 +519,7 @@ class Bell(private val app: OrbitApp) {
         const val WORDS = "words"
         const val ANSWER = "answer"
         const val READ = "read"
+        const val LIKED = "liked"
         private const val ID = 2
         private const val LOVED = 3
         private const val SUM = 4
@@ -416,7 +528,9 @@ class Bell(private val app: OrbitApp) {
         private const val HEART = "/heart"
         private const val FROM = "orbit.from"
         private const val SIGN = "orbit.sign"
+        private const val QUIET = "orbit.quiet"
         private const val READ_BACK = 16
+        private const val SETTLING = 5_000L
         private const val KEPT = 60 * 24 * 60 * 60_000L
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 

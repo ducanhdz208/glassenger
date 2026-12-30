@@ -1,6 +1,10 @@
 package io.github.ducanhdz208.orbit.ui.media
 
 import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaMuxer
+import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.SystemClock
 import androidx.compose.runtime.Stable
@@ -12,30 +16,53 @@ import androidx.compose.runtime.setValue
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Piece
 import io.github.ducanhdz208.orbit.core.Wave
+import java.io.File
+import java.nio.ByteBuffer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.File
 
-/** Records voice messages into an `.m4a` cache file while sampling live amplitude bars. */
+/**
+ * Records a voice message, with its loudness for the picture of it. A pause ends one part, which can be listened to then, and going on
+ * begins the next. In the end the parts are put together without encoding them anew.
+ */
 @Stable
 class VoiceRecorder(private val context: Context, private val scope: CoroutineScope) {
+    /** Whether there is a message in the making, also while it pauses. */
     var recording by mutableStateOf(false)
         private set
+    var paused by mutableStateOf(false)
+        private set
+    var playing by mutableStateOf(false)
+        private set
     var elapsedMs by mutableLongStateOf(0L)
+        private set
+
+    /** Where one is while listening. */
+    var heardMs by mutableLongStateOf(0L)
         private set
     val liveBars = mutableStateListOf<Float>()
 
     private var recorder: MediaRecorder? = null
-    private var outputFile: File? = null
+    private var player: MediaPlayer? = null
+    private val parts = ArrayList<File>()
+    private var before = 0L // the length of the parts that are done
     private var startedAt = 0L
     private var ticker: Job? = null
+    private var listening: Job? = null
     private val samples = ArrayList<Float>()
 
     fun start(): Boolean {
         if (recording) return true
+        clear()
+        if (!begin()) return false
+        recording = true
+        return true
+    }
+
+    private fun begin(): Boolean {
         val file = File(context.cacheDir, "voice-${System.nanoTime()}.m4a")
         val rec = MediaRecorder(context)
         runCatching {
@@ -55,16 +82,12 @@ class VoiceRecorder(private val context: Context, private val scope: CoroutineSc
             return false
         }
         recorder = rec
-        outputFile = file
+        parts += file
         startedAt = SystemClock.elapsedRealtime()
-        elapsedMs = 0L
-        samples.clear()
-        liveBars.clear()
-        recording = true
         ticker?.cancel()
         ticker = scope.launch {
-            while (isActive && recording) {
-                elapsedMs = SystemClock.elapsedRealtime() - startedAt
+            while (isActive) {
+                elapsedMs = before + SystemClock.elapsedRealtime() - startedAt
                 val amp = runCatching { (rec.maxAmplitude / 18_000f).coerceIn(0.08f, 1f) }.getOrDefault(0.15f)
                 samples += amp
                 liveBars += amp
@@ -75,45 +98,145 @@ class VoiceRecorder(private val context: Context, private val scope: CoroutineSc
         return true
     }
 
-    fun cancel() {
+    /** Ends the part that is being recorded. One that is too short to hold anything is left out. */
+    private fun end() {
         ticker?.cancel()
         ticker = null
-        recording = false
-        runCatching { recorder?.stop() }
-        runCatching { recorder?.release() }
+        val rec = recorder ?: return
         recorder = null
-        outputFile?.delete()
-        outputFile = null
+        val long = SystemClock.elapsedRealtime() - startedAt
+        val fine = runCatching { rec.stop() }.isSuccess
+        runCatching { rec.release() }
+        if (fine && parts.last().length() > 0) before += long else parts.removeAt(parts.lastIndex).delete()
+        elapsedMs = before
+    }
+
+    fun pause() {
+        if (!recording || paused) return
+        end()
+        paused = true
+    }
+
+    fun goOn(): Boolean {
+        if (!paused) return true
+        hush()
+        if (!begin()) return false
+        paused = false
+        return true
+    }
+
+    /** Plays what there is so far, or stops that. */
+    fun listen() {
+        if (playing) return hush()
+        val file = whole() ?: return
+        val made = MediaPlayer()
+        if (runCatching { made.setDataSource(file.path); made.prepare(); made.start() }.isFailure) return made.release()
+        made.setOnCompletionListener { hush() }
+        player = made
+        playing = true
+        listening = scope.launch {
+            while (isActive) {
+                heardMs = runCatching { made.currentPosition.toLong() }.getOrDefault(0)
+                delay(60)
+            }
+        }
+    }
+
+    private fun hush() {
+        listening?.cancel()
+        listening = null
+        runCatching { player?.release() }
+        player = null
+        playing = false
+        heardMs = 0
+    }
+
+    fun cancel() {
+        hush()
+        end()
+        clear()
+    }
+
+    private fun clear() {
+        parts.forEach { it.delete() }
+        parts.clear()
         samples.clear()
         liveBars.clear()
-        elapsedMs = 0L
+        before = 0
+        elapsedMs = 0
+        recording = false
+        paused = false
     }
 
     fun finish(): Piece? {
         if (!recording) return null
-        val duration = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(elapsedMs)
-        val file = outputFile
+        hush()
+        end()
+        val duration = before
+        val file = whole()
         val wave = Wave.write(samples)
-        ticker?.cancel()
-        ticker = null
-        recording = false
-        val stoppedOk = runCatching { recorder?.stop(); true }.getOrDefault(false)
-        runCatching { recorder?.release() }
-        recorder = null
-        outputFile = null
-        samples.clear()
-        liveBars.clear()
-        elapsedMs = 0L
-        if (!stoppedOk || file == null || !file.exists() || file.length() == 0L || duration < 600L) {
+        parts.remove(file)
+        clear()
+        if (file == null || !file.exists() || file.length() == 0L || duration < 600L) {
             file?.delete()
             return null
         }
-        return Piece(
-            kind = Message.VOICE,
-            file = file.path,
-            mime = "audio/mp4",
-            wave = wave,
-            duration = duration,
-        )
+        return Piece(kind = Message.VOICE, file = file.path, mime = "audio/mp4", wave = wave, duration = duration)
+    }
+
+    /** All parts as one, which then takes their place. */
+    private fun whole(): File? {
+        if (parts.size < 2) return parts.firstOrNull()
+        val all = File(context.cacheDir, "voice-${System.nanoTime()}.m4a")
+        val joined = runCatching { join(parts, all) }
+        if (joined.isFailure) {
+            all.delete()
+            return parts.first()
+        }
+        parts.forEach { it.delete() }
+        parts.clear()
+        parts += all
+        return all
+    }
+
+    private fun join(from: List<File>, to: File) {
+        val muxer = MediaMuxer(to.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        try {
+            val room = ByteBuffer.allocate(256 * 1024)
+            val about = MediaCodec.BufferInfo()
+            var track = -1
+            var begins = 0L
+            for (file in from) {
+                val reader = MediaExtractor()
+                try {
+                    reader.setDataSource(file.path)
+                    val sound = (0 until reader.trackCount).first { reader.getTrackFormat(it).getString("mime").orEmpty().startsWith("audio/") }
+                    reader.selectTrack(sound)
+                    if (track < 0) {
+                        track = muxer.addTrack(reader.getTrackFormat(sound))
+                        muxer.start()
+                    }
+                    var last = begins
+                    while (true) {
+                        val size = reader.readSampleData(room, 0)
+                        if (size < 0) break
+                        last = begins + reader.sampleTime.coerceAtLeast(0)
+                        about.set(0, size, last, MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                        muxer.writeSampleData(track, room, about)
+                        reader.advance()
+                    }
+                    begins = last + FRAME
+                } finally {
+                    reader.release()
+                }
+            }
+            muxer.stop()
+        } finally {
+            muxer.release()
+        }
+    }
+
+    private companion object {
+        const val FRAME = 23_220L // so long is one piece of AAC at 44.1 kHz, in millionths of a second
     }
 }

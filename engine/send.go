@@ -30,6 +30,16 @@ func (e *Engine) Send(chat, text string) error {
 
 // SendWith sends a text message with an optional reply target and JSON mentions array.
 func (e *Engine) SendWith(chat, text, replyToID, mentionsJSON string) error {
+	return e.say(chat, text, replyToID, mentionsJSON, marks{})
+}
+
+// SendEmoji sends an emoji that was held for a while, from 1 to 3 in size. In an encrypted chat there is no way to say how large it is,
+// so there only Orbit shows it like that.
+func (e *Engine) SendEmoji(chat, emoji string, size int, replyToID string) error {
+	return e.say(chat, emoji, replyToID, "", marks{Big: min(max(size, 0), 3)})
+}
+
+func (e *Engine) say(chat, text, replyToID, mentionsJSON string, beside marks) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil
@@ -39,6 +49,7 @@ func (e *Engine) SendWith(chat, text, replyToID, mentionsJSON string) error {
 	kind := e.kindOf(id)
 	m := e.outgoing(id, kind, time.Now().UnixMilli())
 	m.Kind, m.Text, m.ReplyID, m.mentionsJSON = kindText, text, replyToID, mentionsJSON
+	m.Changed, m.Forwarded, m.Big = false, beside.Forwarded, beside.Big
 	e.writing.Lock()
 	err := e.store.putMessage(m, kind)
 	e.writing.Unlock()
@@ -88,7 +99,8 @@ func (e *Engine) inTurn(chat int64) (wait, done func()) {
 // Again sends a message that failed. It keeps its ID, so it can't arrive twice.
 func (e *Engine) Again(chat, id string) error {
 	m := message{Chat: number(chat), ID: id, Sender: e.store.self, State: stateSending}
-	err := e.store.db.QueryRow(`SELECT kind, text, url, otid, width, height, reply_id FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).Scan(&m.Kind, &m.Text, &m.URL, &m.OTID, &m.Width, &m.Height, &m.ReplyID)
+	err := e.store.db.QueryRow(`SELECT kind, text, url, otid, width, height, reply_id, ts, forwarded > 0, big, source FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).
+		Scan(&m.Kind, &m.Text, &m.URL, &m.OTID, &m.Width, &m.Height, &m.ReplyID, &m.TS, &m.Forwarded, &m.Big, &m.source)
 	if err == nil {
 		m.details, err = e.store.detailsOf(m.Chat, id)
 	}
@@ -129,7 +141,7 @@ const (
 func (e *Engine) deliver(m message, kind table.ThreadType) {
 	begun := time.Now()
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), sendWithin)
-	if carried := m.Kind != kindText; carried {
+	if carried := m.Kind != kindText && m.source == ""; carried {
 		cancel()
 		ctx, cancel = e.working(strconv.FormatInt(m.Chat, 10), m.ID, 3*time.Minute+time.Duration(m.Size/40_000)*time.Second)
 	}
@@ -179,6 +191,9 @@ func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadTy
 		SyncGroup:        syncGroup,
 		Text:             m.Text,
 	}
+	if m.Kind == kindText {
+		task.HotEmojiSize = int32(m.Big)
+	}
 	if m.ReplyID != "" {
 		var replySender int64
 		_ = e.store.db.QueryRow(`SELECT sender FROM orbit_messages WHERE chat = ? AND id = ?`, m.Chat, m.ReplyID).Scan(&replySender)
@@ -195,7 +210,11 @@ func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadTy
 			task.MentionData = openMentions.ToData()
 		}
 	}
-	if m.Kind != kindText {
+	if m.source != "" { // Facebook has it, and only needs to be told which one it is
+		task.SendType, task.ForwardedMsgId, task.Text = table.FORWARD, m.source, ""
+	} else if number := stickerNumber(m); number > 0 {
+		task.SendType, task.StickerId, task.Text = table.STICKER, number, ""
+	} else if m.Kind != kindText {
 		number, err := e.uploadOpen(ctx, client, m)
 		if err != nil {
 			return "", err
@@ -205,8 +224,11 @@ func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadTy
 			task.Text = ""
 		}
 	}
-	read := &socket.ThreadMarkReadTask{ThreadId: m.Chat, LastReadWatermarkTs: time.Now().UnixMilli(), SyncGroup: syncGroup}
-	answer, err := client.ExecuteTasks(ctx, task, read)
+	tasks := []socket.Task{task}
+	if !e.discreet.Load() {
+		tasks = append(tasks, &socket.ThreadMarkReadTask{ThreadId: m.Chat, LastReadWatermarkTs: time.Now().UnixMilli(), SyncGroup: syncGroup})
+	}
+	answer, err := client.ExecuteTasks(ctx, tasks...)
 	if silent(err) && ctx.Err() == nil {
 		// The line is dead. Facebook knows the message by its number, so it can't arrive twice.
 		client.ForceReconnect()
@@ -214,7 +236,7 @@ func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadTy
 		if client = e.clientUp(ctx); client == nil {
 			return "", err
 		}
-		answer, err = client.ExecuteTasks(ctx, task, read)
+		answer, err = client.ExecuteTasks(ctx, tasks...)
 	}
 	if err != nil {
 		return "", err
@@ -273,6 +295,12 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 		},
 	}
 	meta := &waMsgApplication.MessageApplication_Metadata{}
+	if set := e.timerOf(m.Chat); set != nil {
+		meta.Ephemeral = set
+	}
+	if m.Forwarded {
+		meta.IsForwarded, meta.ForwardingScore = proto.Bool(true), proto.Uint32(1)
+	}
 	if m.ReplyID != "" {
 		var replySender int64
 		_ = e.store.db.QueryRow(`SELECT sender FROM orbit_messages WHERE chat = ? AND id = ?`, m.Chat, m.ReplyID).Scan(&replySender)
@@ -307,17 +335,22 @@ func (e *Engine) tellSeen(chat, fbKey, latest int64, kind table.ThreadType, unre
 	defer cancel()
 	client, secret := e.clients()
 	key, group := chat, int64(1)
+	discreet, how := e.discreet.Load(), []waTypes.ReceiptType(nil)
+	if discreet {
+		how = append(how, waTypes.ReceiptTypeReadSelf) // goes to the other devices of the person, and to nobody else
+	}
 	if kind.IsWhatsApp() {
 		key, group = fbKey, 95
 		if secret != nil {
 			for sender, ids := range unread {
-				if err := secret.MarkRead(ctx, ids, time.Now(), address(chat, kind), sender); err != nil {
+				if err := secret.MarkRead(ctx, ids, time.Now(), address(chat, kind), sender, how...); err != nil {
 					e.log.Err(err).Msg("Could not mark encrypted messages as read")
 				}
 			}
 		}
 	}
-	if client == nil || key == 0 || client.WaitUntilCanSendMessages(ctx, 15*time.Second) != nil {
+	// Facebook's own list of an encrypted chat is only there for the person. In the others it tells everybody.
+	if client == nil || key == 0 || discreet && !kind.IsWhatsApp() || client.WaitUntilCanSendMessages(ctx, 15*time.Second) != nil {
 		return
 	}
 	// Encrypted messages carry whole seconds, Facebook's own list counts in thousandths.

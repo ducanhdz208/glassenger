@@ -1,13 +1,7 @@
 package io.github.ducanhdz208.orbit.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,6 +58,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -106,6 +101,8 @@ data class HeldMessage(
     val shape: Shape,
     val address: String?,
     val room: () -> Int = { 0 },
+    /** One picture of several, which is cut to its cell. */
+    val cut: Boolean = false,
     val place: () -> Rect = { bounds },
 )
 
@@ -121,6 +118,9 @@ fun MessageMenu(
     onReply: (Message) -> Unit,
     onCopy: (Message) -> Unit,
     onForward: (Message) -> Unit,
+    pinned: (Message) -> Boolean,
+    onPin: (Message, Boolean) -> Unit,
+    onHand: (Message, Boolean) -> Unit,
     onEdit: (Message) -> Unit,
     onUnsend: (Message) -> Unit,
     onDeleteForMe: (Message) -> Unit,
@@ -130,6 +130,10 @@ fun MessageMenu(
     val kept = remember { mutableStateOf<HeldMessage?>(null) }.apply { if (target != null) value = target }.value
     val visible = target != null
     val rise = lift.rise
+    // The message whose "+" was tapped: the menu goes, and all emoji come up from below.
+    var asking by remember { mutableStateOf<Message?>(null) }
+    val asked = remember { mutableStateOf<Message?>(null) }.apply { if (asking != null) value = asking }.value
+    val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(visible, kept?.message?.key) {
         if (visible) {
@@ -141,22 +145,31 @@ fun MessageMenu(
     }
 
     val active by remember(visible, kept) { derivedStateOf { kept != null && (visible || lift.up) } }
-    if (!active || kept == null) return
-
-    MessageMenuBody(
+    if (active && kept != null) MessageMenuBody(
         held = kept,
+        onMore = { message ->
+            keyboard?.hide()
+            asking = message
+            onClose()
+        },
         visible = visible,
         progress = { rise.value },
         onReact = onReact,
         onReply = onReply,
         onCopy = onCopy,
         onForward = onForward,
+        pinned = pinned,
+        onPin = onPin,
+        onHand = onHand,
         onEdit = onEdit,
         onUnsend = onUnsend,
         onDeleteForMe = onDeleteForMe,
         onClose = onClose,
         bubble = bubble,
     )
+
+    val had = asked?.reactions?.firstOrNull { it.mine }?.emoji.orEmpty()
+    ReactSheet(asking != null, { asking = null }, had) { emoji -> asked?.let { onReact(it, if (sameEmoji(emoji, had)) "" else emoji) } }
 }
 
 @Composable
@@ -168,10 +181,14 @@ private fun MessageMenuBody(
     onReply: (Message) -> Unit,
     onCopy: (Message) -> Unit,
     onForward: (Message) -> Unit,
+    pinned: (Message) -> Boolean,
+    onPin: (Message, Boolean) -> Unit,
+    onHand: (Message, Boolean) -> Unit,
     onEdit: (Message) -> Unit,
     onUnsend: (Message) -> Unit,
     onDeleteForMe: (Message) -> Unit,
     onClose: () -> Unit,
+    onMore: (Message) -> Unit,
     bubble: @Composable (HeldMessage) -> Unit,
 ) {
     val kept = held.message
@@ -180,18 +197,16 @@ private fun MessageMenuBody(
     val density = LocalDensity.current
     val app = LocalContext.current.orbit
     val settings by app.settings.state.collectAsStateWithLifecycle()
-    var allEmoji by remember(kept.key) { mutableStateOf(false) }
-    LaunchedEffect(visible, kept.key) { if (visible) allEmoji = false }
-
     BackHandler(visible, onClose)
     val under = LocalUnder.current
     val canReact = kept.state == Message.SENT && kept.kind != Message.UNSENT
     val canCopy = kept.text.isNotBlank() && kept.kind != Message.UNSENT
-    val canForward = kept.state == Message.SENT && kept.kind in listOf(Message.TEXT, Message.PHOTO, Message.LINK) && (kept.text.isNotBlank() || kept.url.isNotEmpty() || kept.link.isNotEmpty())
+    val media = kept.kind in listOf(Message.PHOTO, Message.GIF, Message.VIDEO, Message.VOICE, Message.FILE, Message.STICKER)
+    val canForward = kept.state == Message.SENT && (media || kept.kind in listOf(Message.TEXT, Message.LINK, Message.PLACE, Message.CONTACT)) && (media || kept.text.isNotBlank() || kept.link.isNotEmpty())
     val canEdit = kept.mayEdit(remember(kept.key, visible) { System.currentTimeMillis() })
     val canUnsend = kept.mine && kept.state == Message.SENT && kept.kind != Message.UNSENT
     val chosen = kept.reactions.firstOrNull { it.mine }?.emoji.orEmpty()
-    val quick = remember(settings.skinTone) { Emojis.quickReactions(settings.skinTone) }
+    val quick = remember(settings.skinTone, settings.quick) { Emojis.reactions(settings.quick, settings.skinTone) }
 
     val statusTop = WindowInsets.statusBars.getTop(density)
     val bottomInset = maxOf(WindowInsets.ime.getBottom(density), WindowInsets.navigationBars.getBottom(density))
@@ -290,50 +305,32 @@ private fun MessageMenuBody(
                     },
                 contentAlignment = if (kept.mine) Alignment.BottomEnd else Alignment.BottomStart,
             ) {
-                AnimatedContent(
-                    allEmoji,
-                    transitionSpec = {
-                        fadeIn(tween(180)) togetherWith fadeOut(tween(100)) using SizeTransform(false) { _, _ -> spring(0.8f, 500f) }
-                    },
-                    label = "menu-emoji",
-                ) { expanded ->
-                    if (expanded) {
-                        val s = RoundedRectangle(26.dp)
-                        Column(
-                            Modifier.pane(under, s).width(328.dp).padding(10.dp),
+                Row(
+                    Modifier.pane(under, Capsule()).padding(horizontal = 6.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val list = if (chosen.isEmpty() || quick.any { sameEmoji(it, chosen) }) quick else quick.dropLast(1) + chosen
+                    for (emoji in list) {
+                        val on = sameEmoji(emoji, chosen)
+                        Box(
+                            Modifier.size(44.dp, 48.dp)
+                                .clickable(null, null, role = Role.Button) { pickEmoji(emoji) }
+                                .semantics { contentDescription = if (on) "Remove $emoji" else "React $emoji" },
+                            Alignment.Center,
                         ) {
-                            EmojiGrid(chosen.ifEmpty { quick[0] }, onChoose = pickEmoji)
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(if (on) palette.fill else Color.Transparent), Alignment.Center) {
+                                Text(colorEmoji(emoji), style = Type.body.copy(fontSize = 26.sp, lineHeight = 32.sp))
+                            }
                         }
-                    } else {
-                        val s = Capsule()
-                        Row(
-                            Modifier.pane(under, s).padding(horizontal = 6.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val list = if (chosen.isEmpty() || quick.any { sameEmoji(it, chosen) }) quick else quick.dropLast(1) + chosen
-                            for (emoji in list) {
-                                val on = sameEmoji(emoji, chosen)
-                                Box(
-                                    Modifier.size(44.dp, 48.dp)
-                                        .clickable(null, null, role = Role.Button) { pickEmoji(emoji) }
-                                        .semantics { contentDescription = if (on) "Remove $emoji" else "React $emoji" },
-                                    Alignment.Center,
-                                ) {
-                                    Box(Modifier.size(40.dp).clip(CircleShape).background(if (on) palette.fill else Color.Transparent), Alignment.Center) {
-                                        Text(colorEmoji(emoji), style = Type.body.copy(fontSize = 26.sp, lineHeight = 32.sp))
-                                    }
-                                }
-                            }
-                            Box(
-                                Modifier.size(44.dp, 48.dp)
-                                    .clickable(null, null, role = Role.Button) { allEmoji = true }
-                                    .semantics { contentDescription = "More emoji" },
-                                Alignment.Center,
-                            ) {
-                                Box(Modifier.size(34.dp).clip(CircleShape).background(palette.fill), Alignment.Center) {
-                                    Icon(Icons.Plus, null, size = 17.dp, color = palette.secondary)
-                                }
-                            }
+                    }
+                    Box(
+                        Modifier.size(44.dp, 48.dp)
+                            .clickable(null, null, role = Role.Button) { onMore(kept) }
+                            .semantics { contentDescription = "More emoji" },
+                        Alignment.Center,
+                    ) {
+                        Box(Modifier.size(34.dp).clip(CircleShape).background(palette.fill), Alignment.Center) {
+                            Icon(Icons.Plus, null, size = 17.dp, color = palette.secondary)
                         }
                     }
                 }
@@ -362,24 +359,33 @@ private fun MessageMenuBody(
             contentAlignment = Alignment.TopCenter,
         ) {
             val s = RoundedRectangle(28.dp)
-            Row(
-                Modifier.widthIn(max = 520.dp)
-                    .fillMaxWidth()
-                    .pane(under, s)
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                Arrangement.spacedBy(2.dp),
-                Alignment.CenterVertically,
-            ) {
-                if (canReact) ActionTile(Icons.Reply, "Reply") { onClose(); onReply(kept) }
-                if (canCopy) ActionTile(Icons.Copy, "Copy") { onClose(); onCopy(kept) }
-                if (canForward) ActionTile(Icons.Share, "Forward") { onClose(); onForward(kept) }
-                if (canEdit) ActionTile(Icons.Pen, "Edit") { onClose(); onEdit(kept) }
-                if (canUnsend) ActionTile(Icons.Unsend, "Unsend", danger = true) { onClose(); onUnsend(kept) }
-                ActionTile(Icons.Trash, "For me", danger = true) { onClose(); onDeleteForMe(kept) }
+            // As it was when the menu came: the word must not change while it goes.
+            val isPinned = remember(kept.key, visible) { pinned(kept) }
+            val choices = buildList {
+                if (canReact) add(Choice(Icons.Reply, "Reply") { onReply(kept) })
+                if (canCopy) add(Choice(Icons.Copy, "Copy") { onCopy(kept) })
+                if (canForward) add(Choice(Icons.Share, "Forward") { onForward(kept) })
+                if (canReact) add(Choice(Icons.Pin, if (isPinned) "Unpin" else "Pin") { onPin(kept, !isPinned) })
+                if (media && kept.state == Message.SENT) {
+                    add(Choice(Icons.Save, "Save") { onHand(kept, false) })
+                    add(Choice(Icons.ShareOut, "Share") { onHand(kept, true) })
+                }
+                if (canEdit) add(Choice(Icons.Pen, "Edit") { onEdit(kept) })
+                if (canUnsend) add(Choice(Icons.Unsend, "Unsend", danger = true) { onUnsend(kept) })
+                add(Choice(Icons.Trash, "For me", danger = true) { onDeleteForMe(kept) })
+            }
+            val across = if (choices.size <= 5) choices.size else (choices.size + 1) / 2
+            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().pane(under, s).padding(horizontal = 8.dp, vertical = 10.dp), Arrangement.spacedBy(4.dp)) {
+                for (row in choices.chunked(across)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
+                    for (one in row) ActionTile(one.icon, one.label, one.danger) { onClose(); one.act() }
+                    repeat(across - row.size) { Box(Modifier.weight(1f)) }
+                }
             }
         }
     }
 }
+
+private class Choice(val icon: ImageVector, val label: String, val danger: Boolean = false, val act: () -> Unit)
 
 @Composable
 private fun RowScope.ActionTile(icon: ImageVector, label: String, danger: Boolean = false, onClick: () -> Unit) {

@@ -48,7 +48,7 @@ const (
 // adorn adds to the chats what is told by few of them, and what only matters to the person at this phone.
 func (s *archive) adorn(list []Chat) error {
 	rows, err := s.db.Query(`
-		SELECT c.id, CASE WHEN c.folder = 'archived' AND NOT ` + putAway + ` THEN 'inbox' ELSE c.folder END, c.unread_mark >= c.activity, c.muted, c.read_to, c.left_at > 0, coalesce(p.blocked, 0)
+		SELECT c.id, CASE WHEN c.folder = 'archived' AND NOT ` + putAway + ` THEN 'inbox' ELSE c.folder END, c.unread_mark >= c.activity, c.muted, c.read_to, c.left_at > 0, coalesce(p.blocked, 0), CASE WHEN c.type IN (15, 16) THEN c.timer ELSE 0 END
 		FROM orbit_chats c LEFT JOIN orbit_people p ON p.id = c.id WHERE c.activity > 0`)
 	if err != nil {
 		return err
@@ -61,13 +61,13 @@ func (s *archive) adorn(list []Chat) error {
 	for rows.Next() {
 		var id, folder string
 		var marked, left, blocked bool
-		var muted, readTo int64
-		if err = rows.Scan(&id, &folder, &marked, &muted, &readTo, &left, &blocked); err != nil {
+		var muted, readTo, timer int64
+		if err = rows.Scan(&id, &folder, &marked, &muted, &readTo, &left, &blocked, &timer); err != nil {
 			return err
 		}
 		if i, ok := at[id]; ok {
 			c := &list[i]
-			c.Folder, c.MutedUntil, c.ReadTo, c.Left, c.Blocked = asideOf(folder), muted, readTo, left, blocked
+			c.Folder, c.MutedUntil, c.ReadTo, c.Left, c.Blocked, c.Timer = asideOf(folder), muted, readTo, left, blocked, timer
 			c.Unread = c.Unread || marked
 		}
 	}
@@ -145,6 +145,20 @@ func (a *applier) manage(news *table.LSTable) {
 	for _, p := range news.LSSetThreadImageURL {
 		picture, detour := sorted(p.ImageURL, p.ImageFallbackURL)
 		a.run(`UPDATE orbit_chats SET picture = ?, detour = ? WHERE id = ?`, picture, detour, a.chat(p.ThreadKey))
+	}
+	invite := func(key int64, link string) {
+		a.run(`UPDATE orbit_chats SET invite = ? WHERE id = ?`, link, a.chat(key))
+	}
+	for _, t := range news.LSDeleteThenInsertThread {
+		if t.ThreadInviteLink != "" {
+			invite(t.ThreadKey, t.ThreadInviteLink)
+		}
+	}
+	for _, t := range news.LSUpdateThreadInviteLinksInfo {
+		if t.ThreadInvitesEnabled == 0 {
+			t.ThreadInviteLink = ""
+		}
+		invite(t.ThreadKey, t.ThreadInviteLink)
 	}
 	block := func(person int64, on bool) { a.run(`UPDATE orbit_people SET blocked = ? WHERE id = ?`, on, person) }
 	for _, p := range news.LSDeleteThenInsertContact {
@@ -388,7 +402,7 @@ func (s *archive) forget(chat int64) error {
 			ON CONFLICT (chat) DO UPDATE SET at = max(at, excluded.at)`, chat); err != nil {
 			return err
 		}
-		for _, name := range []string{"messages", "media", "reactions", "reads"} {
+		for _, name := range []string{"messages", "media", "reactions", "reads", "delivered", "pins"} {
 			if _, err := tx.Exec(`DELETE FROM orbit_`+name+` WHERE chat = ?`, chat); err != nil {
 				return err
 			}

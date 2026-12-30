@@ -15,7 +15,14 @@ import io.github.ducanhdz208.orbit.core.Fetched
 import io.github.ducanhdz208.orbit.core.Finding
 import io.github.ducanhdz208.orbit.core.Found
 import io.github.ducanhdz208.orbit.core.Friend
+import io.github.ducanhdz208.orbit.core.Ballot
 import io.github.ducanhdz208.orbit.core.Link
+import io.github.ducanhdz208.orbit.core.Lot
+import io.github.ducanhdz208.orbit.core.Option
+import io.github.ducanhdz208.orbit.core.Pack
+import io.github.ducanhdz208.orbit.core.Picked
+import io.github.ducanhdz208.orbit.core.Shared
+import io.github.ducanhdz208.orbit.core.Timers
 import io.github.ducanhdz208.orbit.core.Made
 import io.github.ducanhdz208.orbit.core.Me
 import io.github.ducanhdz208.orbit.core.Member
@@ -106,7 +113,8 @@ private class Pretend(
             Chat(
                 "${100200300L + index * 7717L}", name, snippet = words, activity = now - (index * index * 11L + 2) * minute, unread = index in listOf(0, 1),
                 close = if (index in listOf(3, 6, 8, 2, 4, 9)) 30.0 - index else 1.0,
-                encrypted = index % 3 != 1, group = name in groups, mine = index % 4 == 2, muted = index in listOf(5, 10), pinned = index == 0,
+                encrypted = index % 3 != 1, group = name in groups, mine = index % 4 == 2, mark = listOf("seen", "delivered", "sent", "failed").getOrElse(index / 4) { "seen" }.takeIf { index % 4 == 2 }.orEmpty(),
+                timer = if (index == 3) 86_400 else 0, muted = index in listOf(5, 10), pinned = index == 0,
                 sender = if (name in groups) "Linh" else "",
                 themeColor = if (index == 2) 0xFFE8A33D else 0, // as if somebody had chosen it in Messenger, and nobody could tell more about it
                 theme = when (index) { 0 -> "9001"; 1 -> "9003"; 2 -> "9999"; 4 -> "9011"; 5 -> "9012"; 6 -> "9002"; 8 -> "9090"; else -> "" },
@@ -135,6 +143,9 @@ private class Pretend(
             say(204, false, "Missed voice call", Message.CALL), say(204, false, "Ten quiet places to study\nexample.com", Message.LINK).copy(link = "https://example.com/places"),
             Message("${chat.id}-s", who, chat.id, "", false, chat.activity - 204 * minute, Message.PHOTO, url = "orbit:s", width = 540, height = 900), say(203, true, "😂😂"),
             say(150, false, "where is that?").copy(about = "story", thumb = page, link = "https://example.com/story"), say(149, true, "😍").copy(about = "story"),
+            say(149, false, "Quiet Library\n12 Example Street, Hanoi", Message.PLACE).copy(link = "https://www.google.com/maps/search/?api=1&query=21.028500,105.854200"),
+            say(149, false, "Example Person\n+1 (555) 010-0199", Message.CONTACT).copy(link = "tel:+15550100199"), say(149, false, "or write to someone@example.com, or call 0555 010 199").copy(edited = true),
+            say(148, true, "no way", Message.TEXT).copy(forwarded = true), say(148, true, "👍").copy(big = 3),
             say(148, false, "good luck!").copy(about = "note", quote = "exam week 😭"), say(147, true, "you can do it").copy(about = "note", quote = "one more page"),
         ) + (if (chat.name == "Tuấn Lê") toTouch(chat, views) else emptyList()) + say(0, false, chat.snippet)
     }
@@ -149,6 +160,10 @@ private class Pretend(
             Message("${chat.id}-p", "Tuấn", "Tuấn!", "", false, chat.activity - 8 * minute, Message.PHOTO, url = page, width = 540, height = 900) +
             Message("${chat.id}-rp", "Mai", "Mai!", "", false, chat.activity - 7 * minute - 30_000, text = "wait look at this", replyId = "${chat.id}-p", replySender = "Tuấn", replyText = Message.PHOTO, replyUrl = page, replyKind = Message.PHOTO) +
             Message("${chat.id}-q", "Tuấn", "Tuấn!", "", false, chat.activity - 7 * minute, text = "question 3", reactions = listOf(Reaction("😆", 2, who = "Linh, Kiên"), Reaction("❤️", who = "Mai"))) +
+            (0 until 5).map { Message("${chat.id}-album#$it".removeSuffix("#0"), "Kiên", "Kiên!", "", false, chat.activity - 6 * minute, Message.PHOTO, url = views[it % views.size], width = if (it % 2 == 0) 900 else 540, height = if (it % 2 == 0) 600 else 900) } +
+            Message("${chat.id}-poll", "Linh", "Linh!", "", false, chat.activity - 5 * minute, Message.POLL, "Where do we meet?", poll = "70", ballot = Ballot(listOf(
+                Option("1", "The library", 2, who = listOf("Linh", "Kiên"), faces = listOf(page, "")), Option("2", "The café around the corner, the one with the green door", 1, who = listOf("Tuấn"), faces = listOf("")), Option("3", "At mine"),
+            ))) +
             Message("${chat.id}-l", "Kiên", "Kiên!", "", false, chat.activity, text = chat.snippet)
     }
 
@@ -187,8 +202,12 @@ private class Pretend(
         val list = all[chat].orEmpty()
         val last = list.lastOrNull()?.ts ?: 0
         if (chats.value.orEmpty().any { it.id == chat && it.group }) {
-            listOf(Reader("Linh!", "Linh", page, last), Reader("Mai!", "Mai", "", last), Reader("Kiên!", "Kiên", "", last), Reader("Tuấn!", "Tuấn", "", list.lastOrNull { it.from == "Tuấn!" }?.ts ?: 0))
-        } else listOf(Reader(chat, "They", "", last))
+            listOf(Reader("Linh!", "Linh", page, last, last), Reader("Mai!", "Mai", "", last, last), Reader("Kiên!", "Kiên", "", last, last), Reader("Tuấn!", "Tuấn", "", list.lastOrNull { it.from == "Tuấn!" }?.ts ?: 0, last))
+        } else {
+            // What was said a moment ago has arrived and is not read yet.
+            val read = list.lastOrNull { !it.mine || System.currentTimeMillis() - it.ts > 20_000 }?.ts ?: 0
+            listOf(Reader(chat, "They", "", read, last))
+        }
     }
 
     override val typing = MutableStateFlow(setOf("${100200300L + 3 * 7717L}"))
@@ -270,7 +289,7 @@ private class Pretend(
     }
 
     override suspend fun edit(chat: String, message: String, text: String): String? {
-        said.update { all -> all + (chat to all[chat].orEmpty().map { if (it.id == message) it.copy(text = text.trim()) else it }) }
+        said.update { all -> all + (chat to all[chat].orEmpty().map { if (it.id == message) it.copy(text = text.trim(), edited = true) else it }) }
         return null
     }
 
@@ -286,7 +305,7 @@ private class Pretend(
 
     override suspend fun forward(fromChat: String, message: String, toChat: String): String? {
         val orig = said.value[fromChat].orEmpty().firstOrNull { it.id == message } ?: return "Message not found"
-        val copy = orig.copy(id = "fwd-${System.nanoTime()}", mine = true, sender = "Me", from = "me", ts = System.currentTimeMillis(), reactions = emptyList(), replyId = "", replySender = "", replyText = "")
+        val copy = orig.copy(id = "fwd-${System.nanoTime()}", mine = true, sender = "Me", from = "me", ts = System.currentTimeMillis(), reactions = emptyList(), replyId = "", replySender = "", replyText = "", forwarded = named(toChat).encrypted)
         said.update { it + (toChat to it[toChat].orEmpty() + copy) }
         chats.update { list -> list?.map { if (it.id == toChat) it.copy(snippet = copy.text.ifEmpty { copy.kind }, mine = true, activity = copy.ts, unread = false) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
         return null
@@ -466,7 +485,7 @@ private class Pretend(
     }
 
     override fun info(chat: String): Flow<ChatInfo> = combine(said, nicks, crowds) { all, nick, crowd ->
-        ChatInfo("Mai Phạm Thu", crowd[chat].orEmpty().map { it.copy(nick = nick[it.id].orEmpty()) }, all[chat].orEmpty().filter { it.kind == Message.PHOTO })
+        ChatInfo("Mai Phạm Thu", crowd[chat].orEmpty().map { it.copy(nick = nick[it.id].orEmpty()) }, all[chat].orEmpty().filter { it.kind == Message.PHOTO }, if (named(chat).let { it.group && !it.encrypted }) "https://m.me/j/Example123/" else "")
     }
 
     /** On Messenger, but in no list of this phone. */
@@ -557,6 +576,126 @@ private class Pretend(
         crowd(chat) { inside -> inside.map { if (it.id == person) it.copy(admin = on) else it } }
         return null
     }
+
+    // ---- Stickers, polls, pins and what else came with 1.6.0 ----
+
+    override suspend fun sendEmoji(chat: String, emoji: String, size: Int, replyTo: String) {
+        val message = Message("new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis(), text = emoji, big = size)
+        said.update { it + (chat to it[chat].orEmpty() + message) }
+        listed(chat) { it.copy(snippet = emoji, mine = true, activity = message.ts, unread = false, mark = "sent") }
+    }
+
+    private fun drawnOnes(what: String, count: Int): List<Picked> = (0 until count).map { index ->
+        val file = File(context.cacheDir, "$what-$index.png")
+        if (!file.exists()) {
+            val wide = if (what == "gif") 240 + index % 3 * 60 else 256
+            val high = if (what == "gif") 240 - index % 4 * 30 else 256
+            val picture = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.HSVToColor(floatArrayOf(index * 47f % 360, 0.45f, 0.95f)) }
+            Canvas(picture).run {
+                if (what == "gif") drawColor(paint.color) else drawCircle(128f, 128f, 112f, paint)
+                drawText(listOf("🐱", "🎉", "🍜", "🚲", "🌧️", "🐸", "🎈")[index % 7], wide / 2f, high / 2f + 40, Paint().apply { textSize = 110f; textAlign = Paint.Align.CENTER })
+            }
+            file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        Picked("$what$index", "Made up", "file://${file.path}", width = 256, height = if (what == "gif") 200 else 256)
+    }
+
+    override suspend fun stickerPacks(): Lot<Pack> {
+        delay(500)
+        return Lot(listOf(Pack("1", "Cats"), Pack("2", "Party"), Pack("3", "Every day")))
+    }
+
+    override suspend fun stickers(pack: String): Lot<Picked> {
+        delay(400)
+        return Lot(withContext(Dispatchers.IO) { drawnOnes("sticker", 24) }.shuffled(kotlin.random.Random(pack.toInt())))
+    }
+
+    override suspend fun findStickers(words: String): Lot<Picked> {
+        delay(500)
+        if (words == "fail") return Lot(problem = "Not connected")
+        return if (words == "nothing") Lot() else Lot(withContext(Dispatchers.IO) { drawnOnes("sticker", 9) })
+    }
+
+    override suspend fun findGifs(words: String): Lot<Picked> {
+        delay(700)
+        if (words == "fail") return Lot(problem = "Not connected")
+        return if (words == "nothing") Lot() else Lot(withContext(Dispatchers.IO) { drawnOnes("gif", 21) }.drop(words.length))
+    }
+
+    private suspend fun sendOne(chat: String, one: Picked, kind: String): String? {
+        delay(300)
+        val message = Message("new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis(), kind, url = one.url, width = one.width, height = one.height, state = Message.SENDING)
+        said.update { it + (chat to it[chat].orEmpty() + message) }
+        scope.launch { delay(900); settle(chat, message.id, Message.SENT) }
+        return null
+    }
+
+    override suspend fun sendSticker(chat: String, sticker: Picked, replyTo: String): String? = sendOne(chat, sticker, Message.STICKER)
+    override suspend fun sendGif(chat: String, gif: Picked, replyTo: String): String? = sendOne(chat, gif, Message.GIF)
+
+    private fun cast(chat: String, poll: String, change: (Option) -> Option) = said.update { all ->
+        all + (chat to all[chat].orEmpty().map { one -> if (one.poll == poll) one.copy(ballot = one.ballot?.let { it.copy(options = it.options.map(change)) }) else one })
+    }
+
+    /** The third answer is refused, to show how a vote is taken back. */
+    override suspend fun vote(chat: String, poll: String, options: Set<String>): String? {
+        val before = said.value[chat].orEmpty().firstOrNull { it.poll == poll }?.ballot?.options?.filter { it.mine }?.mapTo(HashSet()) { it.id }.orEmpty()
+        fun show(chosen: Set<String>) = cast(chat, poll) { it.copy(mine = it.id in chosen, count = it.who.size + if (it.id in chosen) 1 else 0) }
+        show(options)
+        delay(900)
+        if ("3" !in options || poll != "70") return null
+        show(before)
+        return "Messenger refused"
+    }
+
+    override suspend fun addOption(chat: String, poll: String, text: String): String? {
+        delay(700)
+        if (text == "fail") return "Messenger refused"
+        said.update { all -> all + (chat to all[chat].orEmpty().map { one -> if (one.poll == poll) one.copy(ballot = one.ballot?.let { it.copy(options = it.options + Option("${it.options.size + 1}", text)) }) else one }) }
+        return null
+    }
+
+    override suspend fun newPoll(chat: String, question: String, options: List<String>): String? {
+        delay(900)
+        if (question == "fail") return "Messenger refused"
+        val id = System.nanoTime()
+        said.update { it + (chat to it[chat].orEmpty() + Message("poll-$id", "Me", "me", "", true, System.currentTimeMillis(), Message.POLL, question, poll = "$id", ballot = Ballot(options.mapIndexed { index, text -> Option("${index + 1}", text) }))) }
+        return null
+    }
+
+    private val pins = MutableStateFlow(chats.value.orEmpty().filter { it.name == "CS study group" }.associate { it.id to listOf("${it.id}-4", "${it.id}-p") })
+
+    override fun pinned(chat: String): Flow<List<Message>> = combine(said, pins) { all, pinned -> pinned[chat].orEmpty().mapNotNull { id -> all[chat].orEmpty().firstOrNull { it.id == id && it.kind != Message.UNSENT } } }
+
+    /** "no pins" in what a message says shows a refusal. */
+    override suspend fun pinMessage(chat: String, message: String, on: Boolean): String? {
+        val before = pins.value[chat].orEmpty()
+        pins.update { it + (chat to if (on) listOf(message) + before.filterNot { id -> id == message } else before.filterNot { id -> id == message }) }
+        delay(900)
+        if ("no pins" !in said.value[chat].orEmpty().firstOrNull { it.id == message }?.text.orEmpty()) return null
+        pins.update { it + (chat to before) }
+        return "Messenger refused"
+    }
+
+    override suspend fun setTimer(chat: String, seconds: Long): String? {
+        delay(700)
+        listed(chat) { it.copy(timer = seconds) }
+        happened(chat, if (seconds == 0L) "You turned off disappearing messages" else "You set messages to disappear after ${Timers.name(seconds)}")
+        return null
+    }
+
+    override suspend fun shared(chat: String, what: Shared, limit: Int): List<Message> = said.value[chat].orEmpty().filter {
+        when (what) {
+            Shared.MEDIA -> it.kind == Message.PHOTO || it.kind == Message.VIDEO || it.kind == Message.GIF
+            Shared.FILES -> it.kind == Message.FILE
+            Shared.LINKS -> it.kind == Message.LINK || it.kind == Message.TEXT && "https://" in it.text
+        }
+    }.takeLast(limit).reversed()
+
+    override suspend fun together(person: String): List<Chat> = chats.value.orEmpty().filter { chat -> crowds.value[chat.id].orEmpty().any { it.id == person } }
+    override suspend fun blockedPeople(): List<Member> = chats.value.orEmpty().filter { it.blocked }.map { Member(it.id, it.name, picture = it.picture) }
+    override fun receipts(on: Boolean) = Unit
 
     override fun noPicture(chat: String, why: String) = Unit
     override suspend fun more() = Unit

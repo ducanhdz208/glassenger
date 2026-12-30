@@ -8,6 +8,7 @@ import io.github.ducanhdz208.orbit.OrbitApp
 import io.github.ducanhdz208.orbit.core.Carrier
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.ui.PollDeed
 import io.github.ducanhdz208.orbit.core.voiceAfter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -20,7 +21,33 @@ class Carry(
     private val chat: Chat,
     private val messages: () -> List<Message>,
     private val onPlayVideo: (Message, String) -> Unit = { _, _ -> },
+    private val onPoll: (PollDeed) -> Unit = {},
 ) {
+    fun poll(deed: PollDeed) = onPoll(deed)
+
+    /** Votes for exactly these. */
+    fun vote(message: Message, options: Set<String>) {
+        app.scope.launch(Dispatchers.Main) { app.messenger.vote(chat.id, message.poll, options)?.let { Toast.makeText(app, it, Toast.LENGTH_SHORT).show() } }
+    }
+
+    /** Saves or shares what a message carries, which is fetched first if it is not here yet. */
+    fun hand(context: android.content.Context, message: Message, share: Boolean) {
+        app.scope.launch(Dispatchers.Main) {
+            val kept = if (message.kind == Message.PHOTO || message.kind == Message.STICKER || message.isGif && message.url.isNotEmpty() && !message.mime.startsWith("video/")) {
+                if (message.isSecret) app.messenger.media(chat.id, message.id)?.let { "file://$it" } else message.url
+            } else app.messenger.file(chat.id, message.id).let { found ->
+                if (found.path == null && found.problem.isNotEmpty() && found.problem != Carrier.STOPPED) Toast.makeText(app, found.problem, Toast.LENGTH_SHORT).show()
+                found.path ?: return@launch
+            }
+            if (kept.isNullOrEmpty()) {
+                Toast.makeText(app, "Could not load it. Try again.", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val mime = message.mime.ifBlank { when { message.isGif -> "image/gif"; message.kind == Message.VOICE -> "audio/mp4"; message.kind == Message.VIDEO -> "video/mp4"; else -> "" } }
+            if (share) shareMedia(context, kept, mime, message.name) else saveMediaToDevice(app, kept, mime, message.name)
+        }
+    }
+
     fun tap(message: Message) {
         if (message.state == Message.FAILED) {
             app.scope.launch { app.messenger.again(chat.id, message.id) }

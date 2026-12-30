@@ -21,7 +21,9 @@ func (e *Engine) Info(chat string) (string, error) {
 		Name    string    `json:"name"` // of the person, when the chat goes by a nickname
 		Members []Member  `json:"members"`
 		Photos  []Message `json:"photos"`
+		Invite  string    `json:"invite,omitempty"` // the link by which others can join
 	}{Members: []Member{}}
+	_ = e.store.db.QueryRow(`SELECT invite FROM orbit_chats WHERE id = ?`, id).Scan(&info.Invite)
 	_ = e.store.db.QueryRow(`SELECT name FROM orbit_people WHERE id = ?`, id).Scan(&info.Name)
 	rows, err := e.store.db.Query(`
 		SELECT m.person, coalesce(p.name, ''), m.nick, coalesce(p.picture, ''), m.admin > 0 FROM orbit_members m LEFT JOIN orbit_people p ON p.id = m.person

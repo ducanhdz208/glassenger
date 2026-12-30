@@ -39,6 +39,10 @@ data class Chat(
     val mutedUntil: Long = 0L,
     val left: Boolean = false,
     val blocked: Boolean = false,
+    /** After how many seconds messages disappear, 0 for never. */
+    val timer: Long = 0,
+    /** How far the latest message has come if it is an own one: "sending", "failed", "sent", "delivered" or "seen". */
+    val mark: String = "",
 ) {
     val title: String get() = name.ifBlank { "Somebody" }
 
@@ -95,6 +99,16 @@ data class Message(
     val name: String = "",
     /** How loud a voice message is, see [Wave]. */
     val wave: String = "",
+    /** The words were changed later on, or the whole of it comes from another chat. */
+    val edited: Boolean = false,
+    val forwarded: Boolean = false,
+    /** How large an emoji was sent, from 1 to 3, or 0. */
+    val big: Int = 0,
+    /** When it disappears, or 0. */
+    val expires: Long = 0,
+    /** The number of the poll that it asks, and what can be chosen. */
+    val poll: String = "",
+    val ballot: Ballot? = null,
 ) {
     val key: String get() = tag.ifEmpty { id }
 
@@ -137,6 +151,9 @@ data class Message(
         const val UNSENT = "Unsent message"
         const val LINK = "Link"
         const val CALL = "Call"
+        const val POLL = "Poll"
+        const val PLACE = "Place"
+        const val CONTACT = "Contact"
     }
 }
 
@@ -145,10 +162,10 @@ data class Message(
 @Serializable
 data class Reaction(val emoji: String, val count: Int = 1, val mine: Boolean = false, val who: String = "")
 
-/** How far somebody has read a chat: up to the message of that time. */
+/** How far somebody has read a chat: up to the message of that time. [got] is the latest that has reached their phone. */
 @Immutable
 @Serializable
-data class Reader(val id: String, val name: String = "", val picture: String = "", val upTo: Long = 0)
+data class Reader(val id: String, val name: String = "", val picture: String = "", val upTo: Long = 0, val got: Long = 0)
 
 /** How the connection stands. */
 @Immutable
@@ -218,7 +235,7 @@ interface Manage {
 }
 
 /** Where chats come from and messages go to. The app has one that talks to Messenger, and one with made-up chats for pictures. */
-interface Messenger : Telling, Themes, Carrier, Manage, Groups {
+interface Messenger : Telling, Themes, Carrier, Manage, Groups, More {
     /** Null until the phone's storage has been read. */
     val loggedIn: StateFlow<Boolean?>
     val link: StateFlow<Link>

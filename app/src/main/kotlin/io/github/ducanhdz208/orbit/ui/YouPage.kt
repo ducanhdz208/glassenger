@@ -65,7 +65,7 @@ import io.github.ducanhdz208.orbit.update.UpdateState
 import kotlinx.coroutines.launch
 
 @Composable
-fun YouPage() {
+fun YouPage(onBlocked: () -> Unit) {
     val context = LocalContext.current
     val app = context.orbit
     val palette = LocalPalette.current
@@ -102,6 +102,8 @@ fun YouPage() {
             }
             Text("Only while you look at Orbit. If you switch it off, you don't see when others are active.", Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp), Type.footnote, palette.secondary)
         }
+
+        PrivacySection(onBlocked)
 
         Section("Appearance")
         Card {

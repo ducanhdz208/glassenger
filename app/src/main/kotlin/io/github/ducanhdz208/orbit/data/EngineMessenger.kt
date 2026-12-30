@@ -14,16 +14,21 @@ import io.github.ducanhdz208.orbit.core.Finding
 import io.github.ducanhdz208.orbit.core.Found
 import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Link
+import io.github.ducanhdz208.orbit.core.Lot
 import io.github.ducanhdz208.orbit.core.Made
 import io.github.ducanhdz208.orbit.core.Me
+import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.MessageHit
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.core.Reacted
 import io.github.ducanhdz208.orbit.core.MessengerTheme
+import io.github.ducanhdz208.orbit.core.Pack
+import io.github.ducanhdz208.orbit.core.Picked
 import io.github.ducanhdz208.orbit.core.Piece
 import io.github.ducanhdz208.orbit.core.Reader
+import io.github.ducanhdz208.orbit.core.Shared
 import io.github.ducanhdz208.orbit.core.Steady
 import io.github.ducanhdz208.orbit.core.Typist
 import io.github.ducanhdz208.orbit.core.Unlocked
@@ -80,6 +85,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     private val looked = MutableStateFlow(true)
 
     private val shown = MutableStateFlow(true)
+    private val telltale = MutableStateFlow(true) // whether others learn what was read
     private var goodNight: Job? = null
     private val starting = Mutex()
     private val telling = Mutex()
@@ -123,6 +129,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         }
         scope.launch(Dispatchers.IO) { looked.collect { engine.await().look(it) } }
         scope.launch(Dispatchers.IO) { shown.collect { engine.await().visible(it) } }
+        scope.launch(Dispatchers.IO) { telltale.collect { engine.await().setReceipts(it) } }
         // Coming back from a tunnel should not take a tap. And with another network the old connection is dead, but does not know it yet.
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
@@ -354,6 +361,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             startedAt = now
             engine.await().look(looked.value)
             engine.await().visible(shown.value)
+            engine.await().setReceipts(telltale.value)
             tellZone()
             runCatching { engine.await().start(cookies) }.onFailure { link.value = Link(Link.LOGIN, it.message.orEmpty()) }
         }
@@ -547,6 +555,52 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override suspend fun makeAdmin(chat: String, person: String, on: Boolean): String? = withContext(Dispatchers.IO) {
         runCatching { engine.await().makeAdmin(chat, person, on) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    // ---- Stickers, polls, pins and what else came with 1.6.0 ----
+
+    /** Runs something that Messenger may refuse, and gives what to tell the person then. */
+    private suspend fun asking(work: suspend (Engine_) -> Unit): String? = withContext(Dispatchers.IO) {
+        runCatching { work(engine.await()) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    private suspend inline fun <reified T> finding(crossinline work: (Engine_) -> String): Lot<T> = withContext(slow) {
+        runCatching { Lot(json.decodeFromString<List<T>>(work(engine.await()))) }.getOrElse { Lot(problem = it.message ?: "That did not work") }
+    }
+
+    override suspend fun sendEmoji(chat: String, emoji: String, size: Int, replyTo: String) = quietly {
+        ready()
+        engine.await().sendEmoji(chat, emoji, size.toLong(), replyTo)
+    }
+
+    override suspend fun stickerPacks(): Lot<Pack> = finding { it.stickerPacks() }
+    override suspend fun stickers(pack: String): Lot<Picked> = finding { it.stickersIn(pack) }
+    override suspend fun findStickers(words: String): Lot<Picked> = finding { it.findStickers(words) }
+    override suspend fun findGifs(words: String): Lot<Picked> = finding { it.findGIFs(words) }
+    override suspend fun sendSticker(chat: String, sticker: Picked, replyTo: String): String? = asking { ready(); it.sendSticker(chat, json.encodeToString(Picked.serializer(), sticker), replyTo) }
+    override suspend fun sendGif(chat: String, gif: Picked, replyTo: String): String? = asking { ready(); it.sendGIF(chat, json.encodeToString(Picked.serializer(), gif), replyTo) }
+
+    override suspend fun vote(chat: String, poll: String, options: Set<String>): String? = asking { it.vote(chat, poll, options.joinToString(",")) }
+    override suspend fun addOption(chat: String, poll: String, text: String): String? = asking { it.addOption(chat, poll, text) }
+    override suspend fun newPoll(chat: String, question: String, options: List<String>): String? = asking { it.newPoll(chat, question, json.encodeToString(options)) }
+
+    override fun pinned(chat: String): Flow<List<Message>> =
+        news.filter { it == chat }.onStart { emit(chat) }.conflate()
+            .transform {
+                emit(runCatching { json.decodeFromString<List<Message>>(engine.await().pinned(chat)) }.getOrDefault(emptyList()))
+                delay(200)
+            }
+            .distinctUntilChanged().flowOn(Dispatchers.IO)
+
+    override suspend fun pinMessage(chat: String, message: String, on: Boolean): String? = asking { it.pinMessage(chat, message, on) }
+    override suspend fun setTimer(chat: String, seconds: Long): String? = asking { it.setTimer(chat, seconds) }
+
+    override suspend fun shared(chat: String, what: Shared, limit: Int): List<Message> = finding<Message> { it.shared(chat, what.what, limit.toLong()) }.list
+    override suspend fun together(person: String): List<Chat> = finding<Chat> { it.together(person) }.list
+    override suspend fun blockedPeople(): List<Member> = finding<Member> { it.blocked() }.list
+
+    override fun receipts(on: Boolean) {
+        telltale.value = on
     }
 
     // ---- Themes ----

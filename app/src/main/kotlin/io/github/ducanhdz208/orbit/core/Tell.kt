@@ -14,6 +14,7 @@ data class Tell(
     val own: Boolean = false, // Orbit plays the sound where the phone does not
     val asked: Boolean = false, // the set-up was shown once by itself
     val looked: Set<Step> = emptySet(), // pages of the phone that were opened, for what no app can read
+    val bubbles: Boolean = true, // a chat can float above other apps, where the phone offers that
 )
 
 /** What somebody else has put on an own message. [text] is the message, or what kind it is. */

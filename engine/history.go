@@ -317,6 +317,7 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 	m := message{
 		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text, Link: linkOf(content), ReplyID: replyID, Past: true,
 		Media: openMedia(words, old.Attachments), aside: answeredSecret(content), mentioned: secretMentionedJIDs(words),
+		marks: secretMarks(content, old.Message.TimestampMS), choices: choicesOf(words),
 	}
 	reacted := make(map[int64]int64)
 	for _, later := range old.Supplementals {

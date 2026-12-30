@@ -100,6 +100,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     val selected = remember { { current } }
     var searching by rememberSaveable { mutableStateOf(false) }
     var asideOpen by remember { mutableStateOf(false) }
+    var blockedOpen by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var meeting by remember { mutableStateOf(false) }
@@ -142,7 +143,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                             when (shown) {
                                 0 -> ChatsPage(chats, onShowAside = { asideOpen = true }, onNew = { meeting = true }, onOpen = onOpen)
                                 1 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
-                                else -> YouPage()
+                                else -> YouPage { blockedOpen = true }
                             }
                         }
                     }
@@ -176,6 +177,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                 }
             }
         }
+        if (tab == 2 && !searching) CompositionLocalProvider(LocalUnder provides page) { BlockedSheet(here && blockedOpen) { blockedOpen = false } }
         if (tab == 0 && !searching) CompositionLocalProvider(LocalUnder provides page) {
             AsideSheet(here && asideOpen, { asideOpen = false }) { chat ->
                 asideOpen = false

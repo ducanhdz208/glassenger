@@ -81,7 +81,15 @@ sealed interface InfoSheet {
 
     /** Leaves the group, blocks somebody, or lets them write again. */
     data object Part : InfoSheet
+
+    /** What was said here, what was shared, for how long it is silent, and after how long messages disappear. */
+    data object Find : InfoSheet
+    data object Things : InfoSheet
+    data object Mute : InfoSheet
+    data object Timer : InfoSheet
 }
+
+private val InfoSheet.tall: Boolean get() = this is InfoSheet.Add || this is InfoSheet.Find || this is InfoSheet.Things
 
 /**
  * The sheets of [InfoPage]. They have a place of their own, because the button back lies above that page. [onGone] leaves the
@@ -95,9 +103,11 @@ fun InfoSheets(chat: Chat, shown: Boolean, sheet: InfoSheet?, onShow: (InfoSheet
     val close = { onShow(null) }
     // Each stays what it was while it goes down.
     val adding = remember { mutableStateOf(InfoSheet.Add(emptySet())) }.apply { if (sheet is InfoSheet.Add) value = sheet }.value
-    val small = remember { mutableStateOf<InfoSheet?>(null) }.apply { if (sheet != null && sheet !is InfoSheet.Add) value = sheet }.value
+    val small = remember { mutableStateOf<InfoSheet?>(null) }.apply { if (sheet != null && !sheet.tall) value = sheet }.value
     AddPeopleSheet(chat, adding.inside, shown && sheet is InfoSheet.Add, close)
-    SheetOver(shown && sheet != null && sheet !is InfoSheet.Add, close) {
+    FindSheet(chat, shown && sheet is InfoSheet.Find, close) { close(); onGone() }
+    SharedSheet(chat, shown && sheet is InfoSheet.Things, close) { close(); onGone() }
+    SheetOver(shown && sheet != null && !sheet.tall, close) {
         AnimatedContent(
             small, Modifier.fillMaxWidth(),
             transitionSpec = { (fadeIn(tween(190, 50)) + slideInHorizontally(spring(0.86f, 420f)) { it / 7 }) togetherWith fadeOut(tween(110)) using SizeTransform(clip = false) { _, _ -> spring(0.88f, 460f) } }, label = "sheet",
@@ -128,6 +138,14 @@ fun InfoSheets(chat: Chat, shown: Boolean, sheet: InfoSheet?, onShow: (InfoSheet
                     ) {
                         close()
                         app.tell(null, { if (chat.group && scope.isActive && here) onGone() }) { if (chat.group) it.leaveGroup(chat.id) else it.block(chat.id, !chat.blocked) }
+                    }
+                    InfoSheet.Mute -> Choose("Mute ${chat.title}?", "", MUTES, null) { minutes ->
+                        close()
+                        app.tell(null) { if (minutes < 0) it.mute(chat.id, true) else it.muteFor(chat.id, minutes) }
+                    }
+                    InfoSheet.Timer -> Choose("Disappearing messages", "New messages go from both phones after this time. ${chat.short} is told about it.", TIMERS, chat.timer) { seconds ->
+                        close()
+                        if (seconds != chat.timer) app.tell(null) { it.setTimer(chat.id, seconds) }
                     }
                     else -> Unit
                 }

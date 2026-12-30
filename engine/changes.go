@@ -44,8 +44,9 @@ func erase(tx *sql.Tx, chat int64, id string) error {
 		`DELETE FROM orbit_media WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$')`,
 		`DELETE FROM orbit_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$'`, // more pictures of the same message: the sign $ follows on #
 		`DELETE FROM orbit_reactions WHERE chat = ?1 AND id = ?2`,
+		`DELETE FROM orbit_pins WHERE chat = ?1 AND id = ?2`,
 		`UPDATE orbit_messages SET kind = '` + kindUnsent + `', text = '', url = '', link = '', quote = '', about = '', thumb = '', reply_id = '', reply_sender = '', reply_text = '', reply_url = '',
-			width = 0, height = 0 WHERE chat = ?1 AND id = ?2`,
+			width = 0, height = 0, changed = 0, forwarded = 0, big = 0, poll = '' WHERE chat = ?1 AND id = ?2`,
 	} {
 		if _, err := tx.Exec(query, chat, id); err != nil {
 			return err

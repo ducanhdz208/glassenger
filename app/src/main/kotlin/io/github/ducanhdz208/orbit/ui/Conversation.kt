@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
-import android.util.Patterns
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -18,6 +17,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -132,13 +133,16 @@ import io.github.ducanhdz208.orbit.call.CallButton
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.ChatInfo
 import io.github.ducanhdz208.orbit.core.Line
+import io.github.ducanhdz208.orbit.core.Links
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.Mentions
 import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.Picked
 import io.github.ducanhdz208.orbit.core.Reader
 import io.github.ducanhdz208.orbit.core.Talk
+import io.github.ducanhdz208.orbit.core.Timers
 import io.github.ducanhdz208.orbit.core.Typist
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
@@ -234,6 +238,11 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val leaving = app.leaving.collectAsStateWithLifecycle().value.filter { it.chat == chat.id }.asReversed()
     LaunchedEffect(leaving.firstOrNull()?.key) { if (leaving.isNotEmpty()) list.animateScrollToItem(0) }
     val heads = remember(messages, readers) { Talk.heads(messages.orEmpty(), readers) }
+    // How far the latest message has come, if it is an own one that nobody has read yet.
+    val mark = remember(messages, readers) { messages?.lastOrNull { it.kind != Message.INFO }?.let { last -> Talk.mark(last, readers).takeIf { it == "sending" || it == "sent" || it == "delivered" }?.let { last.id to it } } }
+    val pins by remember(chat.id) { messenger.pinned(chat.id) }.collectAsState(emptyList())
+    var choosing by rememberSaveable { mutableStateOf(false) } // stickers and GIFs
+    var deed by remember { mutableStateOf<PollDeed?>(null) }
     var beginning by remember { mutableStateOf<String?>(null) }
     var bottom by remember { mutableIntStateOf(0) }
     val showGallery = LocalGallery.current
@@ -264,6 +273,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val pickedMentions = remember(chat.id) { mutableStateListOf<Mention>() }
     val pictures = remember(chat.id) { chosenPictures.getOrPut("$account/${chat.id}") { mutableStateListOf() } }
     val panel = remember(chat.id) { PhotoPanel(scope) }
+    val photoEditing = remember(chat.id) { PhotoEditing() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val ime = WindowInsets.ime
@@ -329,7 +339,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
 
     val now by rememberUpdatedState(messages.orEmpty())
     val read by rememberUpdatedState(readers)
-    val carry = remember(still) { Carry(app, still, { now }) { msg, path -> playingVideo = VideoSource(path, msg.mime.ifBlank { "video/mp4" }, msg.name) } }
+    val carry = remember(still) { Carry(app, still, { now }, { msg, path -> playingVideo = VideoSource(path, msg.mime.ifBlank { "video/mp4" }, msg.name) }) { focus.clearFocus(); deed = it } }
     DisposableEffect(chat.id) {
         onDispose {
             app.voices.stop()
@@ -367,7 +377,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     LaunchedEffect(sought) { sought?.takeIf { it.chat == chat.id }?.let { goal = it.message; app.sought.value = null } }
     LaunchedEffect(goal) {
         val id = goal ?: return@LaunchedEffect
-        fun place() = shown.indexOfFirst { it is Line.Said && it.message.id == id }
+        fun place() = shown.indexOfFirst { line -> line is Line.Said && line.all.any { it.id == id } }
         if (place() < 0) {
             val depth = messenger.depth(chat.id, id)
             if (depth > limit) limit = depth + PAGE / 2
@@ -431,14 +441,14 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         }
     }
 
-    CompositionLocalProvider(LocalBusy provides busy, LocalHearts provides hearts, LocalPage provides rememberFromWindow(page)) { Box(Modifier.fillMaxSize().onSizeChanged { panel.full = (it.height - status.getTop(density) - with(density) { 8.dp.toPx() }).coerceAtLeast(1f) }) {
+    CompositionLocalProvider(LocalPhotoEditing provides photoEditing, LocalBusy provides busy, LocalHearts provides hearts, LocalPage provides rememberFromWindow(page)) { Box(Modifier.fillMaxSize().onSizeChanged { panel.full = (it.height - status.getTop(density) - with(density) { 8.dp.toPx() }).coerceAtLeast(1f) }) {
         val navDp = with(density) { bars.getBottom(this).toDp() }
         val topRoomExtra = if (keyboardSettled) with(density) { (lastKeyboard - bars.getBottom(this)).coerceAtLeast(0).toDp() } else 0.dp
         Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {
             ChatGround(look)
             LazyColumn(
                 Modifier.widthIn(max = 640.dp).fillMaxSize().offset { IntOffset(0, -extraLift()) }, list,
-                PaddingValues(start = 10.dp, end = 12.dp, top = topRoom() + 66.dp + topRoomExtra, bottom = with(density) { bottom.toDp() } + navDp + 22.dp),
+                PaddingValues(start = 10.dp, end = 12.dp, top = topRoom() + (if (pins.isEmpty()) 66.dp else 118.dp) + topRoomExtra, bottom = with(density) { bottom.toDp() } + navDp + 22.dp),
                 reverseLayout = true,
             ) {
                 for (batch in leaving) item("leaving ${batch.key}") { OnTheWay(batch, Modifier.animateItem(fadeInSpec = tween(140), placementSpec = spring(0.86f, 480f), fadeOutSpec = tween(120))) }
@@ -453,17 +463,18 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                     val itemAnim = if (animateRows) Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 480f), fadeOutSpec = tween(120)) else Modifier
                     when (line) {
                         is Line.Pause -> Box(itemAnim.fillMaxWidth().padding(top = line.gap.dp), Alignment.Center) { Aside(line.label) }
-                        is Line.Said -> Box(Modifier.liftedBy(hearts, line.key).then(itemAnim).lit(lit == line.message.id)) {
+                        is Line.Said -> Box(Modifier.liftedBy(hearts, line.key).then(itemAnim).lit(line.all.any { it.id == lit })) {
                             Said(
                                 chat = still,
                                 line = line,
                                 parent = { id -> now.firstOrNull { it.id == id } },
                                 zone = zone,
                                 today = today,
-                                heads = heads[line.message.id].orEmpty(),
+                                heads = line.all.flatMap { heads[it.id].orEmpty() },
+                                mark = mark?.takeIf { (id, _) -> line.all.last().id == id }?.second.orEmpty(),
                                 readers = { read },
-                                hidden = { lifted.hides(line.message.key) },
-                                onPicture = { addr, rect -> openPhoto(line.message, addr, rect) },
+                                hides = lifted::hides,
+                                onPicture = openPhoto,
                                 onAgain = { app.scope.launch { messenger.again(chat.id, line.message.id) } },
                                 onReply = { msg ->
                                     editing = null
@@ -486,7 +497,10 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         }
         TopEdge(page, below = 88, full = 0.72f, tint = if (busy) 0.35f else 0.97f)
         Header(chat, page, { if (panel.open) panel.close(); onBack() }, { if (panel.open) panel.close(); onInfo() })
-        CallBar(page, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 66.dp))
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 66.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+            CallBar(page)
+            PinnedBar(pins, page) { goal = it }
+        }
         Composer(
             chat = chat,
             page = page,
@@ -502,14 +516,25 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             onCancelEdit = { editing = null },
             onPhotos = openPhotos,
             onCameraFallback = { cameraOpen = true },
+            onStickers = {
+                if (panel.open) panel.close()
+                keyboard?.hide()
+                focus.clearFocus()
+                choosing = true
+            },
+            onMedia = { uri ->
+                val replyId = replying?.id.orEmpty()
+                replying = null
+                sendPickedMedia(app, chat.id, uri, replyId)
+            },
             onWriting = { writing = it },
             emoji = look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } },
             modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).navigationBarsPadding().offset { IntOffset(0, -extraLift()) }.padding(horizontal = 12.dp).padding(bottom = 8.dp)
                 .onSizeChanged { bottom = it.height },
-            onEmoji = { emoji ->
+            onEmoji = { emoji, size ->
                 val replyId = replying?.id.orEmpty()
                 replying = null
-                app.scope.launch { messenger.send(chat.id, emoji, replyId) }
+                app.scope.launch { if (size == 0) messenger.send(chat.id, emoji, replyId) else messenger.sendEmoji(chat.id, emoji, size, replyId) }
             },
             onVoice = { piece ->
                 val replyId = replying?.id.orEmpty()
@@ -536,6 +561,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             },
             Modifier.align(Alignment.BottomCenter),
             behind = page,
+            onPoll = if (chat.group && !chat.encrypted && !chat.left) ({ panel.close(); deed = PollDeed.New }) else null,
         )
         CompositionLocalProvider(LocalUnder provides page) {
         MessageMenu(
@@ -554,6 +580,12 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                 Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
             },
             onForward = { msg -> forwarding = msg },
+            pinned = { msg -> pins.any { it.id == msg.id } },
+            onPin = { msg, on ->
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                app.scope.launch(Dispatchers.Main) { messenger.pinMessage(chat.id, msg.id, on)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+            },
+            onHand = { msg, share -> carry.hand(context, msg, share) },
             onEdit = { msg ->
                 replying = null
                 editing = msg
@@ -571,7 +603,9 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             bubble = { held ->
                 // As it is now: somebody may edit it or react to it meanwhile, and it has to land as what lies below.
                 val message = messages?.firstOrNull { it.key == held.message.key } ?: held.message
-                Box {
+                if (held.cut) AsyncImage(
+                    rememberPicture(held.address.orEmpty()), message.kind, with(density) { Modifier.size(held.bounds.width.toDp(), held.bounds.height.toDp()) }.clip(held.shape).background(palette.fill), contentScale = ContentScale.Crop,
+                ) else Box {
                     Column(
                         Modifier.above(held.room),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -586,6 +620,13 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             },
         )
         ForwardSheet(chat.id, forwarding) { forwarding = null }
+        PollSheets(chat, deed, messages.orEmpty()) { deed = null }
+        fun give(one: Picked, how: suspend (String, Picked, String) -> String?) {
+            val replyId = replying?.id.orEmpty()
+            replying = null
+            app.scope.launch(Dispatchers.Main) { how(chat.id, one, replyId)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+        }
+        StickerSheet(choosing, { choosing = false }, { give(it, messenger::sendSticker) }, { give(it, messenger::sendGif) })
         }
         CameraSheet(
             open = cameraOpen,
@@ -594,6 +635,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             onClose = { cameraOpen = false },
         )
         VideoPlayerOverlay(playingVideo) { playingVideo = null }
+        PhotoEditorOver(photoEditing, pictures)
     } }
 }
 
@@ -712,7 +754,8 @@ private fun Header(chat: Chat, page: com.kyant.backdrop.Backdrop, onBack: () -> 
                     if (state != null) Text(state, style = Type.caption, color = if (typingLabel != null) spoken else palette.secondary, maxLines = 1)
                     else if (chat.encrypted) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Lock, null, size = 10.dp, color = palette.secondary)
-                        Text("Encrypted", style = Type.caption, color = palette.secondary, maxLines = 1)
+                        Text(if (chat.timer > 0) "Encrypted · ${Timers.short(chat.timer)}" else "Encrypted", style = Type.caption, color = palette.secondary, maxLines = 1)
+                        if (chat.timer > 0) Icon(Icons.Timer, "Messages disappear", size = 12.dp, color = palette.secondary)
                     }
                 }
             }
@@ -748,9 +791,10 @@ private fun Said(
     zone: ZoneId,
     today: LocalDate,
     heads: List<Reader>,
+    mark: String,
     readers: () -> List<Reader>,
-    hidden: () -> Boolean,
-    onPicture: (String, Rect) -> Unit,
+    hides: (String) -> Boolean,
+    onPicture: (Message, String, Rect) -> Unit,
     onAgain: () -> Unit,
     onReply: (Message) -> Unit,
     onMenu: (HeldMessage) -> Unit,
@@ -835,7 +879,7 @@ private fun Said(
                 message.carries -> carry.tap(message)
                 message.kind == Message.VIDEO && !address.value.isNullOrEmpty() -> openInMessenger(context, chat) // only its picture is here
                 message.link.isNotEmpty() && message.about.isEmpty() -> openLink(context, message.link)
-                message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else onPicture(it, photoBounds.takeUnless { r -> r.isEmpty } ?: bubbleBounds) }
+                message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else onPicture(message, it, photoBounds.takeUnless { r -> r.isEmpty } ?: bubbleBounds) }
                 message.kind == Message.CALL -> timeShown = !timeShown
                 message.kind != Message.TEXT && message.kind != Message.UNSENT -> openInMessenger(context, chat)
                 else -> timeShown = !timeShown
@@ -847,7 +891,8 @@ private fun Said(
         // Tapped timestamp appears centered above the bubble row.
         AnimatedVisibility(timeShown, modifier = Modifier.fillMaxWidth()) {
             val day = remember(message.ts, zone) { java.time.Instant.ofEpochMilli(message.ts).atZone(zone).toLocalDate() }
-            val stamp = if (day == today) Talk.clock(message.ts, zone) else "${Talk.dayName(day, today)}, ${Talk.clock(message.ts, zone)}"
+            val stamp = (if (day == today) Talk.clock(message.ts, zone) else "${Talk.dayName(day, today)}, ${Talk.clock(message.ts, zone)}") +
+                if (message.expires > 0) " · disappears in ${Timers.short((message.expires - System.currentTimeMillis()).coerceAtLeast(1_000) / 1_000)}" else ""
             Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp), Alignment.Center) {
                 Aside(stamp, style = Type.caption)
             }
@@ -891,6 +936,10 @@ private fun Said(
                             align = TextAlign.Start,
                         )
                     }
+                    if ((message.forwarded || message.edited) && message.kind != Message.UNSENT) Row(Modifier.padding(horizontal = 12.dp).padding(bottom = 3.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+                        if (message.forwarded) Icon(Icons.Share, null, size = 12.dp, color = if (LocalBusy.current) palette.ink else palette.secondary)
+                        Whisper(listOfNotNull("Forwarded".takeIf { message.forwarded }, "Edited".takeIf { message.edited }).joinToString(" · "))
+                    }
                     if (message.replyId.isNotEmpty() || message.replyText.isNotEmpty() || message.replyUrl.isNotEmpty()) {
                         val fallbackParent = remember(message) { if (message.replyUrl.isEmpty() && message.replyId.isNotEmpty()) parent(message.replyId) else null }
                         val replyUrl = message.replyUrl.ifEmpty { fallbackParent?.url.orEmpty() }
@@ -933,8 +982,9 @@ private fun Said(
                             }
                         }
                     }
-                    Box(
-                        Modifier.graphicsLayer { alpha = if (hidden()) 0f else 1f },
+                    if (line.more.isNotEmpty()) Box(Modifier.graphicsLayer { alpha = paleness.value }) { InBubble { Album(chat, line.all, shape, hides, onPicture, onMenu) } }
+                    else Box(
+                        Modifier.graphicsLayer { alpha = if (hides(message.key)) 0f else 1f },
                     ) {
                         Column(
                             Modifier.above(room).graphicsLayer { alpha = paleness.value }.then(touch),
@@ -973,7 +1023,7 @@ private fun Said(
                 val statusLabel = when {
                     message.state == Message.SENDING -> "Sending…"
                     by.isNotEmpty() -> if (chat.group) "Seen by " + by.joinToString(", ") { it.name.ifEmpty { "Somebody" } } else "Seen"
-                    message.mine && message.state == Message.SENT -> "Sent"
+                    message.mine && message.state == Message.SENT -> if (Talk.mark(message, readers()) == "delivered") "Delivered" else "Sent"
                     else -> ""
                 }
                 if (statusLabel.isNotEmpty()) {
@@ -983,6 +1033,11 @@ private fun Said(
                         bold = by.isNotEmpty(),
                     )
                 }
+            }
+            // It stays what it was while it goes.
+            val stood = remember { mutableStateOf(mark) }.apply { if (mark.isNotEmpty()) value = mark }.value
+            AnimatedVisibility(mark.isNotEmpty() && heads.isEmpty() && !failed, enter = expandVertically(spring(1f, 600f)) + fadeIn(tween(180)), exit = shrinkVertically(spring(1f, 600f)) + fadeOut(tween(100))) {
+                MarkSign(stood, Modifier.padding(top = 4.dp, end = 3.dp))
             }
             if (heads.isNotEmpty()) Heads(chat, heads, Modifier.align(Alignment.End).padding(end = 2.dp))
         }
@@ -1004,7 +1059,8 @@ private fun MessageBubbleContent(
 ) {
     val palette = LocalPalette.current
     if (message.about.isNotEmpty()) Answered(chat, message)
-    if (message.kind == Message.LINK || message.kind == Message.CALL) Shared(message, address, shape) else {
+    if (message.ballot != null && message.kind == Message.POLL) PollCard(message, shape, carry, onMenu)
+    else if (message.kind == Message.LINK || message.kind == Message.CALL || message.kind == Message.PLACE || message.kind == Message.CONTACT) Shared(message, address, shape) else {
         if (message.carries) Carried(carry, chat, message, shape, onMenu)
         else if (message.url.isNotEmpty()) Photo(message, address, shape, photoHidden, onPhotoBounds)
         if (message.text.isNotEmpty() && !((message.kind == Message.FILE || message.isGif) && message.text == message.name)) Words(message, shape)
@@ -1065,8 +1121,9 @@ private fun Shared(message: Message, address: String?, shape: Shape) {
     val palette = LocalPalette.current
     val call = message.kind == Message.CALL
     val missed = call && message.text.startsWith("Missed")
-    val title = message.text.substringBefore('\n').ifEmpty { if (call) "Call" else "Shared something" }
-    val below = message.text.substringAfter('\n', "").ifEmpty { if (message.link.isEmpty()) "" else Uri.parse(message.link).host.orEmpty().removePrefix("www.") }
+    val sign = when (message.kind) { Message.PLACE -> Icons.Place; Message.CONTACT -> Icons.You; else -> null }
+    val title = message.text.substringBefore('\n').ifEmpty { if (call) "Call" else if (sign != null) message.kind else "Shared something" }
+    val below = message.text.substringAfter('\n', "").ifEmpty { if (message.link.isEmpty() || sign != null) "" else Uri.parse(message.link).host.orEmpty().removePrefix("www.") }
     Column(Modifier.width(if (call) 200.dp else 256.dp).clip(shape).background(palette.bubble)) {
         if (message.url.isNotEmpty() && !address.isNullOrEmpty()) {
             val ratio = if (message.width > 0 && message.height > 0) (message.width / message.height.toFloat()).coerceIn(0.8f, 2f) else 1.7f
@@ -1074,11 +1131,12 @@ private fun Shared(message: Message, address: String?, shape: Shape) {
         }
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), Arrangement.spacedBy(11.dp), Alignment.CenterVertically) {
             if (call) Icon(if (title.contains("video", true)) Icons.Video else Icons.Call, null, size = 19.dp, color = if (missed) palette.danger else palette.ink)
+            if (sign != null) Box(Modifier.size(36.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(sign, null, size = 19.dp, color = palette.control) }
             Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
                 Text(title, style = Type.subheadStrong, color = if (missed) palette.danger else palette.ink, maxLines = 3)
                 if (below.isNotEmpty()) Text(below, style = Type.footnote, color = palette.secondary, maxLines = 2)
             }
-            if (message.link.isNotEmpty()) Icon(Icons.Open, null, size = 17.dp, color = palette.control)
+            if (message.link.isNotEmpty()) Icon(if (message.kind == Message.CONTACT) Icons.Call else Icons.Open, null, size = 17.dp, color = palette.control)
         }
     }
 }
@@ -1176,7 +1234,8 @@ private fun Words(message: Message, shape: Shape) {
     val palette = LocalPalette.current
     val words = remember(message.text) { withLinksAndMentions(message.text) }
     if (remember(message.text) { Talk.isEmojiOnly(message.text) }) {
-        BasicText(words, Modifier.padding(horizontal = 4.dp), style = Type.body.copy(fontSize = 34.sp, lineHeight = 42.sp, color = palette.ink))
+        val size = when (message.big) { 0 -> 34.sp; 1 -> 48.sp; 2 -> 72.sp; else -> 104.sp }
+        BasicText(words, Modifier.padding(horizontal = 4.dp), style = Type.body.copy(fontSize = size, lineHeight = size * 1.24f, color = palette.ink))
         return
     }
     val surface = if (message.mine) Modifier.clip(shape).ownBubble() else Modifier.clip(shape).theirBubble()
@@ -1191,21 +1250,20 @@ private val underlined = TextLinkStyles(SpanStyle(textDecoration = TextDecoratio
 private val mentionHighlight = Regex("(?<=^|\\s)@[\\p{L}\\p{N}_.-]+(?:\\s+[\\p{L}\\p{N}_.-]+)?")
 
 private fun withLinksAndMentions(text: String): AnnotatedString {
-    val hasUrl = "http" in text || "www." in text // the pattern below is a large one
+    val hits = Links.find(text)
     val hasAt = '@' in text
-    if (!hasUrl && !hasAt) return AnnotatedString(text)
-    val urls = if (hasUrl) Patterns.WEB_URL.toRegex().findAll(text).filter { it.value.startsWith("http") || it.value.startsWith("www.") }.toList() else emptyList()
+    if (hits.isEmpty() && !hasAt) return AnnotatedString(text)
     return buildAnnotatedString {
         var from = 0
-        for (link in urls) {
+        for (link in hits) {
             append(text, from, link.range.first)
-            withLink(LinkAnnotation.Url(if (link.value.startsWith("http")) link.value else "https://${link.value}", underlined)) { append(link.value) }
+            withLink(LinkAnnotation.Url(link.target, underlined)) { append(text, link.range.first, link.range.last + 1) }
             from = link.range.last + 1
         }
         append(text, from, text.length)
         if (hasAt) {
             for (hit in mentionHighlight.findAll(text)) {
-                val overlapsUrl = urls.any { hit.range.first <= it.range.last && hit.range.last >= it.range.first }
+                val overlapsUrl = hits.any { hit.range.first <= it.range.last && hit.range.last >= it.range.first }
                 if (!overlapsUrl) addStyle(SpanStyle(fontWeight = FontWeight.SemiBold), hit.range.first, hit.range.last + 1)
             }
         }

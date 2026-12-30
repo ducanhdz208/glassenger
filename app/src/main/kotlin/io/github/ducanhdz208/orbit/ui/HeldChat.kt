@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.notify.Bubbles
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
@@ -126,6 +127,9 @@ fun HeldChat(held: Held, lift: Lift, onOpen: (Chat) -> Unit, onGone: () -> Unit)
                 leave { messenger.markUnread(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             })
             add(HoldAction(Icons.Call, "Call") { leave(); if (CallActivity.canCall(context, chat)) CallActivity.call(context, chat, video = false) else callElsewhere(context, chat) })
+            if (Bubbles.allowed(context)) add(HoldAction(Icons.Bubble, "Bubble") {
+                leave { app.bell.float(app.accounts.seat.value.key, chat)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+            })
             val archived = chat.folder == "archived"
             add(HoldAction(Icons.Archive, if (archived) "Unarchive" else "Archive", archived) {
                 leave { messenger.archive(chat.id, !archived)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
@@ -135,7 +139,7 @@ fun HeldChat(held: Held, lift: Lift, onOpen: (Chat) -> Unit, onGone: () -> Unit)
                 if (!sure) sure = true else leave { messenger.deleteChat(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             })
         }
-        val rows = actions.chunked(3)
+        val rows = actions.chunked(if (actions.size > 6) 4 else 3)
         Column(
             Modifier.layout { measurable, constraints ->
                 val tiles = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))

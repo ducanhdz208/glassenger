@@ -167,7 +167,7 @@ func linkOf(news *events.FBMessage) string {
 	if s, ok := describeArmadillo(news.GetArmadillo().GetPayload().GetContent()); ok {
 		return s.link
 	}
-	return ""
+	return linkIn(news)
 }
 
 // lookAgain reads the messages around empty cards once more, for they were stored without words up to 0.9.0, and those around

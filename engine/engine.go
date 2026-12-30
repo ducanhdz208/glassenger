@@ -127,6 +127,10 @@ type Engine struct {
 
 	writing sync.Mutex // news are stored in the order in which they come
 
+	discreet atomic.Bool // others do not learn what was read, see SetReceipts
+	toGo     *time.Timer // for the next message that disappears, see vanish
+	finds    sync.Map    // stickers and GIFs that were found lately
+
 	lookedInto sync.Map                                          // the encrypted groups whose people were asked for
 	reached    sync.Map                                          // how far the lists beside the chats were read, see requests.go
 	pretend    func(tasks []socket.Task) (*table.LSTable, error) // answers for Facebook in tests
@@ -159,6 +163,7 @@ func Open(dir string, listener Listener) (*Engine, error) {
 	e := &Engine{listener: listener, store: s, devices: devices, log: log, lines: lines, now: status{State: StateOff}, askNow: make(chan struct{}, 1), hurry: make(chan struct{}, 1), session: rand.Int64N(1 << 52)}
 	e.now.History = e.historyState()
 	e.pictures = filepath.Join(dir, "pictures")
+	e.vanish()
 	go e.tidyPictures()
 	return e, nil
 }
@@ -428,6 +433,7 @@ func (e *Engine) Me() string {
 // Chats is the chat list as JSON, the latest first.
 func (e *Engine) Chats() (string, error) {
 	e.wearOff(time.Now())
+	e.overdue()
 	list, err := e.store.chats()
 	if err == nil {
 		err = e.showHere(list)

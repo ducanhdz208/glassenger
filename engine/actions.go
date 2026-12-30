@@ -151,7 +151,8 @@ func (e *Engine) Edit(chat, id, text string) error {
 	var before, kindStr string
 	var state int
 	var at, editedBefore int64
-	err := e.store.db.QueryRow(`SELECT sender, text, kind, state, ts, edited FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&sender, &before, &kindStr, &state, &at, &editedBefore)
+	var changed bool
+	err := e.store.db.QueryRow(`SELECT sender, text, kind, state, ts, edited, changed > 0 FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&sender, &before, &kindStr, &state, &at, &editedBefore, &changed)
 	if err != nil || sender != e.store.self || state != stateSent || kindStr != kindText {
 		return errors.New("This message can't be edited")
 	}
@@ -174,7 +175,7 @@ func (e *Engine) Edit(chat, id, text string) error {
 			e.listener.Changed("messages", chat)
 			e.listener.Changed("chats", "")
 		}()
-		_, err := e.store.db.Exec(`UPDATE orbit_messages SET text = ?, edited = ? WHERE chat = ? AND id = ?`, val, edited, chatID, id)
+		_, err := e.store.db.Exec(`UPDATE orbit_messages SET text = ?, edited = ?, changed = ? WHERE chat = ? AND id = ?`, val, edited, val == text || changed, chatID, id)
 		return err
 	}
 	if err := applyLocal(text); err != nil {
@@ -344,6 +345,11 @@ func (e *Engine) Forward(fromChat, id, toChat string) error {
 	switch kindStr {
 	case kindPhoto, kindGIF, kindVideo, kindVoice, kindFile:
 		return e.forwardMedia(fromChat, id, toChat)
+	case kindSticker:
+		if e.knownToFacebook(fromChat, id, toChat) {
+			return e.passOn(fromChat, id, toChat)
+		}
+		return e.forwardMedia(fromChat, id, toChat)
 	}
 	body := strings.TrimSpace(text)
 	if link != "" && !strings.Contains(body, link) {
@@ -353,8 +359,10 @@ func (e *Engine) Forward(fromChat, id, toChat string) error {
 			body = body + "\n" + link
 		}
 	}
-	if body == "" {
+	if body == "" && (kindStr == kindLink || kindStr == kindPlace || kindStr == kindContact) && e.knownToFacebook(fromChat, id, toChat) {
+		return e.passOn(fromChat, id, toChat) // it can't be put together again from what is stored here
+	} else if body == "" {
 		return fmt.Errorf("Cannot forward %s", strings.ToLower(kindStr))
 	}
-	return e.Send(toChat, body)
+	return e.say(toChat, body, "", "", marks{Forwarded: e.kindOf(number(toChat)).IsWhatsApp()})
 }

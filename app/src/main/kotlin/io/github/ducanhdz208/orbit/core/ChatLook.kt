@@ -32,4 +32,4 @@ data class Member(val id: String, val name: String = "", val nick: String = "", 
 
 @Immutable
 @Serializable
-data class ChatInfo(val name: String = "", val members: List<Member> = emptyList(), val photos: List<Message> = emptyList())
+data class ChatInfo(val name: String = "", val members: List<Member> = emptyList(), val photos: List<Message> = emptyList(), val invite: String = "")

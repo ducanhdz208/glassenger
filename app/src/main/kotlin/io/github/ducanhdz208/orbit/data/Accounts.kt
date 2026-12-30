@@ -42,6 +42,9 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
             synchronized(open) { open.values.toList() }.forEach { it.visible(value) }
         }
 
+    /** Tells every account whether others learn what was read. */
+    fun receipts(on: Boolean) = synchronized(open) { open.values.toList() }.forEach { it.receipts(on) }
+
     /** Whether new messages are to be announced, which takes a connection all the time. */
     var staying = false
         set(value) {
@@ -104,6 +107,7 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
         Seat(key, open.getOrPut(key) {
             makeMessenger(context, scope, key).also { messenger ->
                 messenger.visible(context.orbit.settings.value.active)
+                messenger.receipts(context.orbit.settings.value.receipts)
                 scope.launch {
                     messenger.me.filter { it.id.isNotEmpty() }.collect { me -> store.update { it.named(key, me) } }
                 }

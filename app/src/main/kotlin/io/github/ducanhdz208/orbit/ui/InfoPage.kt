@@ -88,6 +88,7 @@ import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Rights
 import io.github.ducanhdz208.orbit.core.Scene
 import io.github.ducanhdz208.orbit.core.Talk
+import io.github.ducanhdz208.orbit.core.Timers
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.parts.Card
@@ -108,7 +109,7 @@ import kotlinx.coroutines.launch
 
 /** Everything about one chat: who is in it, how it looks, and what pictures were sent. What opens above it, see [InfoSheets]. */
 @Composable
-fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoSheet) -> Unit = {}, onName: (Member) -> Unit) {
+fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoSheet) -> Unit = {}, onOpen: (Chat) -> Unit = {}, onName: (Member) -> Unit) {
     val context = LocalContext.current
     val app = context.orbit
     val palette = LocalPalette.current
@@ -120,6 +121,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
     val showGallery = LocalGallery.current
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) app.scope.launch { app.looks.usePhoto(key, uri) } }
     val groupPicture = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) changePicture(context, chat.id, uri) }
+    val together = rememberTogether(chat)
     var everybody by rememberSaveable(chat.id) { mutableStateOf(false) }
     val rights = remember(chat, info.members) { Rights.of(chat, info.members) }
     val addPeople = { onSheet(InfoSheet.Add(info.members.mapTo(HashSet()) { it.id })) }
@@ -153,10 +155,18 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
                         if (own) Deed(Icons.Video, "Video") { CallActivity.call(context, chat, video = true) }
                         if (rights.change) Deed(Icons.AddPerson, "Add", tap = addPeople)
                         Deed(Icons.Muted, if (chat.muted) "Unmute" else "Mute", chat.muted) {
-                            scope.launch { app.messenger.mute(chat.id, !chat.muted)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+                            if (!chat.muted) onSheet(InfoSheet.Mute) else scope.launch { app.messenger.mute(chat.id, false)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
                         }
                         Deed(Icons.Pin, if (chat.pinned) "Unpin" else "Pin", chat.pinned) { scope.launch { app.messenger.pin(chat.id, !chat.pinned) } }
                     }
+                }
+            }
+            item("find") {
+                Card(Modifier.padding(horizontal = 16.dp).padding(top = 22.dp)) {
+                    Way(Icons.Search, "Search in this chat") { onSheet(InfoSheet.Find) }
+                    Way(Icons.Picture, "Media, files and links") { onSheet(InfoSheet.Things) }
+                    if (chat.encrypted && !chat.group) Way(Icons.Timer, "Disappearing messages", Timers.name(chat.timer)) { onSheet(InfoSheet.Timer) }
+                    if (info.invite.isNotEmpty()) Way(Icons.LinkSign, "Invite with a link") { shareLink(context, info.invite) }
                 }
             }
             if (!chat.group) item("nickname") {
@@ -223,7 +233,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
             item("emoji") {
                 Head("Quick emoji")
                 Card(Modifier.padding(horizontal = 16.dp)) {
-                    EmojiGrid(look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } }, Modifier.padding(8.dp)) { emoji -> app.looks.change(key) { it.copy(emoji = emoji) } }
+                    QuickEmojiRow(look.emoji.ifEmpty { chat.emoji.ifEmpty { LIKE } }) { emoji -> app.looks.change(key) { it.copy(emoji = emoji) } }
                 }
             }
             if (info.photos.isNotEmpty()) {
@@ -234,6 +244,10 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
                         repeat(3 - row.size) { Box(Modifier.weight(1f)) }
                     }
                 }
+            }
+            if (together.isNotEmpty()) {
+                item("together") { Head(if (together.size == 1) "1 group in common" else "${together.size} groups in common") }
+                items(together, { "together ${it.id}" }) { group -> GroupRow(group) { onOpen(group) } }
             }
             if (!chat.group || !chat.left) {
                 item("manage") {
@@ -254,6 +268,15 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
         Box(Modifier.fillMaxWidth().height(topRoom() + 40.dp).background(Brush.verticalGradient(0.55f to palette.ground, 1f to palette.ground.copy(alpha = 0f))))
         // The button back belongs to the page behind and stays where it is, see Root.
     }
+}
+
+@Composable
+private fun Way(icon: ImageVector, name: String, value: String = "", tap: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = tap).heightIn(min = 54.dp).padding(horizontal = 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+) {
+    Icon(icon, null, size = 19.dp, color = LocalPalette.current.control)
+    Text(name, Modifier.weight(1f), maxLines = 1)
+    if (value.isNotEmpty()) Text(value, color = LocalPalette.current.control, maxLines = 1) else Icon(Icons.Forward, null, size = 13.dp, color = LocalPalette.current.faint)
 }
 
 /** So many people of a large group stand on the page, or the rest of it would be far away. */

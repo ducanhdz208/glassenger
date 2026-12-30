@@ -1,5 +1,12 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -49,40 +56,147 @@ import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.launch
+import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
+import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.Icon
+import kotlinx.coroutines.delay
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateColorAsState
 import io.github.ducanhdz208.orbit.ui.parts.LocalPage
 import io.github.ducanhdz208.orbit.ui.parts.pane
 
 /** Default quick emoji (light skin tone 👍🏻). */
 const val LIKE = Emojis.DEFAULT_LIKE
 
-/** One tap sends the emoji of the chat. Holding it offers others. */
+/** After so long the emoji that is held has grown to its next size. */
+private val GROWS = longArrayOf(420, 520, 620)
+
+/** One tap sends the emoji of the chat. While it is held it grows, and it is sent as large as it was let go. Pulled away it is not sent. */
 @Composable
-fun QuickEmoji(emoji: String, onSend: (String) -> Unit, onChange: (String) -> Unit) {
+fun QuickEmoji(emoji: String, onSend: (String, Int) -> Unit) {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val size = remember { Animatable(1f) }
-    var choosing by remember { mutableStateOf(false) }
+    val send by rememberUpdatedState { large: Int ->
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        onSend(emoji, large)
+    }
     Box(
-        Modifier.size(54.dp).combinedClickable(
-            null, null, role = Role.Button, onLongClickLabel = "Choose another emoji",
-            onLongClick = { choosing = true },
-        ) {
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            onSend(emoji)
-            scope.launch {
-                size.snapTo(1.35f)
-                size.animateTo(1f, spring(0.42f, 420f))
+        Modifier.size(54.dp).semantics {
+            contentDescription = "Send $emoji"
+            role = Role.Button
+            onClick { send(0); true }
+        }.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                var large = 0
+                val growing = scope.launch {
+                    size.animateTo(0.86f, spring(0.7f, 900f))
+                    for (wait in GROWS) {
+                        delay(wait)
+                        large++
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        size.animateTo(1f + large * 0.75f, spring(0.45f, 380f))
+                    }
+                }
+                var gone = false
+                while (true) {
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    if ((change.position - down.position).getDistance() > 90.dp.toPx()) { gone = true; break }
+                    if (change.changedToUp()) { change.consume(); break }
+                    change.consume()
+                }
+                growing.cancel()
+                if (!gone) send(large)
+                scope.launch {
+                    if (large == 0 && !gone) size.snapTo(1.35f)
+                    size.animateTo(1f, spring(0.42f, 420f))
+                }
             }
-        }.semantics { contentDescription = "Send $emoji" },
+        },
         Alignment.Center,
     ) {
-        Text(emoji, Modifier.graphicsLayer { scaleX = size.value; scaleY = size.value; clip = false }, Type.body.copy(fontSize = 23.sp, lineHeight = 30.sp))
-        val place = with(LocalDensity.current) { remember { Corner(right = true, below = false, gap = -(4.dp.roundToPx())) } }
-        Pop(choosing, { choosing = false }, place, TransformOrigin(0.92f, 1f)) {
-            Column(
-                Modifier.pane(LocalPage.current, RoundedRectangle(24.dp)).width(308.dp).padding(8.dp),
-            ) { EmojiGrid(emoji) { choosing = false; onChange(it) } }
+        Text(emoji, Modifier.graphicsLayer { scaleX = size.value; scaleY = size.value; clip = false; transformOrigin = TransformOrigin(0.72f, 0.8f) }, Type.body.copy(fontSize = 23.sp, lineHeight = 30.sp))
+    }
+}
+
+/** The quick emoji of a chat on a card: a few common ones, and the way to all others. */
+@Composable
+fun QuickEmojiRow(chosen: String, onChoose: (String) -> Unit) {
+    val app = LocalContext.current.orbit
+    val settings by app.settings.state.collectAsStateWithLifecycle()
+    val palette = LocalPalette.current
+    var all by remember { mutableStateOf(false) }
+    val common = remember(settings.skinTone) { Emojis.gridChoices(settings.skinTone).take(6) }
+    // The one that holds is always among them, also in another tone.
+    fun alike(a: String, b: String) = sameEmoji(Emojis.stripTone(a), Emojis.stripTone(b))
+    val shown = if (common.any { alike(it, chosen) }) common.map { if (alike(it, chosen)) chosen else it } else listOf(chosen) + common.dropLast(1)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp).selectableGroup()) {
+        for (emoji in shown) Box(
+            Modifier.weight(1f).height(48.dp).selectable(sameEmoji(emoji, chosen), null, null, role = Role.RadioButton) { onChoose(emoji) }.semantics { contentDescription = emoji }, Alignment.Center,
+        ) {
+            val ground by animateColorAsState(if (sameEmoji(emoji, chosen)) palette.fill else Color.Transparent, spring(stiffness = 500f), label = "chosen")
+            Box(Modifier.size(44.dp).clip(CircleShape).background(ground), Alignment.Center) {
+                Text(colorEmoji(emoji), style = Type.body.copy(fontSize = 27.sp, lineHeight = 34.sp))
+            }
         }
+        Box(
+            Modifier.weight(1f).height(48.dp).clickable(null, null, role = Role.Button) { all = true }.semantics { contentDescription = "All emoji" }, Alignment.Center,
+        ) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(Icons.Plus, null, size = 18.dp, color = palette.control) }
+        }
+    }
+    OverEverything(all) { up -> EmojiSheet(up, { all = false }, "Quick emoji", chosen, onChoose) }
+}
+
+/**
+ * A window over the whole screen for a sheet that is opened from a part of a page. [content] is told whether it is to be shown, at first
+ * not, so that the sheet comes up, and stays until it has gone down again.
+ */
+@Composable
+private fun OverEverything(shown: Boolean, content: @Composable (Boolean) -> Unit) {
+    var there by remember { mutableStateOf(false) }
+    var up by remember { mutableStateOf(false) }
+    LaunchedEffect(shown) {
+        if (shown) there = true else {
+            up = false
+            delay(450)
+            there = false
+        }
+    }
+    if (!there) return
+    val dark = LocalPalette.current.dark
+    Dialog({}, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            // The sheet brings its own dark and its own movement.
+            window.setDimAmount(0f)
+            window.setWindowAnimations(0)
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            // As under the app itself nothing lies behind the clock and the handle but the page.
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            @Suppress("DEPRECATION") // Android 13 and 14 still paint the bars.
+            run { window.statusBarColor = android.graphics.Color.TRANSPARENT; window.navigationBarColor = android.graphics.Color.TRANSPARENT }
+            window.isNavigationBarContrastEnforced = false
+            WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+        }
+        LaunchedEffect(shown) { up = shown }
+        // What the sheet looks through is the page as another window sees it.
+        CompositionLocalProvider(LocalUnder provides LocalPage.current) { Box(Modifier.fillMaxSize()) { content(up && shown) } }
     }
 }
 

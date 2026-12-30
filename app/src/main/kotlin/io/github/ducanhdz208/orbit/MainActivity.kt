@@ -2,6 +2,10 @@ package io.github.ducanhdz208.orbit
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
+import io.github.ducanhdz208.orbit.share.Incoming
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import io.github.ducanhdz208.orbit.notify.Bell
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,6 +22,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // With the app lock, the list of recent apps shows no picture of the chats.
+        lifecycleScope.launch { orbit.settings.state.map { it.lock }.distinctUntilChanged().collect { setRecentsScreenshotEnabled(!it) } }
         lifecycleScope.launch {
             // Android wants to ask something before it installs a new version.
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -36,10 +42,45 @@ class MainActivity : ComponentActivity() {
         take(intent)
     }
 
-    /** A notification was tapped. */
+    override fun onResume() {
+        super.onResume()
+        orbit.lock.done()
+    }
+
+    override fun onPause() {
+        // The leave to read what was shared ends with this page. Here and not later: the next one may have something new by then.
+        if (isFinishing) orbit.incoming.value = null
+        super.onPause()
+    }
+
+    // Every start of another page passes here, also those of the pickers, so that the app lock knows what is waited for.
+    @Deprecated("Deprecated in Java")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        // Orbit takes nothing of its own, so it is no place to share to from here.
+        if (intent.action == Intent.ACTION_CHOOSER) intent.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(componentName))
+        @Suppress("DEPRECATION") super.startActivityForResult(intent, requestCode, options)
+        orbit.lock.started(intent, requestCode)
+    }
+
+    /** A notification was tapped, or another app shared something. */
     private fun take(intent: Intent) {
+        // The list of recent apps starts a page again with what started it first. That was taken then.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        Incoming.of(this, intent)?.let { return receive(it, intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)) }
         val account = intent.getStringExtra(Bell.ACCOUNT) ?: return
         val chat = intent.getStringExtra(Bell.CHAT) ?: return
-        if (orbit.accounts.book.value.list.any { it.key == account }) orbit.wanted.value = Wanted(account, chat)
+        if (orbit.accounts.book.value.list.none { it.key == account }) return
+        orbit.incoming.value = null
+        orbit.wanted.value = Wanted(account, chat)
+    }
+
+    /** [shortcut] names the chat that was tapped in the share sheet of the phone, as "account/chat". */
+    private fun receive(shared: Incoming, shortcut: String?) {
+        if (shared.empty) return Toast.makeText(this, "Orbit can't share that", Toast.LENGTH_SHORT).show()
+        val account = shortcut?.substringBefore('/')
+        val there = account != null && '/' in shortcut && orbit.accounts.book.value.list.any { it.key == account }
+        if (there) orbit.accounts.show(account)
+        orbit.wanted.value = null
+        orbit.incoming.value = shared.copy(chat = if (there) shortcut.substringAfter('/') else null)
     }
 }

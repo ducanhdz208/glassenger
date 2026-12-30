@@ -58,6 +58,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +74,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -218,6 +221,7 @@ fun PhotoPanelView(
     onPickMedia: (Uri) -> Unit = {},
     modifier: Modifier = Modifier,
     behind: Backdrop? = null,
+    onPoll: (() -> Unit)? = null,
 ) {
     BackHandler(panel.open) { panel.smaller() }
     if (!panel.open && panel.height <= 0f) return
@@ -244,14 +248,12 @@ fun PhotoPanelView(
                 Modifier.fillMaxWidth().draggable(rememberDraggableState(panel::drag), Orientation.Vertical, onDragStopped = { panel.settle(it) }), horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.padding(top = 9.dp).size(38.dp, 5.dp).clip(CircleShape).background(palette.track))
-                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("Photos", style = Type.headline)
-                    Row {
-                        if (!context.has(Manifest.permission.READ_MEDIA_IMAGES)) Way("Allow more") { ask.launch(wanted) }
-                        Way("Video") { pickVideo.launch(PickVisualMediaRequest(VideoOnly)) }
-                        Way("File") { pickFile.launch(arrayOf("*/*")) }
-                        Way("Albums") { pick.launch(PickVisualMediaRequest(ImageOnly)) }
-                    }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    if (!context.has(Manifest.permission.READ_MEDIA_IMAGES)) Way(Icons.Plus, "Allow more") { ask.launch(wanted) }
+                    Way(Icons.Picture, "Albums") { pick.launch(PickVisualMediaRequest(ImageOnly)) }
+                    Way(Icons.Video, "Video") { pickVideo.launch(PickVisualMediaRequest(VideoOnly)) }
+                    Way(Icons.File, "File") { pickFile.launch(arrayOf("*/*")) }
+                    if (onPoll != null) Way(Icons.Poll, "Poll", onPoll)
                 }
             }
             val list = photos
@@ -261,8 +263,9 @@ fun PhotoPanelView(
                 horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 items(list.orEmpty(), { it.toString() }) { one ->
-                    Cell(one, chosen.indexOf(one), { onLook(one) }) {
-                        if (one in chosen) chosen -= one
+                    val at = chosen.indexOfFirst { originalOf(it) == one } // also where it was edited since
+                    Cell(one, at, { onLook(one) }) {
+                        if (at >= 0) chosen.removeAt(at)
                         else if (chosen.size < MOST_PICTURES) chosen += one
                         else Toast.makeText(context, "$MOST_PICTURES at most", Toast.LENGTH_SHORT).show()
                     }
@@ -282,8 +285,11 @@ fun PhotoPanelView(
 }
 
 @Composable
-private fun Way(name: String, go: () -> Unit) = Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = go).heightIn(min = 48.dp).padding(horizontal = 12.dp), Alignment.Center) {
-    Text(name, style = Type.subheadStrong, color = LocalPalette.current.control)
+private fun Way(icon: ImageVector, name: String, go: () -> Unit) = Row(
+    Modifier.clip(CircleShape).background(LocalPalette.current.fill).clickable(role = Role.Button, onClick = go).heightIn(min = 44.dp).padding(horizontal = 14.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+) {
+    Icon(icon, null, size = 18.dp, color = LocalPalette.current.control)
+    Text(name, style = Type.subheadStrong, maxLines = 1)
 }
 
 @Composable

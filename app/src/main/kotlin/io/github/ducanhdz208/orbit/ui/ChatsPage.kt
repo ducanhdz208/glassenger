@@ -76,6 +76,7 @@ import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.Orb
 import io.github.ducanhdz208.orbit.ui.parts.LiveOrb
 import io.github.ducanhdz208.orbit.ui.parts.PullToRefresh
 import io.github.ducanhdz208.orbit.ui.parts.SmallButton
@@ -136,9 +137,14 @@ fun ChatsPage(chats: List<Chat>?, onShowAside: () -> Unit, onNew: () -> Unit, on
             LockedCard(Modifier.animateItem().padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 4.dp)) { app.settings.update { it.copy(pinLater = it.pinLater + account) } }
         }
         if (!chats.isNullOrEmpty()) item("filters") {
-            Row(Modifier.animateItem().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp, vertical = 4.dp), Arrangement.spacedBy(8.dp)) {
+            // What was put away has its place at the end, however narrow the phone is.
+            Row(Modifier.animateItem().fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 for (one in Filter.entries) Chip(if (one == Filter.UNREAD && unread > 0) "Unread $unread" else one.label, one == filter) { filter = one }
-                Chip("Archived & Requests", false, tap = onShowAside)
+            }
+            Box(Modifier.padding(end = 14.dp).size(48.dp).clickable(null, null, role = Role.Button, onClick = onShowAside).semantics { contentDescription = "Archived chats and requests" }, Alignment.Center) {
+                Box(Modifier.size(38.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(Icons.Archive, null, size = 18.dp) }
+            }
             }
         }
         if (chats != null && shown.isEmpty()) item("empty") {
@@ -358,14 +364,24 @@ fun ChatLine(chat: Chat, time: String, orb: Modifier = Modifier) {
                 if (chat.muted) Icon(Icons.Muted, "muted", size = 14.dp, color = palette.secondary)
             }
             val typing by LocalContext.current.orbit.messenger.typing.collectAsStateWithLifecycle()
-            if (chat.id in typing) Text("typing…", style = Type.subheadStrong, color = palette.control, maxLines = 1) else Text(
+            val app = LocalContext.current.orbit
+            val drafts by app.drafts.state.collectAsStateWithLifecycle()
+            val draft = drafts["${app.accounts.seat.value.key}/${chat.id}"].orEmpty()
+            if (chat.id in typing) Text("typing…", style = Type.subheadStrong, color = palette.control, maxLines = 1)
+            else if (draft.isNotBlank() && !chat.unread) Row {
+                Text("Draft: ", style = Type.subheadStrong, color = palette.control, maxLines = 1)
+                Text(draft.replace('\n', ' '), style = Type.subhead, color = palette.secondary, maxLines = 1)
+            } else Text(
                 chat.line, style = if (chat.unread) Type.subheadStrong else Type.subhead,
                 color = if (chat.unread) palette.ink else palette.secondary, maxLines = 1,
             )
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(time, style = Type.footnote, color = palette.secondary)
-            Box(
+            if (!chat.unread && chat.mine && chat.mark.isNotEmpty()) {
+                // Between two people the picture of the other one says that it was seen, as in the chat.
+                if (chat.mark == "seen" && !chat.group) Orb(chat, 15.dp) else MarkSign(chat.mark, size = 15.dp)
+            } else Box(
                 Modifier.size(11.dp).then(
                     if (chat.unread) Modifier.clip(CircleShape).background(palette.markBrush).semantics { contentDescription = "new" } else Modifier,
                 ),

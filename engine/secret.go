@@ -291,6 +291,10 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 		e.writing.Unlock()
 		return e.told(news.Info, err)
 	}
+	setting := news.FBApplication.GetMetadata().GetChatEphemeralSetting()
+	if seconds, changed := e.hearTimer(chatID, at, setting); changed && news.Message == nil {
+		return e.keep(news.Info, message{ID: news.Info.ID, Kind: kindInfo, Text: e.calledHere(chatID, sender) + " " + timerWords(seconds)})
+	}
 	kind, text, isMessage := describeSecret(news)
 	if !isMessage {
 		return true
@@ -307,7 +311,8 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 	if qm := news.FBApplication.GetMetadata().GetQuotedMessage(); qm != nil {
 		replyID = qm.GetStanzaID()
 	}
-	return e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Link: linkOf(news), ReplyID: replyID, Media: openMedia(content, nil), aside: answeredSecret(news)})
+	return e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Link: linkOf(news), ReplyID: replyID, Media: openMedia(content, nil), aside: answeredSecret(news),
+		marks: secretMarks(news, at), choices: choicesOf(content)})
 }
 
 func secretMentionedJIDs(content *waConsumerApplication.ConsumerApplication_Content) []string {
@@ -345,6 +350,9 @@ func (e *Engine) keep(info waTypes.MessageInfo, m message) bool {
 	e.writing.Unlock()
 	if m.Sender != e.store.self {
 		e.pace.came(info.Timestamp)
+	}
+	if m.Expires > 0 {
+		go e.guard("disappearing", e.vanish)
 	}
 	return e.told(info, err)
 }

@@ -16,13 +16,6 @@ enum class SkinTone(val modifier: String, val sample: String, val label: String)
 object Emojis {
     const val DEFAULT_LIKE = "👍🏻"
 
-    private val toneable = setOf(
-        "👍", "👎", "🙏", "👏", "🫶", "👌", "✌", "🤞", "🤟", "🤙",
-        "👋", "🙌", "💪", "🫡", "🤦", "🤷", "🙋", "💁", "🤝", "🫶",
-    )
-
-    private val toneModifiers = Regex("[\uD83C][\uDFFB-\uDFFF]")
-
     private val gridBase = listOf(
         "👍", "❤️", "😂", "😮", "😢", "😡",
         "🙏", "👏", "🫶", "👌", "✌️", "💪",
@@ -30,17 +23,15 @@ object Emojis {
         "😘", "😎", "🤔", "😴", "💀", "🌸",
     )
 
-    fun stripTone(emoji: String): String = toneModifiers.replace(emoji, "")
+    fun stripTone(emoji: String): String = EmojiBook.stripTone(emoji)
 
-    fun withTone(emoji: String, tone: SkinTone): String {
-        val bare = stripTone(emoji)
-        val key = bare.replace("\uFE0F", "")
-        if (key !in toneable) return emoji
-        return if (tone.modifier.isEmpty()) bare else key + tone.modifier
-    }
+    fun withTone(emoji: String, tone: SkinTone): String = EmojiBook.withTone(emoji, tone)
 
     fun quickReactions(tone: SkinTone = SkinTone.LIGHT): List<String> =
         listOf("❤️", "😆", "😮", "😢", "😠", withTone("👍", tone))
+
+    /** The six that are offered first: one's [own] where all six were chosen, or the usual ones. */
+    fun reactions(own: List<String>, tone: SkinTone): List<String> = if (own.size == 6) own else quickReactions(tone)
 
     fun gridChoices(tone: SkinTone = SkinTone.LIGHT): List<String> =
         gridBase.map { withTone(it, tone) }

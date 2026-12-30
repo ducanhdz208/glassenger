@@ -1,58 +1,27 @@
 package io.github.ducanhdz208.orbit.ui
 
 import io.github.ducanhdz208.orbit.ui.parts.Pop
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import io.github.ducanhdz208.orbit.core.Emojis
 import io.github.ducanhdz208.orbit.core.Reaction
-import io.github.ducanhdz208.orbit.orbit
-import io.github.ducanhdz208.orbit.ui.parts.Icon
-import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
-import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.parts.LocalPage
 import io.github.ducanhdz208.orbit.ui.parts.pane
@@ -73,42 +42,6 @@ private fun Beside(shown: Boolean, mine: Boolean, onClose: () -> Unit, content: 
     val density = LocalDensity.current
     val place = remember(mine, density) { with(density) { Above(mine, 6.dp.roundToPx(), 8.dp.roundToPx(), 100.dp.roundToPx()) } }
     Pop(shown, onClose, place, TransformOrigin(if (mine) 0.9f else 0.1f, 1f), 10.dp, content)
-}
-
-/** The emoji for a message. [onReact] gets an empty text when the reaction is taken back. */
-@Composable
-fun ReactionBar(shown: Boolean, mine: Boolean, reactions: List<Reaction>, onReact: (String) -> Unit, onClose: () -> Unit) = Beside(shown, mine, onClose) {
-    val palette = LocalPalette.current
-    val settings by androidx.compose.ui.platform.LocalContext.current.orbit.settings.state.collectAsStateWithLifecycle()
-    val usual = remember(settings.skinTone) { Emojis.quickReactions(settings.skinTone) }
-    val chosen = reactions.firstOrNull { it.mine }?.emoji.orEmpty()
-    var all by remember { mutableStateOf(false) }
-    val react: (String) -> Unit = { emoji ->
-        onClose()
-        onReact(if (sameEmoji(emoji, chosen)) "" else emoji)
-    }
-    AnimatedContent(all, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(100)) using SizeTransform(false) { _, _ -> spring(0.8f, 500f) } }, contentAlignment = if (mine) Alignment.BottomEnd else Alignment.BottomStart, label = "emoji") { every ->
-    if (every) {
-        Column(Modifier.pane(LocalPage.current, RoundedRectangle(24.dp)).width(312.dp).padding(8.dp)) { EmojiGrid(chosen.ifEmpty { usual[0] }, onChoose = react) }
-    } else {
-        Row(Modifier.pane(LocalPage.current, Capsule()).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (emoji in if (chosen.isEmpty() || usual.any { sameEmoji(it, chosen) }) usual else usual.dropLast(1) + chosen) {
-                val on = sameEmoji(emoji, chosen)
-                Box(
-                    Modifier.size(44.dp, 48.dp).clickable(null, null, role = Role.Button) { react(emoji) }.semantics { contentDescription = if (on) "Take back $emoji" else "React with $emoji" },
-                    Alignment.Center,
-                ) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(if (on) palette.fill else Color.Transparent), Alignment.Center) {
-                        Text(emoji, style = Type.body.copy(fontSize = 27.sp, lineHeight = 34.sp))
-                    }
-                }
-            }
-            Box(Modifier.size(44.dp, 48.dp).clickable(null, null, role = Role.Button) { all = true }.semantics { contentDescription = "More emoji" }, Alignment.Center) {
-                Box(Modifier.size(34.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(Icons.Plus, null, size = 17.dp, color = palette.secondary) }
-            }
-        }
-    }
-    }
 }
 
 /** Whose reactions they are. */

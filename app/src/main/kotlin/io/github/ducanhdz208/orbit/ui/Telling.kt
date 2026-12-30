@@ -5,12 +5,15 @@ import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +63,7 @@ import io.github.ducanhdz208.orbit.core.Phone
 import io.github.ducanhdz208.orbit.core.Setup
 import io.github.ducanhdz208.orbit.core.Step
 import io.github.ducanhdz208.orbit.core.Tell
+import io.github.ducanhdz208.orbit.notify.Bubbles
 import io.github.ducanhdz208.orbit.notify.Channels
 import io.github.ducanhdz208.orbit.notify.Pages
 import io.github.ducanhdz208.orbit.orbit
@@ -128,6 +133,11 @@ fun NotificationCard() {
             Switch("Reactions to your messages", tell.reactions) { on -> change { it.copy(reactions = on) } }
             Rule()
             Switch("Mentions in muted groups", tell.mentions) { on -> change { it.copy(mentions = on) } }
+            Rule()
+            Floating(tell.bubbles) { on ->
+                change { it.copy(bubbles = on) }
+                if (!on) app.bell.unfloat()
+            }
             // Only there once a test has shown that it is needed, or it would ring twice on every other phone.
             if (tell.own) {
                 Rule()
@@ -140,6 +150,37 @@ fun NotificationCard() {
             if (settings.notify) "Orbit stays connected for this and uses a little more battery. Others don't see you as active meanwhile." else "Orbit would stay connected for this and use a little more battery.",
             Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp, top = 2.dp), Type.footnote, palette.secondary,
         )
+    }
+}
+
+/** The switch for bubbles, and where the phone has them off, the way to its page for that. */
+@Composable
+private fun Floating(on: Boolean, change: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    var back by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { back++ }
+    val allowed = remember(back) { Bubbles.allowed(context) }
+    var missing by rememberSaveable { mutableStateOf(false) }
+    Column {
+        Switch("Chat bubbles", on, change = change)
+        Text("A chat can stay above other apps as a small round picture.", Modifier.padding(horizontal = 18.dp).padding(bottom = 12.dp), Type.footnote, palette.secondary)
+        AnimatedVisibility(on && !allowed, enter = expandVertically(spring(0.9f, 400f)) + fadeIn(), exit = shrinkVertically(spring(1f, 500f)) + fadeOut()) {
+            Column {
+                Rule()
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { if (!Bubbles.settings(context)) missing = true }
+                        .heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Allow bubbles on this phone")
+                        Text(if (missing) "Your phone may not offer bubbles." else "They are switched off for Orbit.", Modifier.padding(top = 1.dp), Type.footnote, palette.secondary)
+                    }
+                    Icon(Icons.Forward, null, size = 14.dp, color = palette.faint)
+                }
+            }
+        }
     }
 }
 

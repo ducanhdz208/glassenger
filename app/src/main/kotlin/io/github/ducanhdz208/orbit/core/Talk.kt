@@ -16,9 +16,10 @@ sealed interface Line {
     val key: String
     val gap: Int
 
-    /** Something that was said. [first] and [last] are the ends of what one person says in one go. */
-    data class Said(val message: Message, val first: Boolean, val last: Boolean, override val gap: Int) : Line {
+    /** Something that was said. [first] and [last] are the ends of what one person says in one go. [more] are the pictures that came along. */
+    data class Said(val message: Message, val first: Boolean, val last: Boolean, override val gap: Int, val more: List<Message> = emptyList()) : Line {
         override val key get() = message.key
+        val all: List<Message> get() = listOf(message) + more
     }
 
     /** A new day, or a long silence. */
@@ -81,6 +82,13 @@ object Talk {
             } else if (silence >= HOUR) {
                 lines += Line.Pause(quiet(silence), room(silence), "quiet ${message.id}")
             }
+            // Several pictures in one go stand together.
+            val open = lines.lastOrNull() as? Line.Said
+            if (!paused && open != null && before != null && goesAlong(before, message) && inAlbum(open.message) && open.more.size < MOST_IN_ALBUM - 1) {
+                lines[lines.lastIndex] = open.copy(more = open.more + message)
+                before = message
+                continue
+            }
             val sameVoice = !paused && before != null && before.mine == message.mine && before.from == message.from && before.sender == message.sender &&
                 before.kind != Message.INFO && message.kind != Message.INFO
             val gap = when {
@@ -101,6 +109,25 @@ object Talk {
         return lines
     }
 
+    private const val MOST_IN_ALBUM = 10
+
+    /** A picture that says nothing else. */
+    private fun inAlbum(message: Message) = message.kind == Message.PHOTO && message.url.isNotEmpty() && message.text.isEmpty() && message.about.isEmpty() && message.state != Message.FAILED
+
+    private fun goesAlong(before: Message, message: Message) = inAlbum(before) && inAlbum(message) && before.mine == message.mine && before.from == message.from &&
+        before.sender == message.sender && before.forwarded == message.forwarded && message.replyId.isEmpty() && message.replyText.isEmpty() && message.ts - before.ts < MINUTE
+
+    /** How many pictures of an album stand in each of its rows. */
+    fun rows(count: Int): List<Int> = when {
+        count <= 2 -> listOf(count)
+        count == 3 -> listOf(1, 2)
+        else -> when (count % 3) {
+            0 -> List(count / 3) { 3 }
+            1 -> listOf(2, 2) + List((count - 4) / 3) { 3 }
+            else -> listOf(2) + List((count - 2) / 3) { 3 }
+        }
+    }
+
     private fun isLarge(message: Message) = message.kind == Message.TEXT && isEmojiOnly(message.text)
 
     /**
@@ -112,6 +139,16 @@ object Talk {
         return readers.mapNotNull { reader ->
             said.lastOrNull { it.ts <= reader.upTo }?.takeIf { it.mine || it.from != reader.id }?.let { it.id to reader }
         }.groupBy({ it.first }, { it.second })
+    }
+
+    /** How far an own message has come: "sending", "failed", "sent", "delivered" or "seen", and "" for one of somebody else. */
+    fun mark(message: Message, readers: List<Reader>): String = when {
+        !message.mine || message.kind == Message.INFO || message.kind == Message.UNSENT -> ""
+        message.state == Message.SENDING -> "sending"
+        message.state == Message.FAILED -> "failed"
+        readers.any { it.upTo >= message.ts } -> "seen"
+        readers.any { it.got >= message.ts } -> "delivered"
+        else -> "sent"
     }
 
     /** Who has seen a message of one's own. */

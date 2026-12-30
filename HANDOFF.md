@@ -1,6 +1,10 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.5.5 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.6.0 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+
+**If the latest release on GitHub is still 1.5.5**, then 1.6.0 lies finished and tested, but not committed, in the working tree. What is left is
+`EMULATOR=emulator-5594 scripts/release.sh 1.6.0 1.5.5 ~/Library/Caches/orbit-build/notes-1.6.0.md "Orbit 1.6.0: …"` with `JAVA_HOME` set and an emulator running. After it the local branches
+`orbit16/*` and their worktrees can go.
 
 ## What it is
 
@@ -63,12 +67,38 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Reactions, nicknames, read receipts, cards for links, posting and answering notes | demo |
 | Calls, voice and video, both ways, one person in an encrypted chat (0.11.0) | real, but not to everybody at once (see 1.5.2) |
 | Video calls in a small window (1.5.5) | tests and demo |
+| Polls, stickers, GIFs, pinned messages, large emoji, disappearing messages, delivered signs, read receipts on or off, albums, search in a chat, shared media, all emoji, photo editor, app lock, sharing into Orbit, chat bubbles (1.6.0) | tests and demo |
 | Sending pictures, up to ten (0.12.0), from a photo panel in the place of the keyboard that pulls up to the whole screen (`PhotoPanel.kt`, 1.0.0) | demo; no upload to Facebook was tried yet |
 | Replies, mentions, editing, unsending, forwarding, themes, swiping through photos (1.2.0) | tests and demo |
 | Groups: creating, renaming, picture, people, admins; writing to somebody new; search that opens the message (1.5.0) | tests and demo |
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.6.0
+
+The whole app was gone through against Messenger. **Nothing of this was tried with a real account yet**: Go tests, Kotlin tests and the demo on an emulator (Android 16).
+
+Engine:
+- `marks.go`: what a message is besides its words (edited, forwarded, large emoji, when it disappears, delivered), the timer of an encrypted chat of two (`SetTimer`, `vanish`), `SetReceipts`.
+  With receipts off nothing is marked as read at Facebook in normal chats, so they stay unread on other devices: there is no private way there.
+- `polls.go`: asking, voting, adding answers, only in groups that are not encrypted. Polls of encrypted chats are shown without votes. `pins.go`: pinning; the library skips pins of others in encrypted chats.
+- `stickers.go`: packs, search, GIFs; what is picked is downloaded and then sent. `more.go`: shared media, groups in common, blocked people, places, contacts, and real forwarding (`passOn`) for
+  what can't be sent as a copy.
+
+App (`core/More.kt` is the interface for all of it):
+- **Chat**: `Polls.kt`, `StickerSheet.kt`, `Marks.kt` (signs for sending, sent and delivered; bar of pinned messages), `Album.kt` with `Talk.rows` (pictures of one go stand together, up to ten),
+  `core/Links.kt` (phone numbers, e-mail, addresses without http). The menu of a message has Pin, Save and Share, and forwards everything that can be. Holding the quick emoji sends it larger;
+  the way to choose another one is now only the info page. Holding the camera button films. GIFs and pictures of the keyboard are taken. A voice message can pause, be listened to and go on.
+- **List**: drafts, signs of the latest own message, archived chats behind an icon at the end of the row, "Bubble" in the menu of a chat (only where the phone allows bubbles).
+- **Info page** (`InfoMore.kt`): search in the chat, media, files and links, disappearing messages, invite link, groups in common, mute for a time.
+- **Photo editor** (`PhotoEditor.kt`, `PhotoInk.kt`, `core/Crop.kt`): crop, turn, mirror, pen, words, emoji, from a chosen picture above the composer. A second edit starts from the flattened copy.
+- **All emoji** with search and skin tones (`EmojiPicker.kt`, `core/EmojiBook.kt`), six own quick reactions.
+- **App lock** (`core/Lock.kt`, `ui/AppLock.kt`): bubbles stand behind it too. **Sharing into Orbit** (`share/`, `SharePage.kt`), people as direct targets. **Bubbles** (`BubbleActivity.kt`, `notify/Bubbles.kt`).
+- "Send read receipts" and "Blocked people" under You → Privacy.
+
+Known and open: beside the 640 dp column in landscape a long press reaches the chat list below. In landscape the emoji sheet with the keyboard shows only its head, and the photo in the editor is
+very small. Not tried: fingerprint and face, TalkBack, bubbles and direct targets on OriginOS, filming by holding the camera button, GIFs from the keyboard.
 
 ## New in 1.5.5
 
@@ -361,6 +391,8 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 - A second caller during a call is dropped; only the technical log says so.
 - After `Meet` the chat list does not know yet that a new chat is encrypted, so its lock and call button come with the first message.
 - `CameraSheet.kt` is only the way out when the phone has no camera app.
+
+After 1.6.0, on the real phone and with a real account: send a sticker and a GIF, vote in a poll, pin something, look at "Delivered", set a timer, turn read receipts off.
 
 First thing to do: ask how calling different people went with 1.5.3 on the real phone, and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", and "Call:" after a call that failed.
 

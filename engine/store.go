@@ -104,7 +104,7 @@ func openStore(dir string) (*archive, error) {
 		_, err = db.Exec(moved)
 	}
 	if err == nil {
-		_, err = db.Exec(manageSchema)
+		_, err = db.Exec(manageSchema + extras)
 	}
 	if err != nil {
 		_, _ = db.Close(), sure.Close()
@@ -162,6 +162,15 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_chats", "left_at", "INTEGER NOT NULL DEFAULT 0"},     // when the person left this group
 	{"orbit_members", "admin", "INTEGER NOT NULL DEFAULT 0"},
 	{"orbit_people", "blocked", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_messages", "changed", "INTEGER NOT NULL DEFAULT 0"}, // this and what follows: see marks.go
+	{"orbit_messages", "forwarded", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_messages", "big", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_messages", "expires", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_messages", "poll", "TEXT NOT NULL DEFAULT ''"},
+	{"orbit_messages", "source", "TEXT NOT NULL DEFAULT ''"}, // the message that this one passes on, until it is sent
+	{"orbit_chats", "timer", "INTEGER NOT NULL DEFAULT 0"},   // after how many seconds messages disappear
+	{"orbit_chats", "timer_at", "INTEGER NOT NULL DEFAULT 0"},
+	{"orbit_chats", "invite", "TEXT NOT NULL DEFAULT ''"}, // the link by which others can join a group
 }
 
 // askAgain forgets once whom 0.2.0 and 0.2.1 had asked for a picture: they noted it even when no answer came.
@@ -267,6 +276,8 @@ type message struct {
 	Past      bool  // it comes from an old page or out of the backup, see unread.go
 	mentioned []string
 	aside     // the note or story that it answers
+	marks
+	choices []string // the answers of a poll in an encrypted chat
 	// Outgoing-only wire metadata (not stored in SQLite).
 	mentionsJSON string
 }
@@ -274,8 +285,14 @@ type message struct {
 // put stores a message. A message that was sent from here comes back from Facebook with an ID of
 // its own; the two are recognised by their otid and become one.
 func put(tx *sql.Tx, self int64, m message) error {
-	if isGone(tx, m) {
+	if isGone(tx, m) || m.Expires > 0 && m.Expires <= time.Now().UnixMilli() {
 		return nil
+	}
+	if len(m.choices) > 0 {
+		m.Poll = sealed + m.ID
+		if err := putChoices(tx, m.Poll, m.choices); err != nil {
+			return err
+		}
 	}
 	m, stays, err := asItIs(tx, m)
 	if err != nil {
@@ -331,6 +348,9 @@ func put(tx *sql.Tx, self int64, m message) error {
 		return err
 	}
 	if err = m.details.write(tx, m.Chat, m.ID); err != nil {
+		return err
+	}
+	if err = m.marks.write(tx, m.Chat, m.ID); err != nil {
 		return err
 	}
 	if err = m.aside.put(tx, m); err != nil {
@@ -492,6 +512,9 @@ type Chat struct {
 	ReadTo     int64  `json:"readTo,omitempty"`
 	Left       bool   `json:"left,omitempty"`    // the person is not in this group any more
 	Blocked    bool   `json:"blocked,omitempty"` // by the person
+	Timer      int64  `json:"timer,omitempty"`   // after how many seconds messages disappear
+
+	Mark string `json:"mark,omitempty"` // how far the latest message has come, if it is an own one, see ownMark
 }
 
 type Message struct {
@@ -520,7 +543,9 @@ type Message struct {
 	ReplyKind   string     `json:"replyKind,omitempty"`
 	Reactions   []Reaction `json:"reactions,omitempty"`
 	Named       bool       `json:"named,omitempty"` // the person was mentioned, see telling.go
+	Ballot      *Ballot    `json:"ballot,omitempty"`
 	details
+	marks
 }
 
 // A chat between two people that was moved to encryption keeps its number. Facebook does not always send the encrypted one, neither
@@ -543,7 +568,8 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.news > c.read_to, c.muted, c.pinned, c.emoji, c.theme_color, coalesce(nullif(c.theme, 0), ''), coalesce(f.name, ''), coalesce(f.picture, ''),
 			coalesce(p.name, ''), coalesce(p.picture, ''), coalesce(p.seen, 0), coalesce(own.nick, ''),
 			coalesce(l.sender, 0), coalesce(l.ts, 0), coalesce(l.kind, ''), coalesce(l.text, ''),
-			coalesce(nullif(ln.nick, ''), nullif(lp.first, ''), lp.name, ''),
+			coalesce(nullif(ln.nick, ''), nullif(lp.first, ''), lp.name, ''), coalesce(l.state, 0),
+			coalesce((SELECT max(upto) FROM orbit_delivered WHERE chat = c.id), 0), coalesce((SELECT max(upto) FROM orbit_reads WHERE chat = c.id), 0),
 			coalesce((SELECT group_concat(called, ', ') FROM (
 				SELECT coalesce(nullif(m.nick, ''), nullif(q.first, ''), q.name) AS called
 				FROM orbit_members m JOIN orbit_people q ON q.id = m.person
@@ -569,13 +595,14 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 	list := []Chat{}
 	now := time.Now().UnixMilli()
 	for rows.Next() {
-		var id, muted, pinned, lastSender, lastTS int64
+		var id, muted, pinned, lastSender, lastTS, delivered, read int64
+		var lastState int
 		var kind table.ThreadType
 		var c Chat
 		var community, communityPicture string
 		var personName, personPicture, nick, lastKind, lastText, lastName, members, faces string
 		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &c.Unread, &muted, &pinned, &c.Emoji, &c.ThemeColor, &c.Theme, &community, &communityPicture,
-			&personName, &personPicture, &c.Seen, &nick, &lastSender, &lastTS, &lastKind, &lastText, &lastName, &members, &faces); err != nil {
+			&personName, &personPicture, &c.Seen, &nick, &lastSender, &lastTS, &lastKind, &lastText, &lastName, &lastState, &delivered, &read, &members, &faces); err != nil {
 			return nil, err
 		}
 		if !isChat(kind) {
@@ -604,6 +631,9 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 		if lastTS > 0 && (c.Encrypted || lastTS >= c.Activity) {
 			c.Snippet = message{Kind: lastKind, Text: lastText}.line()
 			c.Mine = lastSender == s.self && lastKind != kindInfo
+			if c.Mine && lastKind != kindCall && lastKind != kindUnsent && id != s.self {
+				c.Mark = ownMark(lastState, lastTS, delivered, read)
+			}
 			if c.Group && !c.Mine && lastKind != kindInfo {
 				c.Sender = lastName
 			}
@@ -649,15 +679,16 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 				coalesce(rm.kind, ''),
 				CASE WHEN rm.url IS NOT NULL AND rm.url <> '' THEN 1 ELSE 0 END,
 				CASE WHEN m.sender = ?1 THEN m.otid ELSE '' END,
-				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
+				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, ''),
+				m.changed > 0 OR m.edited > 0, m.forwarded > 0, m.big, m.expires, m.poll
 			FROM orbit_messages m
 				LEFT JOIN orbit_people p ON p.id = m.sender
 				LEFT JOIN orbit_members n ON n.chat = m.chat AND n.person = m.sender
 				LEFT JOIN orbit_messages rm ON rm.chat = m.chat AND rm.id = m.reply_id AND m.reply_id <> ''
 				LEFT JOIN orbit_people rp ON rp.id = rm.sender
 				LEFT JOIN orbit_members rn ON rn.chat = m.chat AND rn.person = rm.sender
-			WHERE m.chat = ?2 `+only+` ORDER BY m.ts DESC, m.id DESC LIMIT ?3
-		) ORDER BY 3, 1`, s.self, chat, limit)
+			WHERE m.chat = ?2 AND (m.expires = 0 OR m.expires > ?4) `+only+` ORDER BY m.ts DESC, m.id DESC LIMIT ?3
+		) ORDER BY 3, 1`, s.self, chat, limit, time.Now().UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -667,7 +698,8 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 		var m Message
 		var sender int64
 		var fromParent int
-		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.About, &m.Thumb, &m.Link, &m.ReplyID, &m.ReplySender, &m.ReplyText, &m.ReplyURL, &m.ReplyKind, &fromParent, &m.Tag, &m.Sender, &m.Face); err != nil {
+		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.About, &m.Thumb, &m.Link, &m.ReplyID, &m.ReplySender, &m.ReplyText, &m.ReplyURL, &m.ReplyKind, &fromParent, &m.Tag, &m.Sender, &m.Face,
+			&m.Changed, &m.Forwarded, &m.Big, &m.Expires, &m.Poll); err != nil {
 			return nil, err
 		}
 		m.Mine = sender == s.self
@@ -691,6 +723,9 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 		list = append(list, m)
 	}
 	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if err = s.addBallots(chat, list); err != nil {
 		return nil, err
 	}
 	return list, s.addDetails(chat, list)

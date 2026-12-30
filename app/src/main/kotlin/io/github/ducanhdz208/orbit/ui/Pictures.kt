@@ -73,6 +73,7 @@ fun ChosenPictures(chosen: SnapshotStateList<Uri>, shown: Boolean) {
             items(if (chosen.isEmpty()) last else chosen, { it.toString() }) { one ->
                 Box(Modifier.animateItem().size(84.dp).clip(RoundedRectangle(18.dp)).background(LocalPalette.current.fill)) {
                     AsyncImage(one, "Chosen picture", Modifier.size(84.dp), contentScale = ContentScale.Crop)
+                    PhotoEditButton(one)
                     Box(
                         Modifier.align(Alignment.TopEnd).size(40.dp).clickable(null, null, role = Role.Button) { chosen -= one }.semantics { contentDescription = "Leave this one out" }, Alignment.TopEnd,
                     ) {

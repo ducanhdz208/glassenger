@@ -36,6 +36,7 @@ func (e *Engine) outgoing(chat int64, kind table.ThreadType, at int64) message {
 	m := message{Chat: chat, Sender: e.store.self, TS: at, State: stateSending}
 	if kind.IsWhatsApp() {
 		m.ID = strconv.FormatInt(otid&^deviceKindBits, 10)
+		m.Expires = endOf(settingOf(e.timerOf(chat)), at)
 	} else {
 		m.OTID = strconv.FormatInt(otid, 10)
 		m.ID = "local:" + m.OTID

@@ -125,7 +125,7 @@ fun Root() {
         val wanted by app.wanted.collectAsStateWithLifecycle()
         LaunchedEffect(wanted) { wanted?.let { if (it.account != seat.key) app.accounts.show(it.account) } }
         // Another account is another app: nothing of the first may be left on the screen.
-        Announced { key(seat.key) {
+        BehindLock { Announced { key(seat.key) {
             val loggedIn by seat.messenger.loggedIn.collectAsStateWithLifecycle()
             Crossfade(loggedIn, Modifier.fillMaxSize().ground(LocalPalette.current), tween(260), "login") { known ->
                 when (known) {
@@ -134,7 +134,7 @@ fun Root() {
                     true -> Pages(seat.key)
                 }
             }
-        } }
+        } } }
     } }
 }
 
@@ -280,7 +280,7 @@ private fun Pages(account: String) {
         val page = rememberLayerBackdrop()
         val sheets = lingering(sheet != null || naming != null)
         CompositionLocalProvider(LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (hero.share * 1.5f).coerceAtMost(1f) }.then(if (sheets) Modifier.layerBackdrop(page) else Modifier)) { InfoPage(chat, info, leave, { sheet = it }) { naming = it } }
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (hero.share * 1.5f).coerceAtMost(1f) }.then(if (sheets) Modifier.layerBackdrop(page) else Modifier)) { InfoPage(chat, info, leave, { sheet = it }, { group -> met = group; info = false; flying = group.id; open = group.id }) { naming = it } }
         }
         Travelling(hero, chat)
         // The same button in the same place on both pages: it does not move, only what lies behind it changes.
@@ -315,6 +315,7 @@ private fun Pages(account: String) {
     }
     AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)) + slideInVertically(spring(0.9f, 420f)) { it / 6 }, exit = fadeOut(tween(200)) + slideOutVertically(spring(1f, 600f)) { it / 6 }) { PinPage(unlocking) { unlocking = false } }
     PhotoGalleryViewer(gallery)
+    SharePage()
     }
 }
 

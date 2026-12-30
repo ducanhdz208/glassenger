@@ -61,8 +61,8 @@ func TestEncryptedReceipts(t *testing.T) {
 	receipt(waTypes.ReceiptTypeDelivered, "200", "5")
 	receipt(waTypes.ReceiptTypeRead, "200", "unknown")
 	receipt(waTypes.ReceiptTypeRead, "100", "5")
-	if got := readers(t, e, "200"); len(got) != 0 {
-		t.Error("nobody has read it yet", got)
+	if got := readers(t, e, "200"); got["200"].UpTo != 0 || got["200"].Got != 5000 {
+		t.Error("it has arrived, and nobody has read it yet", got)
 	}
 	receipt(waTypes.ReceiptTypeRead, "200", "unknown", "5")
 	if got := readers(t, e, "200"); got["200"].UpTo != 5000 {

@@ -16,6 +16,7 @@ type Reader struct {
 	Name    string `json:"name"`
 	Picture string `json:"picture"`
 	UpTo    int64  `json:"upTo"` // the time of the latest message that they have seen
+	Got     int64  `json:"got"`  // and of the latest that has reached their phone
 }
 
 func hasRead(tx *sql.Tx, chat, person, upTo int64) error {
@@ -52,9 +53,11 @@ func (e *Engine) secretRead(news *events.Receipt) {
 		e.ownRead(news)
 		return
 	}
-	if news.Type != waTypes.ReceiptTypeRead || person == e.store.self || person == 0 {
+	read, got := news.Type == waTypes.ReceiptTypeRead, news.Type == waTypes.ReceiptTypeDelivered
+	if !read && !got || person == e.store.self || person == 0 {
 		return
 	}
+	fresh := read
 	chat := number(news.Chat.User)
 	e.writing.Lock()
 	err := e.store.write(func(tx *sql.Tx) error {
@@ -67,6 +70,10 @@ func (e *Engine) secretRead(news *events.Receipt) {
 		}
 		if upTo == 0 {
 			return nil // about messages that are not here
+		} else if got {
+			var err error
+			fresh, err = hasReceived(tx, chat, person, upTo)
+			return err
 		}
 		return hasRead(tx, chat, person, upTo)
 	})
@@ -74,16 +81,21 @@ func (e *Engine) secretRead(news *events.Receipt) {
 	if err != nil {
 		e.log.Err(err).Msg("Could not store who has read")
 		return
+	} else if !fresh { // every phone and browser of somebody says so for itself
+		return
 	}
 	e.listener.Changed("messages", strconv.FormatInt(chat, 10))
+	e.listener.Changed("chats", "")
 }
 
-// Readers tells as JSON how far everybody else has read a chat. Who has said something has read what stood before it.
+// Readers tells as JSON how far everybody else has read a chat, and how far it has reached them. Who has said something has read what
+// stood before it.
 func (e *Engine) Readers(chat string) (string, error) {
 	rows, err := e.store.db.Query(`
-		SELECT r.person, max(r.upto), coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '') FROM (
-			SELECT person, upto FROM orbit_reads WHERE chat = ?1
-			UNION ALL SELECT sender, max(ts) FROM orbit_messages WHERE chat = ?1 AND kind <> ?3 GROUP BY sender
+		SELECT r.person, max(r.upto), max(r.got), coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '') FROM (
+			SELECT person, upto, upto AS got FROM orbit_reads WHERE chat = ?1
+			UNION ALL SELECT person, 0, upto FROM orbit_delivered WHERE chat = ?1
+			UNION ALL SELECT sender, max(ts), max(ts) FROM orbit_messages WHERE chat = ?1 AND kind <> ?3 GROUP BY sender
 		) r LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = ?1 AND n.person = r.person
 		WHERE r.person NOT IN (0, ?2) GROUP BY r.person ORDER BY 2 DESC, 1`, number(chat), e.store.self, kindInfo)
 	if err != nil {
@@ -94,7 +106,7 @@ func (e *Engine) Readers(chat string) (string, error) {
 	for rows.Next() {
 		var id int64
 		var r Reader
-		if err = rows.Scan(&id, &r.UpTo, &r.Name, &r.Picture); err != nil {
+		if err = rows.Scan(&id, &r.UpTo, &r.Got, &r.Name, &r.Picture); err != nil {
 			return "", err
 		}
 		r.ID = strconv.FormatInt(id, 10)

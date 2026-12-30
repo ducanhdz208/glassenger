@@ -80,9 +80,11 @@ func describeEncrypted(content *waConsumerApplication.ConsumerApplication_Conten
 	case *waConsumerApplication.ConsumerApplication_Content_StickerMessage:
 		return kindSticker, "", true
 	case *waConsumerApplication.ConsumerApplication_Content_LocationMessage, *waConsumerApplication.ConsumerApplication_Content_LiveLocationMessage:
-		return kindPlace, "", true
+		words, _ := placed(content)
+		return kindPlace, words, true
 	case *waConsumerApplication.ConsumerApplication_Content_ContactMessage, *waConsumerApplication.ConsumerApplication_Content_ContactsArrayMessage:
-		return kindContact, "", true
+		words, _ := introduced(content)
+		return kindContact, words, true
 	case *waConsumerApplication.ConsumerApplication_Content_PollCreationMessage:
 		return kindPoll, c.PollCreationMessage.GetName(), true
 	case *waConsumerApplication.ConsumerApplication_Content_ViewOnceMessage:

@@ -25,6 +25,10 @@ import io.github.ducanhdz208.orbit.data.JsonStore
 import io.github.ducanhdz208.orbit.data.Looks
 import io.github.ducanhdz208.orbit.notify.Bell
 import io.github.ducanhdz208.orbit.notify.Stay
+import io.github.ducanhdz208.orbit.share.Incoming
+import io.github.ducanhdz208.orbit.share.followTargets
+import io.github.ducanhdz208.orbit.ui.AppLock
+import androidx.core.app.ActivityCompat
 import io.github.ducanhdz208.orbit.ui.media.Voices
 import io.github.ducanhdz208.orbit.ui.theme.Look
 import io.github.ducanhdz208.orbit.update.UpdateJob
@@ -90,6 +94,7 @@ class OrbitApp : Application() {
     val headStart by lazy { HeadStart(this) }
     val looks by lazy { Looks(this, scope) }
     val voices by lazy { Voices(this) }
+    val lock by lazy { AppLock(this) }
     val settings by lazy { JsonStore(File(filesDir, "settings.json"), Settings.serializer(), Settings(), scope) }
 
     /** Orbit changes at once. Android needs a while and draws everything anew, so it is told by [tellLight] when nothing moves any more. */
@@ -158,6 +163,11 @@ class OrbitApp : Application() {
         accounts.visible = on
     }
 
+    fun setReceipts(on: Boolean) {
+        settings.update { it.copy(receipts = on) }
+        accounts.receipts(on)
+    }
+
     fun setNotify(on: Boolean) {
         settings.update { it.copy(notify = on) }
         if (on) bell.begin() else bell.end()
@@ -193,8 +203,17 @@ class OrbitApp : Application() {
     var inView by looking::value
         private set
 
+    /** Whether a page of the app is on the screen, and not only a bubble. */
+    val paged = MutableStateFlow(false)
+
+    /** The chats whose bubbles are expanded. */
+    val floating = MutableStateFlow(emptySet<Wanted>())
+
     /** The chat that a notification was tapped for, until it is open. */
     val wanted = MutableStateFlow<Wanted?>(null)
+
+    /** What another app has shared, until it is sent or put away. */
+    val incoming = MutableStateFlow<Incoming?>(null)
 
     /** The message that a search has found, until its chat shows it. */
     val sought = MutableStateFlow<Sought?>(null)
@@ -202,16 +221,23 @@ class OrbitApp : Application() {
     /** Counts the pages of the app, so that going to the login page does not pass for leaving. */
     private val visitors = object : ActivityLifecycleCallbacks {
         private var pages = 0
+        private var own = 0 // those of the pages that are no bubbles
 
         override fun onActivityStarted(activity: Activity) {
+            if (activity is BubbleActivity) activity.chat?.let { floating.value += it }
+            else if (own++ == 0) paged.value = true
             if (pages++ > 0 || inView) return
+            lock.back() // before anything is drawn
             inView = true
             accounts.inView = true
             if (settings.value.notify) Stay.follow(this@OrbitApp, true)
         }
 
         override fun onActivityStopped(activity: Activity) {
+            if (activity is BubbleActivity) activity.chat?.takeIf { !activity.isChangingConfigurations }?.let { floating.value -= it }
+            else if (--own == 0 && !activity.isChangingConfigurations) paged.value = false
             if (--pages > 0 || activity.isChangingConfigurations) return
+            lock.left()
             inView = false
             voices.pause()
             accounts.inView = false
@@ -236,10 +262,12 @@ class OrbitApp : Application() {
         ringer
         line
         registerActivityLifecycleCallbacks(visitors)
+        ActivityCompat.setPermissionCompatDelegate(lock)
         accounts.staying = settings.value.notify
         if (settings.value.notify) Stay.follow(this, true)
         accounts // opens the database while the first picture is drawn
         scope.launch { bell.run() }
+        scope.launch { followTargets(this@OrbitApp) }
         scope.launch(Dispatchers.IO) { tidy() }
         scope.launch {
             settings.state.map { it.autoUpdate }.distinctUntilChanged().collect { UpdateJob.follow(this@OrbitApp, it) }
