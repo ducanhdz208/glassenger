@@ -25,6 +25,9 @@ class Carry(
 ) {
     fun poll(deed: PollDeed) = onPoll(deed)
 
+    /** The chat was left. What it still fetches is kept, but nothing opens by itself any more. */
+    var left = false
+
     /** Votes for exactly these. */
     fun vote(message: Message, options: Set<String>) {
         app.scope.launch(Dispatchers.Main) { app.messenger.vote(chat.id, message.poll, options)?.let { Toast.makeText(app, it, Toast.LENGTH_SHORT).show() } }
@@ -33,7 +36,9 @@ class Carry(
     /** Saves or shares what a message carries, which is fetched first if it is not here yet. */
     fun hand(context: android.content.Context, message: Message, share: Boolean) {
         app.scope.launch(Dispatchers.Main) {
-            val kept = if (message.kind == Message.PHOTO || message.kind == Message.STICKER || message.isGif && message.url.isNotEmpty() && !message.mime.startsWith("video/")) {
+            // A photo as it was sent, if Messenger gives it out: what stands in the chat may be smaller.
+            val whole = if (message.kind == Message.PHOTO) app.messenger.file(chat.id, message.id).path?.let { "file://$it" } else null
+            val kept = whole ?: if (message.kind == Message.PHOTO || message.kind == Message.STICKER || message.isGif && message.url.isNotEmpty() && !message.mime.startsWith("video/")) {
                 if (message.isSecret) app.messenger.media(chat.id, message.id)?.let { "file://$it" } else message.url
             } else app.messenger.file(chat.id, message.id).let { found ->
                 if (found.path == null && found.problem.isNotEmpty() && found.problem != Carrier.STOPPED) Toast.makeText(app, found.problem, Toast.LENGTH_SHORT).show()
@@ -75,6 +80,7 @@ class Carry(
                     }
                     return@withContext
                 }
+                if (left || !app.inView) return@withContext
                 if (message.kind == Message.VIDEO) onPlayVideo(message, path)
                 else openDownloadedFile(app, message, path)
             }

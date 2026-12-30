@@ -20,6 +20,8 @@ import io.github.ducanhdz208.orbit.call.Opener.Move
 import io.github.ducanhdz208.orbit.call.Pulse
 import io.github.ducanhdz208.orbit.call.Ringing
 import io.github.ducanhdz208.orbit.call.Tones
+import io.github.ducanhdz208.orbit.call.Wish
+import io.github.ducanhdz208.orbit.call.Wish.Step
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -58,6 +60,27 @@ class CallTest {
         assertEquals("a gap in the connection is no new ringing", Phase.TALKING, CallPage.read(page(false), Phase.TALKING).phase)
         val over = CallPage.read("""{"redial":true,"text":"Mai\nNo answer"}""", Phase.CALLING)
         assertEquals(Phase.ENDED to "No answer", over.phase to over.reason)
+    }
+
+    @Test
+    fun `a page that says that the call is over is believed without a button to call again`() {
+        assertEquals(Phase.ENDED, CallPage.read("""{"text":"Mai\nCall ended"}""", Phase.TALKING).phase)
+        assertEquals(Phase.ENDED, CallPage.read("""{"text":"Mai\nCuộc gọi đã kết thúc"}""", Phase.CALLING).phase)
+        assertEquals("while there is a button to end it, it goes on", Phase.TALKING, CallPage.read("""{"end":true,"text":"Call ended"}""", Phase.TALKING).phase)
+        assertEquals("the page of an older call", Phase.OPENING, CallPage.read("""{"start":true,"text":"Call ended"}""", Phase.OPENING).phase)
+    }
+
+    @Test
+    fun `whoever is turned down gets no screen to read, and whoever is not heard does`() {
+        fun out(reason: String?, rang: Long, talked: Boolean = false) = CallPage.ending(reason, incoming = false, talked, rang)
+        assertEquals(CallPage.Ending(CallPage.DECLINED, brief = true), out(CallPage.DECLINED, 4_000))
+        assertEquals("the page has only one word for both", CallPage.Ending(CallPage.UNHEARD, brief = true), out(CallPage.UNHEARD, 4_000))
+        assertEquals(CallPage.Ending(CallPage.UNHEARD, brief = false), out(CallPage.UNHEARD, 55_000))
+        assertEquals("it rang to the end", CallPage.Ending(CallPage.UNHEARD, brief = false), out(CallPage.DECLINED, 55_000))
+        assertEquals(CallPage.Ending(CallPage.BUSY, brief = false), out(CallPage.BUSY, 4_000))
+        assertEquals("they talked", CallPage.Ending(CallPage.OVER, brief = true), out(CallPage.DECLINED, 4_000, talked = true))
+        assertEquals("the caller gave up just then", CallPage.Ending(CallPage.OVER, brief = true), CallPage.ending(CallPage.DECLINED, incoming = true, talked = false, 0))
+        assertEquals(CallPage.Ending(CallPage.UNSTARTED, brief = false), CallPage.ending(CallPage.UNSTARTED, incoming = true, talked = false, 0))
     }
 
     @Test
@@ -343,12 +366,14 @@ class CallTest {
     fun `a call that fades away is over`() {
         val ringing = Pulse(incoming = false)
         assertNull(ringing.stops(at(Phase.CALLING), 1_000))
-        assertEquals("Call ended", ringing.stops(at(Phase.CALLING), 26_001))
+        assertNull(ringing.stops(at(Phase.CALLING), 6_000))
+        assertEquals("Call ended", ringing.stops(at(Phase.CALLING), 6_001))
         val talking = Pulse(incoming = false)
         assertNull(talking.stops(at(Phase.TALKING), 1_000))
         assertNull("a connection that lives is a call", talking.stops(at(Phase.TALKING, live = 1), 9_000))
         assertNull("so the time starts anew", talking.stops(at(Phase.TALKING), 12_000))
-        assertEquals("Call ended", talking.stops(at(Phase.TALKING), 22_001))
+        assertNull(talking.stops(at(Phase.TALKING), 15_000))
+        assertEquals("Call ended", talking.stops(at(Phase.TALKING), 15_001))
     }
 
     @Test
@@ -425,7 +450,7 @@ class CallTest {
     @Test
     fun `calling again is offered only where it can help`() {
         for (why in listOf(CallPage.UNHEARD, CallPage.BUSY, CallPage.LOST, CallPage.FAILED, CallPage.UNSTARTED, CallPage.DEAF)) assertTrue(why, CallPage.mayRepeat(false, why))
-        for (why in listOf(CallPage.OVER, CallPage.CHECK, CallPage.REFUSED, CallPage.SHUT)) assertFalse(why, CallPage.mayRepeat(false, why))
+        for (why in listOf(CallPage.OVER, CallPage.DECLINED, CallPage.CHECK, CallPage.REFUSED, CallPage.SHUT)) assertFalse(why, CallPage.mayRepeat(false, why))
         assertFalse("not for somebody else's call", CallPage.mayRepeat(true, CallPage.LOST))
     }
 
@@ -469,7 +494,27 @@ class CallTest {
     fun `the camera shows what was asked of it until the page agrees`() {
         val call = CallState(Callee("1", "10", "20", "Mai", "", video = true), now = CallPage.Reading(Phase.TALKING, camera = true))
         assertTrue(call.filmed)
-        assertFalse(call.copy(cameraPending = false).filmed)
+        assertFalse(call.copy(film = Wish(false, 0, Wish.CAMERA)).filmed)
+        assertTrue("and so does the microphone", call.copy(mute = Wish(true, 0, Wish.MICROPHONE)).silent && !call.silent)
+    }
+
+    @Test
+    fun `a switch never flickers back, and a press that got lost is made up for`() {
+        val off = Wish(true, 1_000, Wish.MICROPHONE)
+        assertEquals("the page is behind", Step.WAIT, off.next(shows = false, there = true, 1_300))
+        assertEquals("it agrees, but may not have heard of the last of two taps", Step.WAIT, off.next(shows = true, there = true, 1_300))
+        assertEquals(Step.DONE, off.next(shows = true, there = true, 1_800))
+        assertEquals("the press was lost", Step.PRESS, off.next(shows = false, there = true, 1_700))
+        assertEquals("the call has no such button yet", Step.WAIT, off.next(shows = false, there = false, 60_000))
+        assertEquals("it does not do it, and the screen must not say so", Step.DONE, off.pressed(1_700).pressed(2_400).next(shows = false, there = true, 3_100))
+        assertEquals("a camera takes a while to open", Step.WAIT, Wish(true, 0, Wish.CAMERA).next(shows = false, there = true, 2_500))
+    }
+
+    @Test
+    fun `the process of calls is not ended while something is on its way there`() {
+        assertTrue(CallProcess.mayEnd(sent = 1_000, held = false, now = 5_000))
+        assertFalse("a call was just sent there", CallProcess.mayEnd(sent = 4_000, held = false, now = 5_000))
+        assertFalse("somebody rings", CallProcess.mayEnd(sent = 1_000, held = true, now = 5_000))
     }
 
     @Test

@@ -62,10 +62,11 @@ fun makeMessenger(context: Context, scope: CoroutineScope, account: String): Mes
     File(context.getExternalFilesDir(null), "real").let { real ->
         if (!real.exists()) Pretend(context, account, drawPage(context), scope, drawViews(context), File(real.parentFile, "write"), makeThemes(context)).also {
             // With a file of the name "ring" somebody calls after a while, with the camera if "video" is in it.
+            if (account.isEmpty()) io.github.ducanhdz208.orbit.call.listenForTries(context)
             val ring = File(real.parentFile, "ring")
             if (account.isEmpty() && ring.exists()) scope.launch {
                 delay(6_000)
-                context.orbit.ringer.heard(account, "100200300", video = "video" in ring.readText())
+                context.orbit.ringer.told(account, if ("video" in ring.readText()) "ring video" else "ring voice", "100200300 ${System.currentTimeMillis()} ring")
             }
         }
         // What the file holds is taken for the cookies of a login, for trying out how a wrong one is answered.
@@ -126,6 +127,7 @@ private class Pretend(
         }
         chats.value = list
         said.value = list.associate { it.id to (if (it.group) group(it) else pair(it)) }
+        if (account.isEmpty()) listen()
     }
 
     private fun pair(chat: Chat): List<Message> {
@@ -225,6 +227,19 @@ private class Pretend(
         said.update { it + (chat.id to it[chat.id].orEmpty() + message) }
         chats.update { list -> list?.map { if (it.id == chat.id) it.copy(snippet = text, mine = false, activity = message.ts, unread = true) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
         return message
+    }
+
+    /** Whatever is written into a file of the name "say" is said at that moment: the place of the chat among the made-up ones, and the words. */
+    private fun listen() = scope.launch {
+        val say = File(write.parentFile, "say")
+        var last = runCatching { say.readText() }.getOrDefault("")
+        while (true) {
+            delay(300)
+            val now = runCatching { say.readText() }.getOrDefault("").trim()
+            if (now.isEmpty() || now == last) continue
+            last = now
+            now.substringBefore(' ').toIntOrNull()?.let { hear(it, now.substringAfter(' ')) }
+        }
     }
 
     /** With a file of the name "write" some people write while Orbit is open. */

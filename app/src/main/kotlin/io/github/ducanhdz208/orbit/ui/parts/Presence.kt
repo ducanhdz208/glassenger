@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +48,13 @@ private val sharedNow = flow {
 fun rememberNow(): Long {
     val now by sharedNow.collectAsState()
     return now
+}
+
+/** The day it is in [zone]. It changes at midnight, also while nothing else happens on the page. */
+@Composable
+fun rememberToday(zone: ZoneId): LocalDate {
+    val now = sharedNow.collectAsState()
+    return remember(zone) { derivedStateOf { Instant.ofEpochMilli(now.value).atZone(zone).toLocalDate() } }.value
 }
 
 /** An orb with a green dot while the person is there. */

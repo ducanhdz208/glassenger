@@ -100,7 +100,7 @@ class Opener(private val began: Long, private val clears: Boolean, private val a
     companion object {
         const val MOST = 5
         private const val QUESTIONS = 3
-        private const val SETTLING = 200L
+        private const val SETTLING = 120L
         private const val UNTAKEN = 3_000L
         private const val HEARING = 8_000L // from the microphone to the connection
         private const val READING = 1_500L

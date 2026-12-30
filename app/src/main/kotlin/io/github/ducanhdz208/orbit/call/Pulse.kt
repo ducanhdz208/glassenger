@@ -42,8 +42,8 @@ class Pulse(private val incoming: Boolean) {
     private companion object {
         const val JOINING = 40_000L // the one who called may be gone before this side came in
         const val RINGING = 120_000L // Facebook gives up long before
-        const val FADED = 25_000L
-        const val GONE = 10_000L
+        const val FADED = 5_000L
+        const val GONE = 3_000L // a page that finds its way back keeps its button, or its connections
         const val CUT = 60_000L // a phone that changes its network needs a while
     }
 }

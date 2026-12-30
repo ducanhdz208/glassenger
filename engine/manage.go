@@ -385,8 +385,9 @@ func (e *Engine) DeleteChat(chat string) error {
 		return unknown
 	}
 	e.writing.Lock()
-	err := e.store.forget(id)
+	gone, err := e.store.forget(id)
 	e.writing.Unlock()
+	e.forgetFiles(gone)
 	e.listener.Changed("messages", chat)
 	e.listener.Changed("chats", "")
 	if err == nil && unknown != nil {
@@ -395,9 +396,20 @@ func (e *Engine) DeleteChat(chat string) error {
 	return err
 }
 
-// forget deletes what was said in a chat. Who is in it stays, for when somebody writes there again.
-func (s *archive) forget(chat int64) error {
-	return s.write(func(tx *sql.Tx) error {
+// forget deletes what was said in a chat, and tells which messages may have left files. Who is in it stays, for when somebody writes there again.
+func (s *archive) forget(chat int64) (gone []place, err error) {
+	err = s.write(func(tx *sql.Tx) error {
+		rows, err := tx.Query(`SELECT id FROM orbit_messages WHERE chat = ? AND (kind NOT IN (?, ?) OR thumb <> '' OR reply_url <> '')`, chat, kindText, kindInfo)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			p := place{chat: chat}
+			if rows.Scan(&p.id) == nil {
+				gone = append(gone, p)
+			}
+		}
+		_ = rows.Close()
 		if _, err := tx.Exec(`INSERT INTO orbit_gone SELECT ?1, max(coalesce((SELECT activity FROM orbit_chats WHERE id = ?1), 0), coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = ?1), 0), 1)
 			ON CONFLICT (chat) DO UPDATE SET at = max(at, excluded.at)`, chat); err != nil {
 			return err
@@ -407,9 +419,10 @@ func (s *archive) forget(chat int64) error {
 				return err
 			}
 		}
-		_, err := tx.Exec(`UPDATE orbit_chats SET activity = 0, snippet = '', pinned = 0, unread_mark = 0, archive_end = 1, folder = 'inbox' WHERE id = ?`, chat)
+		_, err = tx.Exec(`UPDATE orbit_chats SET activity = 0, snippet = '', pinned = 0, unread_mark = 0, archive_end = 1, folder = 'inbox' WHERE id = ?`, chat)
 		return err
 	})
+	return gone, err
 }
 
 // isGone tells whether a message is from before its chat was deleted here.

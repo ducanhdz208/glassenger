@@ -285,10 +285,14 @@ func (e *Engine) Unsend(chat, id string) error {
 			return errors.New("Facebook did not allow unsending this message")
 		}
 	}
+	var gone []place
 	e.writing.Lock()
-	err = e.store.write(func(tx *sql.Tx) error { return erase(tx, chatID, id) })
+	err = e.store.write(func(tx *sql.Tx) error {
+		gone = partsOf(tx, chatID, id)
+		return erase(tx, chatID, id)
+	})
 	e.writing.Unlock()
-	e.forgetPictures(chat, id)
+	e.forgetFiles(gone)
 	e.listener.Changed("messages", chat)
 	e.listener.Changed("chats", "")
 	return err
@@ -299,9 +303,43 @@ func (e *Engine) DeleteForMe(chat, id string) error {
 	baseID, _, _ := strings.Cut(id, "#")
 	chatID := number(chat)
 	kind, _ := e.store.chatType(chatID)
-	if !kind.IsWhatsApp() || strings.HasPrefix(baseID, "mid.") {
-		client, _ := e.clients()
-		if client != nil {
+	var at int64
+	var state, left int
+	e.writing.Lock()
+	err := e.store.write(func(tx *sql.Tx) error {
+		_ = tx.QueryRow(`SELECT ts, state FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&at, &state)
+		if _, err := tx.Exec(`DELETE FROM orbit_media WHERE chat = ? AND (id = ? OR id = ?)`, chatID, id, id+thumbMark); err != nil {
+			return err
+		}
+		// Nobody has the number 0: the backup still has the message, and must not bring it back.
+		if _, err := tx.Exec(`INSERT INTO orbit_changes (chat, id, sender, gone, at) VALUES (?, ?, 0, 1, ?) ON CONFLICT DO NOTHING`, chatID, id, time.Now().UnixMilli()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id); err != nil {
+			return err
+		}
+		// Several pictures can be one message, with the same reactions.
+		if err := tx.QueryRow(`SELECT count(*) FROM orbit_messages WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$')`, chatID, baseID).Scan(&left); err != nil {
+			return err
+		} else if left == 0 {
+			if _, err = tx.Exec(`DELETE FROM orbit_reactions WHERE chat = ? AND id = ?`, chatID, baseID); err != nil {
+				return err
+			}
+		}
+		// The list would go on showing the words. In an encrypted chat it always takes them from the messages.
+		if _, err := tx.Exec(`UPDATE orbit_chats SET snippet = '', activity = coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = ?1), activity)
+			WHERE id = ?1 AND activity <= ?2 AND type NOT IN (15, 16)`, chatID, at); err != nil {
+			return err
+		}
+		return nothingNew(tx, e.store.self, chatID, at)
+	})
+	e.writing.Unlock()
+	if err == nil {
+		e.forgetFiles([]place{{chatID, id}})
+	}
+	// Facebook only knows the message as a whole, and nothing of one that was never sent.
+	if err == nil && left == 0 && state == stateSent && (!kind.IsWhatsApp() || strings.HasPrefix(baseID, "mid.")) {
+		if client, _ := e.clients(); client != nil || e.pretend != nil {
 			key := chatID
 			if kind.IsWhatsApp() {
 				_ = e.store.db.QueryRow(`SELECT open_id FROM orbit_chats WHERE id = ?`, chatID).Scan(&key)
@@ -309,28 +347,10 @@ func (e *Engine) DeleteForMe(chat, id string) error {
 			go e.guard("delete-me", func() {
 				ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 15*time.Second)
 				defer cancel()
-				if client.WaitUntilCanSendMessages(ctx, 5*time.Second) == nil {
-					_, _ = client.ExecuteTasks(ctx, &socket.DeleteMessageMeOnlyTask{ThreadKey: key, MessageId: baseID})
-				}
+				_, _ = e.execute(ctx, &socket.DeleteMessageMeOnlyTask{ThreadKey: key, MessageId: baseID})
 			})
 		}
 	}
-	e.writing.Lock()
-	err := e.store.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`DELETE FROM orbit_reactions WHERE chat = ? AND (id = ? OR id = ?)`, chatID, id, baseID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`DELETE FROM orbit_media WHERE chat = ? AND id = ?`, chatID, id); err != nil {
-			return err
-		}
-		// Nobody has the number 0: the backup still has the message, and must not bring it back.
-		if _, err := tx.Exec(`INSERT INTO orbit_changes (chat, id, sender, gone, at) VALUES (?, ?, 0, 1, ?) ON CONFLICT DO NOTHING`, chatID, id, time.Now().UnixMilli()); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`DELETE FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id)
-		return err
-	})
-	e.writing.Unlock()
 	e.listener.Changed("messages", chat)
 	e.listener.Changed("chats", "")
 	return err

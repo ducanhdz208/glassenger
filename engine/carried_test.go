@@ -139,9 +139,9 @@ func TestAnEncryptedVoiceMessageIsKeptWithItsKey(t *testing.T) {
 	e := open(t)
 	up := whatsmeow.UploadResponse{DirectPath: "/v/a", ObjectID: "9", MediaKey: []byte{1}, FileSHA256: []byte{2}, FileEncSHA256: []byte{3}}
 	mia := waTypes.JID{User: "200", Server: waTypes.MessengerServer}
-	for id, m := range map[string]message{"1": {Kind: kindVoice, details: details{Duration: 4000, Wave: "0v"}}, "2": {Kind: kindGIF, Width: 9, Height: 8, details: details{Mime: "image/gif"}}, "3": {Kind: kindFile, details: details{Name: "a.txt"}}} {
+	for i, m := range []message{{Kind: kindVoice, details: details{Duration: 4000, Wave: "0v"}}, {Kind: kindGIF, Width: 9, Height: 8, details: details{Mime: "image/gif"}}, {Kind: kindFile, details: details{Name: "a.txt"}}} {
 		content, _ := secretContent(m, up, whatsmeow.UploadResponse{}, 0, 0)
-		if !e.takeSecret(encrypted(id, mai, mia, 10, content)) {
+		if !e.takeSecret(encrypted(fmt.Sprint(i+1), mai, mia, 10, content)) {
 			t.Fatal("not stored")
 		}
 	}

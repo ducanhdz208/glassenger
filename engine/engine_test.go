@@ -41,7 +41,15 @@ func open(t *testing.T) *Engine {
 		t.Fatal(err)
 	}
 	e.store.self = me
-	t.Cleanup(func() { e.store.shut() })
+	t.Cleanup(func() {
+		e.store.shut()
+		for range 1000 { // something in the background may still be reading, and the folder is about to go
+			if e.store.db.Stats().OpenConnections+e.store.sure.Stats().OpenConnections == 0 {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	})
 	return e
 }
 

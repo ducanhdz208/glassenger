@@ -1,6 +1,7 @@
 package io.github.ducanhdz208.orbit.ui
 
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalWindowInfo
 import io.github.ducanhdz208.orbit.call.CallActivity
 import io.github.ducanhdz208.orbit.call.callElsewhere
 import android.widget.Toast
@@ -139,7 +140,9 @@ fun HeldChat(held: Held, lift: Lift, onOpen: (Chat) -> Unit, onGone: () -> Unit)
                 if (!sure) sure = true else leave { messenger.deleteChat(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             })
         }
-        val rows = actions.chunked(if (actions.size > 6) 4 else 3)
+        // On a phone that lies on its side there is only room for one row, but for all of them in it.
+        val lies = LocalWindowInfo.current.containerDpSize.let { it.width > it.height && it.width >= 620.dp }
+        val rows = actions.chunked(if (lies) actions.size else if (actions.size > 6) 4 else 3)
         Column(
             Modifier.layout { measurable, constraints ->
                 val tiles = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))

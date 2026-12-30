@@ -3,7 +3,6 @@ package io.github.ducanhdz208.orbit.ui
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -113,10 +112,12 @@ fun QuickEmoji(emoji: String, onSend: (String, Int) -> Unit) {
                 }
                 var gone = false
                 while (true) {
-                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                    // The phone has taken the finger for a gesture of its own, such as a step back from the edge right beside this. Nobody let go here.
+                    if (change == null || change.isConsumed) { gone = true; break }
                     if ((change.position - down.position).getDistance() > 90.dp.toPx()) { gone = true; break }
-                    if (change.changedToUp()) { change.consume(); break }
                     change.consume()
+                    if (!change.pressed) break
                 }
                 growing.cancel()
                 if (!gone) send(large)

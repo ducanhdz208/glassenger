@@ -259,8 +259,7 @@ class OrbitApp : Application() {
             return
         }
         SingletonImageLoader.setSafe { ImageLoader.Builder(it).components { add(AnimatedImageDecoder.Factory()) }.build() }
-        ringer
-        line
+        ringer.follow()
         registerActivityLifecycleCallbacks(visitors)
         ActivityCompat.setPermissionCompatDelegate(lock)
         accounts.staying = settings.value.notify

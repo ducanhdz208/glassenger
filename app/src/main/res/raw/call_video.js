@@ -5,6 +5,7 @@
   if (window.orbitVideo || !navigator.mediaDevices) return;
   var media = navigator.mediaDevices, ask = media.getUserMedia.bind(media);
   var allowed = false, side = 'user', offTimer = null, flipping = false;
+  function stir() { if (window.orbitStirs) orbitStirs(); }
   // The page's own track of the camera, and the one that is really on: another after the camera was turned around.
   var camera = null;
 
@@ -36,12 +37,35 @@
     });
   }
 
+  // The camera, opened before the page asks for it: whoever calls sees themselves while the page still loads, and it need not wait for it later.
+  var early = null, ready = null;
+  function rest() { if (ready) ready.stop(); early = ready = null; }
+
+  // Hands the page the camera that is on already, or nothing when there is none.
+  function given(wanted) {
+    var one = early;
+    return Promise.all([one, wanted.audio ? ask({audio: wanted.audio}) : null]).then(function (both) {
+      var track = ready, sound = both[1] ? both[1].getTracks() : [];
+      if (one !== early || !track || track.readyState !== 'live' || !allowed) { sound.forEach(function (t) { t.stop(); }); return null; }
+      early = ready = null;
+      var size = Object.assign({}, typeof wanted.video === 'object' ? wanted.video : {});
+      delete size.deviceId;
+      delete size.facingMode;
+      if (Object.keys(size).length) track.applyConstraints(size).catch(function () {});
+      keep(track);
+      stir();
+      return new MediaStream(sound.concat(track));
+    });
+  }
+
   media.getUserMedia = function (wanted) {
     if (!wanted || !wanted.video) return ask(wanted);
     if (!allowed) return wanted.audio ? ask({audio: wanted.audio}) : Promise.reject(new DOMException('No camera', 'NotAllowedError'));
+    if (early) return given(wanted).then(function (stream) { return stream || (rest(), media.getUserMedia(wanted)); });
     var both = Object.assign({}, wanted, {video: Object.assign({}, typeof wanted.video === 'object' ? wanted.video : {}, {deviceId: undefined, facingMode: side})});
     return ask(both).then(function (stream) {
       stream.getVideoTracks().forEach(keep);
+      stir();
       return stream;
     });
   };
@@ -56,7 +80,13 @@
   function tracks(of) {
     var found = [];
     (window.orbitCalls || []).forEach(function (call) {
-      if (call.connectionState !== 'closed') call[of]().forEach(function (one) { if (live(one.track)) found.push(one.track); });
+      if (call.connectionState !== 'closed') call[of]().forEach(function (one) {
+        if (one.track && one.track.kind === 'video' && !one.track.orbitHeard) {
+          one.track.orbitHeard = true;
+          ['mute', 'unmute', 'ended'].forEach(function (news) { one.track.addEventListener(news, stir); });
+        }
+        if (live(one.track)) found.push(one.track);
+      });
     });
     return found[found.length - 1] || null;
   }
@@ -97,7 +127,7 @@
     cut();
     theirs = picture();
     mine = picture();
-    theirs.addEventListener('resize', fit);
+    theirs.addEventListener('resize', function () { fit(); stir(); });
     ground.addEventListener('pointerdown', function (event) {
       if (small() && event.target === mine) return;
       if (!small()) tapStart = [event.clientX, event.clientY];
@@ -191,12 +221,23 @@
   }
 
   window.orbitVideo = {
-    active: function () { return !!(camera && live(camera.on)); },
+    active: function () { return !!(camera ? live(camera.on) : live(ready)); },
+    // Opens the camera beforehand, once.
+    ahead: function () {
+      if (!allowed || camera || early) return;
+      var mine = early = open().then(function (stream) {
+        var track = stream.getVideoTracks()[0];
+        if (early !== mine || !allowed) return track.stop();
+        ready = track;
+        stir();
+      }, function () { if (early === mine) early = null; });
+    },
     // Whether the app may use the camera. Turns off the track immediately as a fallback if the page button didn't.
     allow: function (yes) {
       allowed = !!yes;
       if (offTimer) { clearTimeout(offTimer); offTimer = null; }
       if (!allowed) {
+        rest();
         if (camera && camera.on) {
           camera.on.enabled = false;
           if (camera.page !== camera.on) camera.page.enabled = false;
@@ -241,54 +282,50 @@
       fit();
       if (!held) place(false);
     },
-    // To the other camera, with a 3D perspective flip. The first goes off before, since many phones open only one.
+    // To the other camera, with a 3D perspective flip, during which it opens. The first goes off before, since many phones open only one.
     flip: function () {
       if (flipping || !camera || !live(camera.on)) return;
       flipping = true;
+      var shown = mine && mine.style.display !== 'none', turned = !shown, opened = false;
       var finish = function () {
-        if (mine) {
-          mine.style.transition = 'none';
-          mine.style.transform = flipTransform(-90);
-          mine.getBoundingClientRect();
-          mine.style.transition = 'transform .2s ease-out';
-          mine.style.transform = flipTransform(0);
-          setTimeout(function () {
-            flipping = false;
-            if (!held) place(false);
-          }, 220);
-        } else {
+        if (!turned || !opened) return;
+        stir();
+        if (!mine) { flipping = false; return; }
+        mine.style.transition = 'none';
+        mine.style.transform = flipTransform(-90);
+        mine.getBoundingClientRect();
+        mine.style.transition = 'transform .2s ease-out';
+        mine.style.transform = flipTransform(0);
+        setTimeout(function () {
           flipping = false;
-        }
+          if (!held) place(false);
+        }, 220);
       };
-      var doSwap = function () {
-        var kept = camera, was = kept.on;
-        side = side === 'user' ? 'environment' : 'user';
-        if (was === kept.page) MediaStreamTrack.prototype.stop.call(was); else was.stop();
-        var use = function (stream) {
-          var next = stream.getVideoTracks()[0];
-          next.enabled = kept.page.enabled;
-          swapSenderTrack(was, next);
-          kept.on = next;
-          finish();
-        };
-        open().then(use, function () {
-          side = side === 'user' ? 'environment' : 'user';
-          return open().then(use, finish);
-        });
-      };
-      if (mine && mine.style.display !== 'none') {
+      if (shown) {
         mine.style.transition = 'transform .15s ease-in';
         mine.style.transform = flipTransform(90);
-        setTimeout(doSwap, 160);
-      } else {
-        doSwap();
+        setTimeout(function () { turned = true; finish(); }, 160);
       }
+      var kept = camera, was = kept.on, done = function () { opened = true; finish(); };
+      side = side === 'user' ? 'environment' : 'user';
+      if (was === kept.page) MediaStreamTrack.prototype.stop.call(was); else was.stop();
+      var use = function (stream) {
+        var next = stream.getVideoTracks()[0];
+        next.enabled = kept.page.enabled;
+        swapSenderTrack(was, next);
+        kept.on = next;
+        done();
+      };
+      open().then(use, function () {
+        side = side === 'user' ? 'environment' : 'user';
+        return open().then(use, done);
+      });
     },
     // Brings the pictures up to date and says which there are.
     look: function () {
       if (!build()) return {};
       var other = tracks('getReceivers'), own = tracks('getSenders');
-      if (!own && camera && live(camera.on)) own = camera.on;
+      if (!own) own = camera && live(camera.on) ? camera.on : live(ready) ? ready : null;
       // On a poor connection it stops for a moment, over which nothing should jump about.
       if (other) { last = other; lastAt = Date.now(); } else if (last && last.readyState === 'live' && Date.now() - lastAt < 1500) other = last;
       var changed = show(theirs, other);

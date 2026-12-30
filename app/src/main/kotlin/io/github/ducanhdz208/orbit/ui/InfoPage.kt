@@ -365,7 +365,7 @@ private fun Person(member: Member, modifier: Modifier, tap: () -> Unit) {
 }
 
 @Composable
-private fun Thumb(chat: Chat, photo: Message, modifier: Modifier, onOpen: (String, Rect) -> Unit) {
+private fun Thumb(chat: Chat, photo: Message, modifier: Modifier, onOpen: (String, () -> Rect) -> Unit) {
     val address = rememberAddress(chat, photo)
     val shown = address.value
     var bounds by remember { mutableStateOf(Rect.Zero) }
@@ -374,7 +374,7 @@ private fun Thumb(chat: Chat, photo: Message, modifier: Modifier, onOpen: (Strin
         modifier.aspectRatio(1f).clip(RoundedRectangle(8.dp)).background(LocalPalette.current.fill)
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .graphicsLayer { alpha = if (hidden) 0f else 1f }
-            .clickable(role = Role.Image) { if (!shown.isNullOrEmpty()) onOpen(shown, bounds) else if (shown != null) address.again() },
+            .clickable(role = Role.Image) { if (!shown.isNullOrEmpty()) onOpen(shown) { bounds } else if (shown != null) address.again() },
     ) {
         if (!shown.isNullOrEmpty()) AsyncImage(rememberPicture(shown), "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
@@ -398,7 +398,7 @@ fun Naming(chat: Chat, member: Member?, onClose: () -> Unit) {
             onClose()
             if (name != who.nick) app.setNickname(chat.id, who.id, name)
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 18.dp, bottom = 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+        Fitting(Modifier.padding(horizontal = 22.dp).padding(top = 18.dp, bottom = 18.dp), 14.dp) {
             Orb(remember(who) { Chat(who.id, who.name.ifEmpty { who.nick }, who.picture) }, 72.dp)
             Text(if (who.me) "Your nickname" else "Nickname for ${who.name.ifEmpty { "them" }}", style = Type.headline, align = TextAlign.Center)
             Box(Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(palette.fill).padding(horizontal = 16.dp)) {

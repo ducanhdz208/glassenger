@@ -2,8 +2,17 @@
 <resources>
     <string name="app_name">Orbit</string>
     <color name="ground">#F9F4FB</color>
+    <color name="call">#FF0A0B0E</color>
     <style name="Theme.Orbit" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:windowSplashScreenBackground">@color/ground</item>
+    </style>
+    <!-- The screen of a call is dark, also while its process still starts. -->
+    <style name="Theme.Orbit.Call">
+        <item name="android:windowBackground">@color/call</item>
+        <item name="android:windowSplashScreenBackground">@color/call</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>

@@ -53,13 +53,22 @@ func milliseconds(at int64) int64 {
 	return at
 }
 
-// sayPresent tells Facebook whether somebody is looking at the app, as its own page does, and asks by that who else is there.
-func (e *Engine) sayPresent(ctx context.Context, client *messagix.Client) {
+// appState looks and tells in one go, one after the other. Whoever opens the app and leaves it at once would otherwise stay active for the
+// others, if the first word came last.
+func (e *Engine) appState(tell func(task socket.Task) (*table.LSTable, error)) (table.AppState, *table.LSTable, error) {
+	e.saying.Lock()
+	defer e.saying.Unlock()
 	state := table.FOREGROUND
 	if e.isAway() {
 		state = table.BACKGROUND
 	}
-	news, err := client.ExecuteTasks(ctx, &socket.ReportAppStateTask{AppState: state, RequestID: uuid.NewString()})
+	news, err := tell(&socket.ReportAppStateTask{AppState: state, RequestID: uuid.NewString()})
+	return state, news, err
+}
+
+// sayPresent tells Facebook whether somebody is looking at the app, as its own page does, and asks by that who else is there.
+func (e *Engine) sayPresent(ctx context.Context, client *messagix.Client) {
+	state, news, err := e.appState(func(task socket.Task) (*table.LSTable, error) { return client.ExecuteTasks(ctx, task) })
 	if err != nil {
 		e.log.Err(err).Msg("Could not ask who is there")
 		if silent(err) && ctx.Err() == nil { // the line is dead
@@ -92,14 +101,37 @@ func (e *Engine) typing(news *table.LSTable) {
 		if t.SenderId == e.store.self {
 			continue
 		}
-		chat := t.ThreadKey
-		_ = e.store.db.QueryRow(`SELECT chat FROM orbit_keys WHERE fb_key = ?`, t.ThreadKey).Scan(&chat)
-		e.tellTyping(chat, t.SenderId, t.IsTyping)
+		e.tellTyping(e.store.behind(t.ThreadKey), t.SenderId, t.IsTyping)
 	}
 }
 
+// behind is the chat that Facebook means by a key.
+func (s *archive) behind(key int64) int64 {
+	chat := key
+	_ = s.db.QueryRow(`SELECT chat FROM orbit_keys WHERE fb_key = ?`, key).Scan(&chat)
+	return chat
+}
+
+// haveSpoken ends the typing of those whose message has arrived.
+func (e *Engine) haveSpoken(news *table.LSTable) {
+	for _, m := range news.LSInsertMessage {
+		e.lock.Lock()
+		nobody := len(e.typists) == 0
+		e.lock.Unlock()
+		if nobody {
+			return
+		}
+		e.tellTyping(e.store.behind(m.ThreadKey), m.SenderId, false)
+	}
+}
+
+// tellTyping notes who types in a chat. Only the one who does can end it.
 func (e *Engine) tellTyping(chat, sender int64, on bool) {
 	e.lock.Lock()
+	if !on && e.typists[chat] != sender {
+		e.lock.Unlock()
+		return
+	}
 	if e.typists == nil {
 		e.typists = make(map[int64]int64)
 	}
@@ -172,6 +204,8 @@ func (e *Engine) greetLater(ctx context.Context, secret *whatsmeow.Client) {
 
 // greet makes the encrypted connection tell when somebody types, while the app is looked at.
 func (e *Engine) greet(ctx context.Context, secret *whatsmeow.Client) {
+	e.greeting.Lock() // as in appState
+	defer e.greeting.Unlock()
 	presence := waTypes.PresenceAvailable
 	if e.isAway() {
 		presence = waTypes.PresenceUnavailable

@@ -1,6 +1,5 @@
 package io.github.ducanhdz208.orbit.ui.media
 
-import android.app.Activity
 import android.media.MediaPlayer
 import android.net.Uri
 import android.view.Gravity
@@ -37,7 +36,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
@@ -64,7 +62,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -75,12 +72,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.ducanhdz208.orbit.core.Measure
+import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
+import io.github.ducanhdz208.orbit.ui.parts.Clock
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.delay
@@ -110,7 +108,7 @@ internal fun VideoPlayerOverlay(video: VideoSource?, onClose: () -> Unit) {
 @Composable
 private fun VideoScreen(source: VideoSource, active: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
-    val view = LocalView.current
+    val app = context.orbit
     val accessibility = LocalAccessibilityManager.current
     val scope = rememberCoroutineScope()
     val position = rememberSaveable { mutableIntStateOf(0) }
@@ -146,18 +144,7 @@ private fun VideoScreen(source: VideoSource, active: Boolean, onClose: () -> Uni
             showControls = false
         }
     }
-    DisposableEffect(view) {
-        val window = (view.context as? Activity)?.window
-        val bars = window?.let { WindowCompat.getInsetsController(it, view) }
-        val lightStatus = bars?.isAppearanceLightStatusBars
-        val lightNav = bars?.isAppearanceLightNavigationBars
-        bars?.isAppearanceLightStatusBars = false
-        bars?.isAppearanceLightNavigationBars = false
-        onDispose {
-            if (lightStatus != null) bars.isAppearanceLightStatusBars = lightStatus
-            if (lightNav != null) bars.isAppearanceLightNavigationBars = lightNav
-        }
-    }
+    Clock(night = true)
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
@@ -209,7 +196,7 @@ private fun VideoScreen(source: VideoSource, active: Boolean, onClose: () -> Uni
                 Row(Modifier.clip(CircleShape).background(Color(0xB3262626))) {
                     VideoButton(Icons.Save, "Save video", active) {
                         interaction++
-                        scope.launch { saveMediaToDevice(context, source.path, source.mime, source.name) }
+                        app.scope.launch { saveMediaToDevice(app, source.path, source.mime, source.name) } // it goes on when the video is closed
                     }
                     VideoButton(Icons.Share, "Share video", active) {
                         interaction++

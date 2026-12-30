@@ -17,6 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -27,101 +28,13 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.annotation.Keep
 import io.github.ducanhdz208.orbit.R
 import io.github.ducanhdz208.orbit.data.Secret
 import io.github.ducanhdz208.orbit.engine.Engine
 import org.json.JSONObject
-
-/** Whatever carries a call: the page of Facebook, or something made up for pictures. */
-interface CallCarrier {
-    /** Leads nowhere any more: it failed, or was refused or ended. */
-    val spent: Boolean get() = false
-    /** From here on it is laid out below the screen, and tells what it sees. */
-    fun show(under: ViewGroup, onRead: (CallPage.Reading) -> Unit, onOver: (String) -> Unit)
-    /** The call was taken, or is one's own: from now on the page may hear the microphone. */
-    fun answer()
-    fun refuse(done: () -> Unit)
-    fun camera(allowed: Boolean)
-    fun flip()
-    /** How much at the top and at the bottom Orbit draws over, in dp. */
-    fun edges(top: Int, bottom: Int)
-    /** Only the middle of the page is seen, in a small window that is [part] times as high as wide. 0 is all of it again. */
-    fun part(part: Float) = Unit
-    /** Whether the page is to go on as if it were seen while its screen is away: see [Sleepless]. */
-    fun awake(on: Boolean) = Unit
-    fun tap(what: CallPage.Tap)
-    /** The page's own sound of a phone that rings, once it is there. */
-    fun tune(take: (ByteArray) -> Unit) = Unit
-    fun stop()
-    fun close(then: () -> Unit)
-}
-
-/** The one call of this process. */
-object Carriers {
-    private val main = Handler(Looper.getMainLooper())
-    private var over = false
-    private var errand: Errand? = null
-    private var early: CallCarrier? = null // opened before anybody called
-    var current: CallCarrier? = null
-        private set
-    var taken = false
-
-    /** Opens the line of a call that somebody may be about to make. Whatever rings or goes on is left alone. */
-    fun prepare(context: Context, callee: Callee) {
-        if (taken || CallActivity.current != null || current?.spent == false) return
-        early = open(context, callee.account, callee.self, callee.peer, incoming = false, callee.video)
-    }
-
-    /** Nobody called on the line that was prepared, or somebody did and holds it now. */
-    fun forget() {
-        val line = early ?: return
-        early = null
-        if (taken || current !== line) return
-        close { if (current == null && CallActivity.current == null) Process.killProcess(Process.myPid()) }
-    }
-
-    /** The line that already rings or was prepared, or a new one. Null when somebody talks on the one there is, or when the phone has none to give. */
-    fun open(context: Context, account: String, self: String, peer: String, incoming: Boolean, video: Boolean): CallCarrier? {
-        val next = Errand(account, peer, incoming, video && !incoming) // a ring is one ring, whatever it is said to be
-        val there = current
-        if (there != null) when (errand?.fate(next, over || there.spent, taken)) {
-            Errand.Fate.USED -> return there
-            Errand.Fate.BUSY -> return null
-            else -> Unit
-        }
-        // The last call may still be saying goodbye, or another one ring. The next has the process to itself.
-        main.removeCallbacksAndMessages(null)
-        close {}
-        errand = next
-        return runCatching { makeCarrier(context.applicationContext, account, self, peer, incoming, video) }
-            .onFailure { CallReceiver.note(context, "no line, ${it.javaClass.simpleName}") }.getOrNull()?.also { current = it }
-    }
-
-    /** Lets go of [line] while the screen still says how its call ended. */
-    fun drop(line: CallCarrier) {
-        if (current === line) close {}
-    }
-
-    fun close(then: () -> Unit) {
-        over = false
-        taken = false
-        val gone = current ?: return then()
-        current = null
-        gone.close(then)
-    }
-
-    /** The call is over. Its page says goodbye, and then the process with everything in it goes. */
-    fun leave(app: Context) {
-        over = true
-        main.postDelayed({
-            close {
-                if (current != null || CallActivity.current != null) return@close
-                CallService.end(app)
-                Process.killProcess(Process.myPid())
-            }
-        }, 1_200)
-    }
-}
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 /**
  * A page that can go on as if somebody saw it. The browser tells a page when its window goes away, and from then on the camera gives it no more
@@ -138,6 +51,14 @@ private class Sleepless(context: Context) : WebView(context) {
     override fun onWindowVisibilityChanged(visibility: Int) = super.onWindowVisibilityChanged(if (awake) VISIBLE else visibility)
 }
 
+/** Through this the page says that something about it has changed, and nothing else: whoever uses it can do no harm. */
+@Keep
+private class Stirring(private val tell: () -> Unit) {
+    @Keep
+    @JavascriptInterface
+    fun stir() = tell()
+}
+
 /**
  * The browser that carries one call, in the process of calls only. Nobody sees its page, apart from the pictures of a video
  * call. The login is put into it for the call and taken out again. What else the page keeps stays, because it is a device of
@@ -145,7 +66,7 @@ private class Sleepless(context: Context) : WebView(context) {
  */
 @SuppressLint("SetJavaScriptEnabled")
 class CallBrowser private constructor(
-    private val context: Context, account: String, private val self: String, private val peer: String, private val incoming: Boolean, private val video: Boolean, private val stand: ((chat: Boolean) -> String)?,
+    private val context: Context, private val account: String, private val self: String, private val peer: String, private val incoming: Boolean, private val video: Boolean, private val stand: ((chat: Boolean) -> String)?,
 ) : CallCarrier {
     private val main = Handler(Looper.getMainLooper())
     private var call: Sleepless? = null
@@ -163,6 +84,7 @@ class CallBrowser private constructor(
     private var broken = false // the phone ended the browser behind the page
     private var declined: (() -> Unit)? = null
     private var settled = false
+    private var parting: (() -> Unit)? = null // waits until the no is told
     private val settling = Runnable { settle() }
     private var phase = CallPage.Phase.OPENING
     private var answered = false
@@ -182,8 +104,12 @@ class CallBrowser private constructor(
     private var part = 0f
     private var since = SystemClock.elapsedRealtime()
     private val opened = since
-    private var tapped = 0L // when somebody called or answered
-    private var ready = 0L // since when the button is there, seen before anybody called
+    private var tapped = 0L // when somebody called, answered or declined
+    private var ready = 0L // since when the button is there, seen before anybody called or answered
+    private var vanished = 0L // since when the question of the ring is gone again
+    private var said = 0L // when the page was told to end the call
+    private var fed = false // the login is in the browser
+    private var seeded = chat // the note at the other address is made
     private val asking = ArrayList<PermissionRequest>() // what the page asked for before that
     private val nonce = CallPage.newNonce()
     private val pictures = script(R.raw.call_video)
@@ -197,26 +123,40 @@ class CallBrowser private constructor(
     private fun script(id: Int) = context.resources.openRawResource(id).use { it.readBytes().decodeToString() }
 
     override val spent get() = closed || failed != null || declined != null || phase == CallPage.Phase.ENDED
+    override val reached get() = phase != CallPage.Phase.OPENING || opener.pressed > 0
 
-    init { main.post { enter(account, 4) } }
-
-    /** Begins with the login. The other process may be writing it at this very moment, so it is read more than once. */
-    private fun enter(account: String, tries: Int) {
-        if (closed || phase == CallPage.Phase.ENDED) return
-        val login = runCatching { Secret(context, "login$account").read() }.getOrNull()
-        if (login == null && tries > 0) {
-            main.postDelayed({ enter(account, tries - 1) }, 150)
-            return
+    /** The login is unlocked while the browser starts. Either can take a while, the browser above all the [first] time: then the screen of the call is drawn before it. */
+    private fun start(first: Boolean) {
+        val prepares = { if (!closed && phase != CallPage.Phase.ENDED) runCatching(::prepare).onFailure(::unstarted) }
+        if (first) main.post { prepares() } else prepares()
+        thread(name = "login") {
+            val login = login(account)
+            main.post { enter(login) }
         }
+    }
+
+    /** The other process may be writing it at this very moment, so it is read more than once. */
+    private fun login(account: String): String? {
+        repeat(5) {
+            runCatching { Secret(context, "login$account").read() }.getOrNull()?.let { login -> return login }
+            Thread.sleep(120)
+        }
+        return null
+    }
+
+    private fun enter(login: String?) {
+        if (closed || failed != null || phase == CallPage.Phase.ENDED) return
         if (login == null || !CallPage.isAccount(peer)) {
             if (login == null) note("the login could not be read")
             return fail(CallPage.UNSTARTED)
         }
-        // A phone that is just getting a new browser has none for a moment.
-        runCatching { load(login) }.onFailure {
-            note("the browser did not start, ${it.javaClass.simpleName}")
-            fail(CallPage.UNSTARTED)
-        }
+        runCatching { load(login) }.onFailure(::unstarted)
+    }
+
+    /** A phone that is just getting a new browser has none for a moment. */
+    private fun unstarted(problem: Throwable) {
+        note("the browser did not start, ${problem.javaClass.simpleName}")
+        fail(CallPage.UNSTARTED)
     }
 
     private var onTune: (ByteArray) -> Unit = {}
@@ -238,10 +178,14 @@ class CallBrowser private constructor(
         if (since - opened > 100) note("${if (incoming) "answered" else "called"}, the page began ${seconds(opened)} before" + if (ready > 0) " and is ready" else "")
         asking.forEach(::give)
         asking.clear()
-        if (begun || incoming) {
-            main.removeCallbacks(look)
-            main.post(look)
-        }
+        film()
+        if (begun) hurry()
+    }
+
+    /** Somebody has decided. Where the button was there at the last look, it is pressed without another one: its answer would wait behind the new screen. */
+    private fun hurry() {
+        if (ready > 0) (call ?: rang)?.let(::press)
+        look.run()
     }
 
     private fun seconds(from: Long) = "%.1f s".format(java.util.Locale.ROOT, (SystemClock.elapsedRealtime() - from) / 1000f)
@@ -252,8 +196,12 @@ class CallBrowser private constructor(
     override fun refuse(done: () -> Unit) {
         if (answered || declined != null) return
         declined = done
-        opener = opener(clears = false)
-        if (failed != null) settle() else main.postDelayed(settling, DECLINING)
+        tapped = SystemClock.elapsedRealtime()
+        opener = opener(clears = false, seen = ready)
+        note("declined, the page began ${seconds(opened)} before" + if (ready > 0) " and has the question" else "")
+        if (failed != null) return settle()
+        main.postDelayed(settling, DECLINING)
+        if (begun) hurry()
     }
 
     /** Tells whoever declined that the line is no longer needed, once. */
@@ -262,11 +210,18 @@ class CallBrowser private constructor(
         if (settled) return
         settled = true
         declined?.invoke()
+        parting?.invoke()
+        parting = null
     }
 
     override fun camera(allowed: Boolean) {
         camera = allowed
         run("window.orbitVideo&&orbitVideo.allow($allowed)")
+    }
+
+    /** Opens the camera while the page of a video call still loads. Not in the pages before it, with which it would go off again. */
+    private fun film() {
+        if (video && camera && answered && begun && phase == CallPage.Phase.OPENING && (stand != null || call?.url?.let(Uri::parse)?.path.orEmpty().startsWith("/groupcall"))) run("window.orbitVideo&&orbitVideo.ahead()")
     }
 
     override fun flip() = run("window.orbitVideo&&orbitVideo.flip()")
@@ -295,28 +250,49 @@ class CallBrowser private constructor(
         val window = call ?: return
         if (was == CallPage.Phase.ENDED) return
         // It may ring over there already, although nothing here said so.
-        if (was != CallPage.Phase.OPENING || opener.pressed > 0) tap(CallPage.Tap.END)
-        if (was == CallPage.Phase.OPENING) main.postDelayed({ if (!closed) window.loadUrl("about:blank") }, if (opener.pressed > 0) SAYING / 2 else 0)
+        val rings = was != CallPage.Phase.OPENING || opener.pressed > 0
+        if (rings) {
+            said = SystemClock.elapsedRealtime()
+            end(window)
+        }
+        if (was == CallPage.Phase.OPENING) main.postDelayed({ if (!closed) window.loadUrl("about:blank") }, if (rings) ENDING else 0)
     }
 
-    override fun close(then: () -> Unit) {
+    /** Presses the page's own button to hang up. Right after the start it is not there yet, and is waited for as long as the page may stay. */
+    private fun end(window: WebView) {
+        if (closed) return
+        window.evaluateJavascript(CallPage.tap(CallPage.Tap.END)) { found ->
+            if (found != "true" && SystemClock.elapsedRealtime() - said < ENDING) main.postDelayed({ end(window) }, WAITING)
+        }
+    }
+
+    override fun goodbye(longest: Long, then: () -> Unit) {
+        if (closed) return then()
+        if (declined != null && !settled && longest > 0) {
+            parting = then
+            main.postDelayed(settling, longest)
+            return
+        }
+        stop()
+        val left = if (said == 0L) 0 else said + SAYING - SystemClock.elapsedRealtime()
+        if (left > 0) main.postDelayed(then, left) else then()
+    }
+
+    override fun close(last: Boolean) {
         if (closed) return
         closed = true
         onOver = null
         main.removeCallbacksAndMessages(null)
         asking.forEach { runCatching { it.deny() } }
         asking.clear()
+        parting = null
         settle() // the service that rings would wait for ever
         for (window in listOfNotNull(call, rang, ear)) {
             (window.parent as? ViewGroup)?.removeView(window)
             window.destroy()
         }
-        CookieManager.getInstance().run {
-            removeAllCookies {
-                flush()
-                then()
-            }
-        }
+        // The next call has the same jar.
+        if (last) runCatching { CookieManager.getInstance().run { removeAllCookies { flush() } } }
     }
 
     private fun note(words: String) = CallReceiver.note(context, words)
@@ -333,43 +309,51 @@ class CallBrowser private constructor(
         if (declined != null) settle() else onOver?.invoke(said)
     }
 
-    private fun load(login: String) {
+    /** Whatever needs no login yet. The first browser of a process takes a while to be made. */
+    private fun prepare() {
         val first = window()
         if (chat) {
             rang = first
             if (incoming && stand == null) ear = window()
-        } else call = first
+        } else {
+            call = first
+            // First the note at the other address, where Facebook may lead the call. Made only once the page is there, it could come too late.
+            first.loadDataWithBaseURL(CallPage.WEB, CallPage.seeds(nonce), "text/html", "utf-8", null)
+            main.postDelayed(::sown, SEEDING)
+        }
         put(first)
         note("the browser is ${WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')} and says ${Regex("Chrome/([0-9]+)").find(first.settings.userAgentString)?.groupValues?.get(1)}")
-        main.postDelayed(look, LOOKING)
-        if (stand != null) {
-            begun = true
-            return if (chat) ringAgain(first) else first.loadDataWithBaseURL(CallPage.HOME, stand(false), "text/html", "utf-8", null)
-        }
+    }
+
+    private fun sown() {
+        seeded = true
+        begin()
+    }
+
+    private fun load(login: String) {
         val cookies = JSONObject(login).run { keys().asSequence().map { it to getString(it) }.toList() }
         val me = self.takeIf(CallPage::isAccount) ?: cookies.firstOrNull { it.first == "c_user" }?.second.orEmpty()
         val jar = CookieManager.getInstance().apply { setAcceptCookie(true) }
-        val hosts = listOf(CallPage.HOME, "https://web.facebook.com/")
+        val hosts = listOf(CallPage.HOME, CallPage.WEB)
         var left = cookies.size * hosts.size
         if (left == 0) return fail(CallPage.UNSTARTED)
+        main.postDelayed(look, LOOKING)
         for (host in hosts) for ((name, value) in cookies) jar.setCookie(host, "$name=$value; Domain=.facebook.com; Path=/; Secure") {
-            if (--left > 0 || closed) return@setCookie
-            jar.flush()
-            if (chat) {
+            if (--left > 0 || closed || phase == CallPage.Phase.ENDED) return@setCookie
+            fed = true
+            val window = rang
+            if (window != null) {
                 begun = true
-                if (CallPage.isAccount(me)) ear?.loadDataWithBaseURL(CallPage.HOME, CallPage.listens(me, peer), "text/html", "utf-8", null) else deafen()
-                ringAgain(first)
-            } else {
-                // First the note at the other address, where Facebook may lead the call. Made only once the page is there, it could come too late.
-                first.loadDataWithBaseURL(CallPage.WEB, CallPage.seeds(nonce), "text/html", "utf-8", null)
-                main.postDelayed(::begin, SEEDING)
-            }
+                if (stand == null && incoming) if (CallPage.isAccount(me)) ear?.loadDataWithBaseURL(CallPage.HOME, CallPage.listens(me, peer), "text/html", "utf-8", null) else deafen()
+                ringAgain(window)
+            } else begin()
+            jar.flush()
         }
     }
 
     /** Goes on to the call, once. */
     private fun begin() {
-        if (begun || closed || phase == CallPage.Phase.ENDED) return
+        if (begun || !fed || !seeded || closed || phase == CallPage.Phase.ENDED) return
         begun = true
         call?.loadDataWithBaseURL(CallPage.HOME, stand?.invoke(false) ?: CallPage.begins(peer, video, nonce = nonce), "text/html", "utf-8", null)
     }
@@ -385,6 +369,8 @@ class CallBrowser private constructor(
             if (closed || failed != null || phase != CallPage.Phase.OPENING) return@postDelayed
             opener = opener(clears = !incoming || call != null)
             sight = CallPage.Sight()
+            ready = 0
+            vanished = 0
             val window = call
             if (window == null) rang?.let(::ringAgain) else if (chat) window.reload() else {
                 if (broken) {
@@ -469,6 +455,7 @@ class CallBrowser private constructor(
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = false
+            blockNetworkImage = true // nobody sees the page, and pictures would only keep its scripts waiting
             // Match the Go engine's exact browser identity so Facebook never treats the call session as a different browser.
             userAgentString = Engine.browser()
             setSupportMultipleWindows(true)
@@ -477,6 +464,7 @@ class CallBrowser private constructor(
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
         webViewClient = Client()
         webChromeClient = Chrome()
+        addJavascriptInterface(Stirring(::stirred), "orbitStir")
     }
 
     private fun put(window: WebView) {
@@ -560,7 +548,7 @@ class CallBrowser private constructor(
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
-            if (view === call && !incoming && !begun) begin()
+            if (view === call && !begun) sown()
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, answer: WebResourceResponse) {
@@ -588,29 +576,66 @@ class CallBrowser private constructor(
     /** Whether the call depends on this page now. What becomes of the one that rang no longer matters once it has opened the call. */
     private fun isFront(view: WebView): Boolean = view === (call ?: rang)
 
-    /** Reads the page a few times a second for as long as the call lasts. */
+    /** Reads the page whenever it says that something has changed, and a few times a second in any case, for as long as the call lasts. */
     private val look = object : Runnable {
         override fun run() {
-            if (closed || failed != null) return
+            main.removeCallbacks(this)
+            if (closed || failed != null || phase == CallPage.Phase.ENDED) return
             call?.awake = awake // the page of a call may have come later
-            ear?.evaluateJavascript(CallPage.HEARD) { heard ->
-                val sound = CallPage.handOn(heard)
-                if (closed || ear == null || sound == null) return@evaluateJavascript
-                ring = sound
-                note("the ring was heard")
-                deafen()
-            }
+            listen()
             if (call == null) handOn()
-            val window = call ?: rang
-            if (window != null) watch(window)
-            if (!waits && (window === call || answered || declined != null)) window?.evaluateJavascript(CallPage.look(if (window === rang) door else null)) { json ->
-                if (!closed && failed == null && !waits && phase != CallPage.Phase.ENDED && isFront(window)) seen(window, CallPage.read(json, phase, ring = window === rang))
-            }
+            (call ?: rang)?.let(::read)
             if (answered && phase == CallPage.Phase.OPENING && SystemClock.elapsedRealtime() - since > OPENING) {
                 tap(CallPage.Tap.END)
                 return fail(CallPage.FAILED)
             }
-            main.postDelayed(this, if (answered && phase == CallPage.Phase.OPENING) WAITING else LOOKING)
+            main.postDelayed(this, if ((answered || declined != null) && phase == CallPage.Phase.OPENING) WAITING else LOOKING)
+        }
+    }
+
+    private val stirs = AtomicBoolean()
+
+    /** The page has changed. Comes from a thread of the browser. */
+    private fun stirred() {
+        if (stirs.compareAndSet(false, true)) main.post {
+            stirs.set(false)
+            // While nobody waits for it, the page is left in peace to load: it changes all the time then, and every look costs it some.
+            if (!fed) Unit else if (incoming && !answered && declined == null) listen() else look.run()
+        }
+    }
+
+    /** Whether the page that listens has heard the ring by now. */
+    private fun listen() = ear?.evaluateJavascript(CallPage.HEARD) { heard ->
+        val sound = CallPage.handOn(heard)
+        if (closed || ear == null || sound == null) return@evaluateJavascript
+        ring = sound
+        note("the ring was heard, ${seconds(opened)} after the page began")
+        deafen()
+        if (call == null) handOn()
+    }
+
+    private var question = 0L // when the page was asked last, or 0 when it has answered
+    private var pages = 0 // so that a late answer is known as that
+    private var more = false // it changed since
+    private var watched = 0L
+
+    /** Asks the page what it shows. One question at a time: a page that is busy would only answer all of them at once. */
+    private fun read(window: WebView) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - watched > WATCHING) watch(window)
+        if (question > 0 && now - question < BUSY) {
+            more = true
+            return
+        }
+        question = now
+        more = false
+        val number = ++pages
+        window.evaluateJavascript(CallPage.look(if (window === rang) door else null)) { json ->
+            if (number == pages) question = 0
+            if (closed || failed != null) return@evaluateJavascript
+            if (json == null || json == "null") watch(window)
+            if (!waits && phase != CallPage.Phase.ENDED && isFront(window)) seen(window, CallPage.read(json, phase, ring = window === rang))
+            if (more && question == 0L) main.post(look)
         }
     }
 
@@ -618,7 +643,7 @@ class CallBrowser private constructor(
     private fun handOn() {
         val sound = ring?.takeIf { !handed && opener.pressed == 0 } ?: return
         rang?.evaluateJavascript(sound) { took ->
-            if (took != "true" || closed) return@evaluateJavascript
+            if (took != "true" || closed || handed) return@evaluateJavascript
             handed = true
             note("the ring was handed on")
         }
@@ -643,16 +668,29 @@ class CallBrowser private constructor(
             }
             pulse.stops(now, SystemClock.elapsedRealtime())?.let { return fail(it) }
             if (phase != CallPage.Phase.OPENING) return
-            if (!answered) {
-                ready = if (sight.door?.run { ready && taken } != true) 0 else if (ready == 0L) SystemClock.elapsedRealtime() else ready
-                return
-            }
         }
+        if (!answered && declined == null) return if (now.known) awaits() else Unit
         press(window)
         val waited = SystemClock.elapsedRealtime() - since
         if (answered && told < TELLING.size && waited > TELLING[told]) {
             told++
             note("after ${waited / 1000} s, pressed ${opener.pressed} times, ${CallPage.tells(sight)}")
+        }
+    }
+
+    /** Nobody has called, answered or declined yet: remembers since when the button is there, for whoever does. */
+    private fun awaits() {
+        val now = SystemClock.elapsedRealtime()
+        if (sight.door?.run { ready && taken } == true) {
+            if (ready == 0L) ready = now
+            vanished = 0
+        } else if (!incoming) ready = 0 else if (ready > 0) {
+            // The page took its question back: the caller gave up, or it was answered elsewhere.
+            if (vanished == 0L) vanished = now else if (now - vanished > VANISHING) {
+                ready = 0
+                note("the page has stopped ringing")
+                CallReceiver.lapsed(context, peer)
+            }
         }
     }
 
@@ -677,13 +715,15 @@ class CallBrowser private constructor(
         }
         val finger = move == Opener.Move.FINGER && window.isAttachedToWindow && window.width > 0
         note("presses ${what.key}${if (finger) " by finger" else ""}${if (opener.pressed > 1) ", ${opener.pressed}. time" else waited()}")
-        if (finger) sight.door?.let { touch(window, it) } else window.evaluateJavascript(CallPage.tap(what), null)
-        if (opener.pressed > 1) return
-        if (window === rang) deafen()
-        if (declined != null) {
-            main.removeCallbacks(settling)
-            main.postDelayed(settling, SAYING)
+        if (finger) sight.door?.let { touch(window, it) } else window.evaluateJavascript(CallPage.tap(what)) { found ->
+            // The caller hears it now. Where there was no such button yet it is tried again.
+            if (found == "true" && declined != null && !settled) {
+                note("the page said no${waited()}")
+                main.removeCallbacks(settling)
+                main.postDelayed(settling, SAYING)
+            }
         }
+        if (opener.pressed == 1 && window === rang) deafen()
     }
 
     /** A real touch, which a page can tell from the click of a script. */
@@ -701,12 +741,13 @@ class CallBrowser private constructor(
 
     /** Once in every page, however often it is run. */
     private fun watch(window: WebView) {
+        watched = SystemClock.elapsedRealtime()
         window.evaluateJavascript("(window.orbitPage?1:0)+(window.orbitVideo?2:0)+(window.orbitRing?4:0)") { there ->
             if (closed) return@evaluateJavascript
             val has = there?.toIntOrNull() ?: return@evaluateJavascript
             if (has and 4 == 0 && window === rang) window.evaluateJavascript(CallPage.HEARS, null)
             if (has and 1 == 0) window.evaluateJavascript(eyes, null)
-            if (has and 2 == 0 && window === call) window.evaluateJavascript("$pictures;window.orbitVideo&&(orbitVideo.allow($camera),orbitVideo.part($part))", null)
+            if (has and 2 == 0 && window === call) window.evaluateJavascript("$pictures;window.orbitVideo&&(orbitVideo.allow($camera),orbitVideo.part($part))") { film() }
         }
     }
 
@@ -725,7 +766,10 @@ class CallBrowser private constructor(
 
     companion object {
         private const val LOOKING = 400L
-        private const val WAITING = 200L // somebody waits, and every look counts
+        private const val WAITING = 100L // somebody waits, and every look counts
+        private const val WATCHING = 1_000L
+        private const val BUSY = 1_500L // or the answer got lost with the page that was asked
+        private const val VANISHING = 6_000L // a page that only draws itself anew must not cost anybody a call
         private const val SEEKING = 6_000L // for the button of a chat
         private const val CALLS = 2 // how often a button is pressed that calls somebody
         private const val DIALS = "dials"
@@ -735,12 +779,14 @@ class CallBrowser private constructor(
         private val TELLING = longArrayOf(5_000, 14_000)
         private const val DECLINING = 25_000L
         private const val SAYING = 1_200L
+        private const val ENDING = 1_000L // a little less than that
 
         const val PROCESS = ":call"
 
         fun isHere(): Boolean = Application.getProcessName().endsWith(PROCESS)
 
         private var used: String? = null
+        private var warm = false // this process has made a browser before
 
         /** The folders in which the browser keeps what belongs to calls of an account. */
         fun folder(account: String) = "call$account"
@@ -750,7 +796,7 @@ class CallBrowser private constructor(
             // Once per process, which ends with the call or goes on with the next one of the same account.
             if (used != account) runCatching { WebView.setDataDirectorySuffix(folder(account)) }.onSuccess { used = account }
             check(used == account) { "This process belongs to another account" }
-            return CallBrowser(context, account, self, peer, incoming, video, stand)
+            return CallBrowser(context, account, self, peer, incoming, video, stand).also { it.start(first = !warm) }.also { warm = true }
         }
     }
 }

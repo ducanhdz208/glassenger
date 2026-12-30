@@ -328,6 +328,8 @@ func fetchSticker(ctx context.Context, client *messagix.Client, id string) ([]by
 	return fetchPlain(ctx, found.URL)
 }
 
+const largestPicture = 24 << 20
+
 // fetchPlain loads a picture that needs no login.
 func fetchPlain(ctx context.Context, address string) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
@@ -342,5 +344,9 @@ func fetchPlain(ctx context.Context, address string) ([]byte, error) {
 	if answer.StatusCode != http.StatusOK {
 		return nil, errors.New("the picture's server said " + strconv.Itoa(answer.StatusCode))
 	}
-	return io.ReadAll(io.LimitReader(answer.Body, 24<<20))
+	data, err := io.ReadAll(io.LimitReader(answer.Body, largestPicture+1))
+	if err == nil && len(data) > largestPicture {
+		return nil, errors.New("the picture is too large")
+	}
+	return data, err
 }

@@ -88,6 +88,7 @@ import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.share.Incoming
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.parts.Card
+import io.github.ducanhdz208.orbit.ui.parts.Clock
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.LiveOrb
@@ -133,6 +134,7 @@ private fun Sharing(shared: Incoming, shown: Boolean) {
     }
     // Not while it slides away: that would swallow the next step back.
     BackHandler(shown) { close() }
+    if (shown) Clock(palette.dark) // the chat below may be dark where this is not
     // What was being written below must not get what is typed here.
     LaunchedEffect(Unit) {
         focus.clearFocus()

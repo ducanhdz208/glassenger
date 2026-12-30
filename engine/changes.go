@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
@@ -132,8 +133,42 @@ func (e *Engine) alter(info waTypes.MessageInfo, do func(tx *sql.Tx) error) bool
 	return e.told(info, err)
 }
 
-// forgetPictures removes the opened pictures of a message that was taken back.
-func (e *Engine) forgetPictures(chat, id string) {
-	_ = os.Remove(e.pictureFile(chat, id))
-	_ = os.Remove(e.pictureFile(chat, id+thumbMark))
+// place is where a message stands.
+type place struct {
+	chat int64
+	id   string
+}
+
+// partsOf are a message and the other pictures, videos and files that were sent in the same one.
+func partsOf(tx *sql.Tx, chat int64, id string) []place {
+	parts := []place{{chat, id}}
+	rows, err := tx.Query(`SELECT id FROM orbit_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$'`, chat, id)
+	if err != nil {
+		return parts
+	}
+	defer rows.Close()
+	for rows.Next() {
+		part := place{chat: chat}
+		if rows.Scan(&part.id) == nil {
+			parts = append(parts, part)
+		}
+	}
+	return parts
+}
+
+// forgetFiles removes what was fetched of messages that are gone: pictures, voice messages, videos and files.
+func (e *Engine) forgetFiles(gone []place) {
+	for _, p := range gone {
+		chat := strconv.FormatInt(p.chat, 10)
+		for _, file := range []string{e.pictureFile(chat, p.id), e.wholeFile(chat, p.id), e.pictureFile(chat, p.id+thumbMark), e.pictureFile(chat, p.id+replyMark)} {
+			_ = os.Remove(file)
+		}
+	}
+}
+
+// nothingNew takes a chat out of the unread ones when all that was new in it is gone. at is when the latest of it was said.
+func nothingNew(tx *sql.Tx, self, chat, at int64) error {
+	_, err := tx.Exec(`UPDATE orbit_chats SET news = read_to WHERE id = ?1 AND news > read_to AND news - ?2 < ?3
+		AND NOT EXISTS (SELECT 1 FROM orbit_messages WHERE chat = ?1 AND ts > orbit_chats.read_to AND sender <> ?4 AND kind <> ?5)`, chat, at, sameMoment, self, kindInfo)
+	return err
 }

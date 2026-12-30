@@ -28,8 +28,11 @@ type marks struct {
 }
 
 // extras is what came with 1.6.0. It needs the later columns, so it runs after them.
+// An index with a condition is only used by a query in which the same condition stands, and is in nobody's way otherwise.
 const extras = `
 CREATE INDEX IF NOT EXISTS orbit_messages_to_go ON orbit_messages (expires) WHERE expires > 0;
+CREATE INDEX IF NOT EXISTS orbit_messages_waiting ON orbit_messages (chat, ts) WHERE state <> 0;
+CREATE INDEX IF NOT EXISTS orbit_messages_by_sender ON orbit_messages (chat, sender, ts) WHERE ts > 0;
 CREATE TABLE IF NOT EXISTS orbit_delivered (chat INTEGER NOT NULL, person INTEGER NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (chat, person));
 CREATE TABLE IF NOT EXISTS orbit_pins (chat INTEGER NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chat, id));
 CREATE TABLE IF NOT EXISTS orbit_options (poll TEXT NOT NULL, id INTEGER NOT NULL, text TEXT NOT NULL, rank INTEGER NOT NULL, PRIMARY KEY (poll, id));
@@ -117,7 +120,7 @@ func (e *Engine) hearTimer(chat, at int64, set *waMsgApplication.MessageApplicat
 	if set == nil || seconds > longestTimer {
 		return 0, false
 	}
-	since := set.GetEphemeralSettingTimestamp()
+	since := milliseconds(set.GetEphemeralSettingTimestamp())
 	if since <= 0 {
 		since = at
 	}
@@ -205,19 +208,17 @@ func timerWords(seconds int64) string {
 // vanish deletes what has had its time, and comes back when the next one has. Nothing brings it back: put knows how long it lasted.
 func (e *Engine) vanish() {
 	now := time.Now().UnixMilli()
-	type place struct {
-		chat int64
-		id   string
-	}
 	var gone []place
-	rows, err := e.store.db.Query(`SELECT chat, id FROM orbit_messages WHERE expires BETWEEN 1 AND ?`, now)
+	latest := make(map[int64]int64) // of those in each chat
+	rows, err := e.store.db.Query(`SELECT chat, id, ts FROM orbit_messages WHERE expires > 0 AND expires <= ?`, now)
 	if err != nil {
 		return
 	}
 	for rows.Next() {
 		var p place
-		if rows.Scan(&p.chat, &p.id) == nil {
-			gone = append(gone, p)
+		var at int64
+		if rows.Scan(&p.chat, &p.id, &at) == nil {
+			gone, latest[p.chat] = append(gone, p), max(latest[p.chat], at)
 		}
 	}
 	_ = rows.Close()
@@ -231,6 +232,11 @@ func (e *Engine) vanish() {
 					}
 				}
 			}
+			for chat, at := range latest {
+				if err := nothingNew(tx, e.store.self, chat, at); err != nil {
+					return err
+				}
+			}
 			return nil
 		})
 		e.writing.Unlock()
@@ -238,19 +244,14 @@ func (e *Engine) vanish() {
 			e.log.Err(err).Msg("Could not delete what has had its time")
 			return
 		}
-		told := make(map[int64]bool)
-		for _, p := range gone {
-			chat := strconv.FormatInt(p.chat, 10)
-			e.forgetPictures(chat, p.id)
-			if !told[p.chat] {
-				told[p.chat] = true
-				e.listener.Changed("messages", chat)
-			}
+		e.forgetFiles(gone)
+		for chat := range latest {
+			e.listener.Changed("messages", strconv.FormatInt(chat, 10))
 		}
 		e.listener.Changed("chats", "")
 	}
 	var next int64
-	if e.store.db.QueryRow(`SELECT coalesce(min(expires), 0) FROM orbit_messages WHERE expires > ?`, now).Scan(&next) != nil || next == 0 {
+	if e.store.db.QueryRow(`SELECT coalesce(min(expires), 0) FROM orbit_messages WHERE expires > 0 AND expires > ?`, now).Scan(&next) != nil || next == 0 {
 		return
 	}
 	e.lock.Lock()
@@ -264,7 +265,7 @@ func (e *Engine) vanish() {
 // overdue looks whether something should be gone by now: the clock that vanish set stands still while the phone sleeps.
 func (e *Engine) overdue() {
 	var due bool
-	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_messages WHERE expires BETWEEN 1 AND ?)`, time.Now().UnixMilli()).Scan(&due) == nil && due {
+	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_messages WHERE expires > 0 AND expires <= ?)`, time.Now().UnixMilli()).Scan(&due) == nil && due {
 		e.vanish()
 	}
 }

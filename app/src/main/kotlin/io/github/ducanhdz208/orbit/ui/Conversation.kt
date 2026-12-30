@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -27,7 +29,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,6 +96,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -122,8 +128,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import coil3.compose.AsyncImage
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -164,6 +172,7 @@ import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import io.github.ducanhdz208.orbit.ui.parts.rememberFromWindow
 import io.github.ducanhdz208.orbit.ui.parts.rememberNow
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
+import io.github.ducanhdz208.orbit.ui.parts.rememberToday
 import io.github.ducanhdz208.orbit.ui.theme.InBubble
 import io.github.ducanhdz208.orbit.ui.theme.LocalDress
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
@@ -185,13 +194,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What was typed but not sent, for as long as the app lives. */
 private val drafts = HashMap<String, TextFieldState>()
 private val chosenPictures = HashMap<String, SnapshotStateList<Uri>>()
+private val namedPeople = HashMap<String, SnapshotStateList<Mention>>()
 
 private const val PAGE = 60
 
@@ -212,13 +226,14 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val page = rememberLayerBackdrop()
     val list = rememberLazyListState()
     val zone = remember { ZoneId.systemDefault() }
-    val today = LocalDate.now(zone).let { remember(it) { it } } // the same one all day, or every bubble would be drawn anew each time
+    val today = rememberToday(zone)
     // What of the chat a message needs. The rest changes with every word that is said.
     val still = chat.copy(snippet = "", sender = "", mine = false, activity = 0, unread = false, seen = 0, close = 0.0, mutedUntil = 0).let { remember(it) { it } }
 
     var limit by rememberSaveable { mutableIntStateOf(PAGE) }
     val initialMessages = remember(chat.id) { messenger.cachedMessages(chat.id) }
-    val messages by remember(chat.id, limit) { messenger.messages(chat.id, limit) }.collectAsState(initialMessages)
+    // Only while the page is on the screen. Compose goes on without one, and there would be nobody to read what comes.
+    val messages by remember(chat.id, limit) { messenger.messages(chat.id, limit) }.collectAsStateWithLifecycle(initialMessages)
     // The list grows from the bottom up, so the latest line comes first.
     var shown by remember(chat.id) { mutableStateOf(initialMessages?.let { Talk.lines(Talk.once(it), zone, today).asReversed() }.orEmpty()) }
     messages?.let { now -> shown = remember(now, today) { Talk.lines(Talk.once(now), zone, today).asReversed() } }
@@ -230,7 +245,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             animateRows = true
         }
     }
-    val readers by remember(chat.id) { messenger.readers(chat.id) }.collectAsState(remember(chat.id) { messenger.cachedReaders(chat.id) })
+    val readers by remember(chat.id) { messenger.readers(chat.id) }.collectAsStateWithLifecycle(remember(chat.id) { messenger.cachedReaders(chat.id) })
     val info by remember(chat.id) { messenger.info(chat.id) }.collectAsState(ChatInfo())
     val typing by messenger.typing.collectAsStateWithLifecycle()
     val typists by messenger.typists.collectAsStateWithLifecycle()
@@ -270,8 +285,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         }
     }
     DisposableEffect(draftKey) { onDispose { app.keepDraft(draftKey, draft.text.toString()) } }
-    val pickedMentions = remember(chat.id) { mutableStateListOf<Mention>() }
-    val pictures = remember(chat.id) { chosenPictures.getOrPut("$account/${chat.id}") { mutableStateListOf() } }
+    val pickedMentions = remember(chat.id) { namedPeople.getOrPut(draftKey) { mutableStateListOf() } }
+    val pictures = remember(chat.id) { chosenPictures.getOrPut(draftKey) { mutableStateListOf() } }
     val panel = remember(chat.id) { PhotoPanel(scope) }
     val photoEditing = remember(chat.id) { PhotoEditing() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -285,16 +300,16 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val extraLift = { (lift() - barsBottom()).coerceAtLeast(0) }
     val keyboardSettled by remember(density) { derivedStateOf { ime.getBottom(density) > 0 || panel.open } }
     var writing by remember { mutableStateOf(false) }
+    // A step back leaves the message as it was, and not the chat.
+    BackHandler(editing != null) {
+        focus.clearFocus() // the keyboard is down by then, and would come up again for the draft
+        editing = null
+    }
 
     val mentionMembers = remember(info.members, chat) {
         if (info.members.isNotEmpty()) info.members
         else if (!chat.group) listOf(Member(chat.id, chat.title, picture = chat.picture.ifEmpty { chat.spare }))
         else emptyList()
-    }
-
-    // Returning to an already-open chat catches up any messages sent from another device while away.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        scope.launch { messenger.seen(chat.id) }
     }
 
     LaunchedEffect(panel) {
@@ -321,7 +336,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         val editTarget = editing
         if (editTarget != null) {
             editing = null
-            scope.launch {
+            if (text.trim() != editTarget.text.trim()) app.scope.launch(Dispatchers.Main) {
                 messenger.edit(chat.id, editTarget.id, text)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
             }
         } else {
@@ -339,7 +354,12 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
 
     val now by rememberUpdatedState(messages.orEmpty())
     val read by rememberUpdatedState(readers)
-    val carry = remember(still) { Carry(app, still, { now }, { msg, path -> playingVideo = VideoSource(path, msg.mime.ifBlank { "video/mp4" }, msg.name) }) { focus.clearFocus(); deed = it } }
+    val carry = remember(still) { Carry(app, still, { now }, { msg, path ->
+        keyboard?.hide() // it would lie over the video
+        focus.clearFocus()
+        playingVideo = VideoSource(path, msg.mime.ifBlank { "video/mp4" }, msg.name)
+    }) { focus.clearFocus(); deed = it } }
+    DisposableEffect(carry) { onDispose { carry.left = true } }
     DisposableEffect(chat.id) {
         onDispose {
             app.voices.stop()
@@ -367,7 +387,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         }
     }
 
-    val openPhoto = { clicked: Message, resolved: String, origin: Rect -> showGallery(galleryOf(chat.id, messages.orEmpty(), clicked, resolved, origin,
+    val openPhoto = { clicked: Message, resolved: String, origin: () -> Rect -> showGallery(galleryOf(chat.id, messages.orEmpty(), clicked, resolved, origin,
         originCropped = clicked.width > 0 && clicked.height > 0)) }
 
     // A message that somebody wants to see: one that the search has found, or what an answer is about. It may lie far up.
@@ -406,7 +426,12 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     }
 
     val latest = messages?.lastOrNull()
-    LaunchedEffect(latest?.id, chat.unread) { if (latest != null || chat.unread) messenger.seen(chat.id) }
+    // Read is only what somebody looks at. This page outlives that: the app may have been left with the chat open, or be locked. Coming back
+    // asks once more, which also brings what was sent from another device meanwhile.
+    val stage by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val looked = stage.isAtLeast(Lifecycle.State.RESUMED)
+    LaunchedEffect(latest?.id, chat.unread, looked) { if (looked) messenger.seen(chat.id) }
+    ComeBack(list, latest?.id) { goal == null && lit == null }
     LaunchedEffect(latest?.id, isOtherTyping) {
         // Follows new words or typing bubble, unless somebody is reading further up.
         if (goal != null || lit != null) return@LaunchedEffect
@@ -441,7 +466,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
         }
     }
 
-    CompositionLocalProvider(LocalPhotoEditing provides photoEditing, LocalBusy provides busy, LocalHearts provides hearts, LocalPage provides rememberFromWindow(page)) { Box(Modifier.fillMaxSize().onSizeChanged { panel.full = (it.height - status.getTop(density) - with(density) { 8.dp.toPx() }).coerceAtLeast(1f) }) {
+    CompositionLocalProvider(LocalPhotoEditing provides photoEditing, LocalBusy provides busy, LocalHearts provides hearts, LocalPage provides rememberFromWindow(page)) { Box(Modifier.fillMaxSize().pointerInput(Unit) {}.onSizeChanged { panel.full = (it.height - status.getTop(density) - with(density) { 8.dp.toPx() }).coerceAtLeast(1f) }) {
         val navDp = with(density) { bars.getBottom(this).toDp() }
         val topRoomExtra = if (keyboardSettled) with(density) { (lastKeyboard - bars.getBottom(this)).coerceAtLeast(0).toDp() } else 0.dp
         Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {
@@ -496,7 +521,12 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             }
         }
         TopEdge(page, below = 88, full = 0.72f, tint = if (busy) 0.35f else 0.97f)
-        Header(chat, page, { if (panel.open) panel.close(); onBack() }, { if (panel.open) panel.close(); onInfo() })
+        Header(chat, page, { if (panel.open) panel.close(); onBack() }, {
+            if (panel.open) panel.close()
+            keyboard?.hide() // it would stay up over the page about the chat
+            focus.clearFocus()
+            onInfo()
+        })
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 66.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
             CallBar(page)
             PinnedBar(pins, page) { goal = it }
@@ -594,10 +624,10 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
                 keyboard?.show()
             },
             onUnsend = { msg ->
-                scope.launch { messenger.unsend(chat.id, msg.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+                app.scope.launch(Dispatchers.Main) { messenger.unsend(chat.id, msg.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             },
             onDeleteForMe = { msg ->
-                scope.launch { messenger.deleteForMe(chat.id, msg.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+                app.scope.launch(Dispatchers.Main) { messenger.deleteForMe(chat.id, msg.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
             },
             onClose = { menuTarget = null },
             bubble = { held ->
@@ -773,6 +803,40 @@ private fun bubble(mine: Boolean, first: Boolean, last: Boolean): Shape {
 
 private val FACE = 30.dp
 
+/**
+ * Whoever comes back to a chat in which something was said meanwhile wants to see that, however far up they had read before. [latest] is the
+ * latest message, and [free] whether the list has no other way to go.
+ */
+@Composable
+private fun ComeBack(list: LazyListState, latest: String?, free: () -> Boolean) {
+    val newest by rememberUpdatedState(latest)
+    val activity by rememberUpdatedState(LocalActivity.current)
+    var left by rememberSaveable { mutableStateOf<String?>(null) } // the latest one when the page went out of sight
+    var here by remember { mutableStateOf(false) }
+    LifecycleStartEffect(list) {
+        here = true
+        onStopOrDispose {
+            here = false
+            if (activity?.isChangingConfigurations != true) left = newest
+        }
+    }
+    LaunchedEffect(here) {
+        val was = left
+        if (!here || was == null) return@LaunchedEffect
+        // The connection may need a moment to bring it. Whoever moves the list before that has chosen their place.
+        val came = withTimeoutOrNull(COMING) {
+            merge(
+                snapshotFlow { newest }.filter { it != null && it != was }.map { true },
+                list.interactionSource.interactions.filterIsInstance<DragInteraction.Start>().map { false },
+            ).first()
+        }
+        left = null
+        if (came == true && free()) list.scrollToItem(0)
+    }
+}
+
+private const val COMING = 10_000L
+
 /** A glow behind the message that somebody was looking for. */
 @Composable
 private fun Modifier.lit(on: Boolean): Modifier {
@@ -794,7 +858,7 @@ private fun Said(
     mark: String,
     readers: () -> List<Reader>,
     hides: (String) -> Boolean,
-    onPicture: (Message, String, Rect) -> Unit,
+    onPicture: (Message, String, () -> Rect) -> Unit,
     onAgain: () -> Unit,
     onReply: (Message) -> Unit,
     onMenu: (HeldMessage) -> Unit,
@@ -879,7 +943,7 @@ private fun Said(
                 message.carries -> carry.tap(message)
                 message.kind == Message.VIDEO && !address.value.isNullOrEmpty() -> openInMessenger(context, chat) // only its picture is here
                 message.link.isNotEmpty() && message.about.isEmpty() -> openLink(context, message.link)
-                message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else onPicture(message, it, photoBounds.takeUnless { r -> r.isEmpty } ?: bubbleBounds) }
+                message.url.isNotEmpty() -> address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else onPicture(message, it) { photoBounds.takeUnless { r -> r.isEmpty } ?: bubbleBounds } }
                 message.kind == Message.CALL -> timeShown = !timeShown
                 message.kind != Message.TEXT && message.kind != Message.UNSENT -> openInMessenger(context, chat)
                 else -> timeShown = !timeShown
@@ -1063,7 +1127,7 @@ private fun MessageBubbleContent(
     else if (message.kind == Message.LINK || message.kind == Message.CALL || message.kind == Message.PLACE || message.kind == Message.CONTACT) Shared(message, address, shape) else {
         if (message.carries) Carried(carry, chat, message, shape, onMenu)
         else if (message.url.isNotEmpty()) Photo(message, address, shape, photoHidden, onPhotoBounds)
-        if (message.text.isNotEmpty() && !((message.kind == Message.FILE || message.isGif) && message.text == message.name)) Words(message, shape)
+        if (message.text.isNotEmpty() && !((message.kind == Message.FILE || message.isGif) && message.text == message.name)) Words(message, shape, onMenu)
         else if (message.url.isEmpty() && !message.carries) Text(
             message.kind, Modifier.clip(shape).background(if (LocalBusy.current) palette.bubble else palette.fill).padding(horizontal = 14.dp, vertical = 9.dp), Type.subhead, LocalPalette.current.secondary,
         )
@@ -1229,8 +1293,35 @@ private fun Photo(
     }
 }
 
+/** A link takes the finger for itself, and a message may be nothing but one. Held, it is the message that is meant. */
 @Composable
-private fun Words(message: Message, shape: Shape) {
+private fun Modifier.heldAt(links: Boolean, onHold: () -> Unit): Modifier {
+    if (!links) return this
+    val haptics = LocalHapticFeedback.current
+    val hold by rememberUpdatedState(onHold)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (!down.isConsumed) return@awaitEachGesture // beside the links, where the message feels it itself
+            val over = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                do {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                } while (change != null && change.pressed && !change.isConsumed && (change.position - down.position).getDistance() < viewConfiguration.touchSlop)
+            }
+            if (over != null) return@awaitEachGesture
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            hold()
+            // Letting go must not open the link then.
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+}
+
+@Composable
+private fun Words(message: Message, shape: Shape, onMenu: () -> Unit) {
     val palette = LocalPalette.current
     val words = remember(message.text) { withLinksAndMentions(message.text) }
     if (remember(message.text) { Talk.isEmojiOnly(message.text) }) {
@@ -1241,7 +1332,7 @@ private fun Words(message: Message, shape: Shape) {
     val surface = if (message.mine) Modifier.clip(shape).ownBubble() else Modifier.clip(shape).theirBubble()
     BasicText(
         words,
-        surface.padding(horizontal = 14.dp, vertical = 9.dp),
+        surface.heldAt(links = remember(words) { words.hasLinkAnnotations(0, words.length) }, onMenu).padding(horizontal = 14.dp, vertical = 9.dp),
         style = Type.message.copy(color = if (message.mine) ownWords.second else palette.ink),
     )
 }

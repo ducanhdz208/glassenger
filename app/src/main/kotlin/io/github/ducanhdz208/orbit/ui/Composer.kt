@@ -3,6 +3,7 @@ package io.github.ducanhdz208.orbit.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts.CaptureVideo
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.expandHorizontally
@@ -74,8 +75,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.ContentScale
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import coil3.compose.AsyncImage
 import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.ui.parts.StaysLit
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Measure
@@ -133,6 +137,15 @@ internal fun Composer(
     val scope = rememberCoroutineScope()
     val recorder = remember(chat.id) { VoiceRecorder(context, scope) }
     DisposableEffect(chat.id) { onDispose { recorder.cancel() } }
+    // Out of sight Android gives an app nothing but silence.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { recorder.pause() }
+    // Nobody loses what was said by a step back alone. The next one throws it away.
+    BackHandler(recorder.recording) { if (recorder.paused) recorder.cancel() else recorder.pause() }
+    StaysLit { app.voices.playing || recorder.playing || recorder.recording && !recorder.paused }
+    fun record() {
+        app.voices.pause() // or it would be heard in the new one
+        if (!recorder.start()) Toast.makeText(context, "Could not start recording", Toast.LENGTH_SHORT).show()
+    }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var pendingCameraFile by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
@@ -197,15 +210,11 @@ internal fun Composer(
         if (granted) launchFilm() else Toast.makeText(context, "Camera permission is needed to film", Toast.LENGTH_SHORT).show()
     }
     val askMic = rememberLauncherForActivityResult(RequestPermission()) { granted ->
-        if (granted) {
-            if (!recorder.start()) Toast.makeText(context, "Could not start recording", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(context, "Microphone permission is needed to record voice", Toast.LENGTH_SHORT).show()
-        }
+        if (granted) record() else Toast.makeText(context, "Microphone permission is needed to record voice", Toast.LENGTH_SHORT).show()
     }
     val ready by remember(draft, pictures, editing) { derivedStateOf { draft.text.isNotBlank() || (editing == null && pictures.isNotEmpty()) } }
-    val activeMention by remember(draft, editing) {
-        derivedStateOf { if (editing != null) null else Mentions.active(draft.text, draft.selection.end) }
+    val activeMention by remember(draft, editing, pickedMentions) {
+        derivedStateOf { if (editing != null) null else Mentions.active(draft.text, draft.selection.end, pickedMentions) }
     }
     val candidates by remember(activeMention, mentionMembers, chat.group) {
         derivedStateOf {
@@ -360,14 +369,14 @@ internal fun Composer(
                                         if (kind == "image/gif" || kind == "image/webp" || pictures.size >= MOST_PICTURES) onMedia(uri) else pictures += uri
                                         true
                                     }
-                                }
-                                .padding(start = if (editing == null) 14.dp else 18.dp, end = 6.dp).padding(vertical = 14.dp),
+                                },
                             textStyle = Type.message.copy(color = palette.ink),
                             cursorBrush = SolidColor(LocalTint.current.voice(palette.dark)),
                             lineLimits = TextFieldLineLimits.MultiLine(1, 6),
                             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
                             decorator = { field ->
-                                Box(contentAlignment = Alignment.CenterStart) {
+                                // The room around the words belongs to the field, or a tap there would do nothing.
+                                Box(Modifier.padding(start = if (editing == null) 14.dp else 18.dp, end = 6.dp).padding(vertical = 14.dp), Alignment.CenterStart) {
                                     if (draft.text.isEmpty()) Text(if (editing != null) "Edit message" else "Message", style = Type.message, color = palette.secondary, maxLines = 1)
                                     field()
                                 }
@@ -381,11 +390,8 @@ internal fun Composer(
                                 Modifier.align(Alignment.Bottom).size(40.dp, 54.dp)
                                     .clickable(null, null, role = Role.Button) {
                                         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                            if (!recorder.start()) Toast.makeText(context, "Could not start recording", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            askMic.launch(Manifest.permission.RECORD_AUDIO)
-                                        }
+                                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
+                                        else askMic.launch(Manifest.permission.RECORD_AUDIO)
                                     }
                                     .semantics { contentDescription = "Record voice message" },
                                 Alignment.Center,

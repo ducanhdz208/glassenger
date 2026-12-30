@@ -111,6 +111,7 @@ func (e *Engine) Again(chat, id string) error {
 		return err
 	}
 	e.listener.Changed("messages", chat)
+	e.listener.Changed("chats", "")
 	kind, _ := e.store.chatType(m.Chat)
 	go e.guard("sending", func() { e.deliver(m, kind) })
 	return nil
@@ -133,10 +134,11 @@ func (e *Engine) meet(id int64) {
 }
 
 const (
-	turnTakes  = 12 * time.Second // for the text before
-	sendWithin = time.Minute      // a text, with the time that a phone needs to find its network again
-	answerIn   = 10 * time.Second // an encrypted message that nobody confirms for so long went into a dead line
+	turnTakes = 12 * time.Second // for the text before
+	answerIn  = 10 * time.Second // an encrypted message that nobody confirms for so long went into a dead line
 )
+
+var sendWithin = time.Minute // a text, with the time that a phone needs to find its network again
 
 func (e *Engine) deliver(m message, kind table.ThreadType) {
 	begun := time.Now()
@@ -171,6 +173,7 @@ func (e *Engine) deliver(m message, kind table.ThreadType) {
 		e.log.Err(err).Msg("Could not store how the sending went")
 	}
 	e.listener.Changed("messages", strconv.FormatInt(m.Chat, 10))
+	e.listener.Changed("chats", "") // it shows how far the latest message has come
 }
 
 func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadType) (string, error) {
@@ -294,10 +297,7 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 			},
 		},
 	}
-	meta := &waMsgApplication.MessageApplication_Metadata{}
-	if set := e.timerOf(m.Chat); set != nil {
-		meta.Ephemeral = set
-	}
+	meta := e.lasts(m.Chat)
 	if m.Forwarded {
 		meta.IsForwarded, meta.ForwardingScore = proto.Bool(true), proto.Uint32(1)
 	}
@@ -353,15 +353,21 @@ func (e *Engine) tellSeen(chat, fbKey, latest int64, kind table.ThreadType, unre
 	if client == nil || key == 0 || discreet && !kind.IsWhatsApp() || client.WaitUntilCanSendMessages(ctx, 15*time.Second) != nil {
 		return
 	}
-	// Encrypted messages carry whole seconds, Facebook's own list counts in thousandths.
-	if kind.IsWhatsApp() && latest%1000 == 0 {
-		latest += 999
-	}
+	latest = wholeSecond(kind, latest)
 	if _, err := client.ExecuteTasks(ctx, &socket.ThreadMarkReadTask{ThreadId: key, LastReadWatermarkTs: latest, SyncGroup: group}); err != nil {
 		e.log.Err(err).Msg("Could not mark a chat as read")
 		return
 	}
 	e.toldFacebook(chat, latest)
+}
+
+// wholeSecond is up to where Facebook is told that a chat was read. Encrypted messages carry whole seconds, and those of one second are only
+// set apart here, see moment. Facebook's own list counts in thousandths, and would keep the chat unread for the rest of the second.
+func wholeSecond(kind table.ThreadType, at int64) int64 {
+	if kind.IsWhatsApp() && at > 0 {
+		return at - at%1000 + 999
+	}
+	return at
 }
 
 // Older asks for what came before the oldest stored message. It arrives like any other news.

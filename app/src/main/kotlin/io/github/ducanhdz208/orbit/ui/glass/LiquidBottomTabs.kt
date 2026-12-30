@@ -72,6 +72,7 @@ fun LiquidBottomTabs(
     height: Dp = 64.dp,
     containerColor: Color = LocalPalette.current.glass.copy(alpha = 0.42f),
     onRest: (index: Int) -> Unit = {}, // the pill lies still on the tab that was chosen
+    onTap: (index: Int) -> Unit = {}, // at once, and also for the tab that is shown already
     content: @Composable RowScope.() -> Unit
 ) {
     val palette = LocalPalette.current
@@ -80,6 +81,7 @@ fun LiquidBottomTabs(
     val share = height / 64.dp // the light bends as much as the bar is high
     val told by rememberUpdatedState(onTabSelected)
     val rests by rememberUpdatedState(onRest)
+    val taps by rememberUpdatedState(onTap)
 
     val tabsBackdrop = rememberLayerBackdrop()
 
@@ -164,7 +166,11 @@ fun LiquidBottomTabs(
                     dampedDragAnimation.press()
                     dampedDragAnimation.updateValue(places.tabAt(from).toFloat())
                 },
-                onDragEnd = { up -> letGo(places.tabAt(up.position.x)) },
+                onDragEnd = { up ->
+                    val index = places.tabAt(up.position.x)
+                    taps(index)
+                    letGo(index)
+                },
                 // Android took the finger away, for example to go to the home screen. Nothing was chosen.
                 onDragCancel = { letGo(currentIndex) }
             ) { change, dragAmount ->

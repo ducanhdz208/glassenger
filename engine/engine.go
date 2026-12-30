@@ -84,6 +84,7 @@ type Engine struct {
 	joining     sync.Mutex // one encrypted line at a time: with two, Facebook ends the first
 	barred      bool       // Facebook has closed the encrypted line for good
 	secretSince time.Time  // when the encrypted line came up, and how often it was closed since it last held for long
+	calls       []rung     // that were heard of lately, so that none rings twice
 	secretTries int
 	nudged      time.Time
 	redialed    time.Time
@@ -108,6 +109,8 @@ type Engine struct {
 	unwelcome  bool            // Facebook refused to tell who is there
 	typists    map[int64]int64 // chat -> sender currently typing
 
+	saying    sync.Mutex              // whether somebody looks at the app, see appState
+	greeting  sync.Mutex              // the same on the encrypted line
 	unlocking sync.Mutex              // one PIN at a time: Messenger counts the tries
 	meeting   sync.Mutex              // see kindOf
 	turns     map[int64]chan struct{} // of the last text that is on its way in each chat, see inTurn
@@ -154,10 +157,11 @@ func Open(dir string, listener Listener) (*Engine, error) {
 		s.shut()
 		return nil, fmt.Errorf("could not prepare the keys: %w", err)
 	}
-	if err = s.tidyOnce(); err != nil {
-		return nil, err
+	if err = s.tidyOnce(); err == nil {
+		err = s.interrupted()
 	}
-	if err = s.interrupted(); err != nil {
+	if err != nil {
+		s.shut()
 		return nil, err
 	}
 	e := &Engine{listener: listener, store: s, devices: devices, log: log, lines: lines, now: status{State: StateOff}, askNow: make(chan struct{}, 1), hurry: make(chan struct{}, 1), session: rand.Int64N(1 << 52)}
@@ -194,11 +198,13 @@ func (e *Engine) Stop() {
 	e.lock.Lock()
 	stop, client, secret, live := e.stop, e.client, e.secret, e.live
 	e.stop, e.client, e.secret, e.live, e.unwatch, e.typists = nil, nil, nil, nil, nil, nil
+	if stop != nil {
+		stop() // under the lock: whoever wants to begin a line looks there whether it was ended
+	}
 	e.lock.Unlock()
 	if stop == nil {
 		return
 	}
-	stop()
 	if client != nil {
 		client.SetEventHandler(nil)
 		client.Disconnect()
@@ -363,7 +369,7 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 // take stores a table and spreads the word. It gives back the chats in which something changed.
 func (e *Engine) take(news *table.LSTable) map[int64]bool {
 	e.writing.Lock()
-	changed, written, err := e.store.apply(news)
+	changed, gone, written, err := e.store.apply(news)
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not store news")
@@ -371,6 +377,8 @@ func (e *Engine) take(news *table.LSTable) map[int64]bool {
 	} else if !written { // most answers only confirm something
 		return nil
 	}
+	e.forgetFiles(gone)
+	e.haveSpoken(news)
 	for chat := range changed {
 		e.listener.Changed("messages", strconv.FormatInt(chat, 10))
 	}
@@ -501,14 +509,24 @@ func (e *Engine) Forget() error {
 	}
 	e.store.self = 0
 	_ = os.RemoveAll(e.pictures)
-	err := e.store.write(func(tx *sql.Tx) error {
-		for _, name := range []string{"chats", "keys", "people", "members", "messages", "media", "reactions", "named", "reads", "tray", "themes", "changes", "notes", "gone", "holes"} {
-			if _, err := tx.Exec("DELETE FROM orbit_" + name); err != nil {
-				return err
+	names, err := e.store.tables()
+	if err == nil {
+		err = e.store.write(func(tx *sql.Tx) error {
+			for _, name := range names {
+				if _, err := tx.Exec("DELETE FROM " + name); err != nil {
+					return err
+				}
 			}
-		}
-		return nil
-	})
+			return nil
+		})
+	}
+	// What was asked for already would not be asked for again by the next login.
+	for _, known := range []*sync.Map{&e.visited, &e.caughtUp, &e.seenAgain, &e.lost, &e.askedFor, &e.finds, &e.lookedInto, &e.reached} {
+		known.Clear()
+	}
+	e.store.closeLock.Lock()
+	e.store.close = closeness{}
+	e.store.closeLock.Unlock()
 	e.lock.Lock()
 	e.jar, e.present = nil, nil
 	e.now.History = HistoryUnknown

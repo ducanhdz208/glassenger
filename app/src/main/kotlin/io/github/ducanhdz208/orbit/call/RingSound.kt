@@ -52,9 +52,10 @@ class RingSound(private val context: Context) {
         }
     }
 
-    fun plan(): Ringing = Ringing.of(
+    /** [alone] is whether it is only Orbit's own last call for which the phone may still be set. */
+    fun plan(alone: Boolean = false): Ringing = Ringing.of(
         audio.ringerMode, context.getSystemService(NotificationManager::class.java).currentInterruptionFilter,
-        talking = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION,
+        talking = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION && !alone,
     )
 
     /** Rings until [end], or for [longest]. Returns what came of it, for the technical log. */

@@ -14,6 +14,7 @@ class LinksTest {
         assertEquals(listOf("https://www.example.com"), targets("www.example.com, please"))
         assertEquals(listOf("https://example.com/places"), targets("on example.com/places!"))
         assertEquals(listOf("https://a.example.com", "https://example.vn"), targets("a.example.com or example.vn"))
+        assertEquals(listOf("https://example.com/A"), targets("Https://example.com/A"))
     }
 
     @Test

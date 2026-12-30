@@ -125,7 +125,7 @@ object CallPage {
             "if(!met){met=true;s.send(new Uint8Array([15,0,0,2,0,0,123,125]));return}" +
             "var b=new Uint8Array(e.data),t='';b.forEach(function(c){t+=String.fromCharCode(c)});" +
             "if(b[0]!==13||t.indexOf('$peer')<0||t.indexOf('a=group:BUNDLE')<0)return;" +
-            "window.heard=btoa(t.slice(0,7)+String.fromCharCode(b[7]&127)+t.slice(8));s.close()}})()</script>"
+            "window.heard=btoa(t.slice(0,7)+String.fromCharCode(b[7]&127)+t.slice(8));s.close();try{orbitStir.stir()}catch(e){}}})()</script>"
     }
 
     const val HEARD = "window.heard||''"
@@ -177,9 +177,10 @@ object CallPage {
         }
         if (ring) return Reading(was, login = page.optBoolean("login"), rings = page.optBoolean("rings"), sight = sight(page), known = true)
         val muted = page.optBoolean("muted")
-        val reason = reason(page.optString("text"))
+        val text = page.optString("text")
+        val reason = reason(text)
         // Not every page offers to call again.
-        val unheard = was == Phase.CALLING && reason != null && !page.optBoolean("end") && !page.optBoolean("on")
+        val unheard = !page.optBoolean("end") && !page.optBoolean("on") && (was == Phase.CALLING && reason != null || (was == Phase.CALLING || was == Phase.TALKING) && SAYS_OVER.containsMatchIn(text))
         if (was == Phase.ENDED || page.optBoolean("redial") || unheard) return Reading(Phase.ENDED, muted = muted, reason = reason ?: UNSTARTED.takeIf { was == Phase.OPENING }, known = true)
         val start = page.optBoolean("start")
         // A connection that stands is a call, whatever the button to end it is called.
@@ -247,6 +248,8 @@ object CallPage {
 
     fun hints(text: String): List<String> = text.replace('\u2019', '\'').let { said -> HINTS.filter { it.second.containsMatchIn(said) }.map { it.first } }
 
+    private val SAYS_OVER = Regex("call (has )?ended|cuộc gọi đã kết thúc", RegexOption.IGNORE_CASE)
+
     private val REACT = Regex("react(?:js\\.org| error).{0,40}?(\\d{2,4})", RegexOption.IGNORE_CASE)
     private val POLICY = Regex("policy violation: ?([a-z-]{3,30})", RegexOption.IGNORE_CASE)
     private val POLICIES = listOf("microphone", "camera", "autoplay", "unload", "compute-pressure", "display-capture", "speaker-selection", "bluetooth", "storage-access", "encrypted-media", "local-network-access")
@@ -308,6 +311,7 @@ object CallPage {
     /** Why a call is over, where Orbit makes a difference between them. */
     const val OVER = "Call ended"
     const val UNHEARD = "No answer"
+    const val DECLINED = "Call declined"
     const val BUSY = "In another call"
     const val LOST = "The connection was lost"
     const val FAILED = "Could not connect"
@@ -317,12 +321,28 @@ object CallPage {
     const val DEAF = "Orbit needs the microphone for calls"
     const val SHUT = "$DEAF. You can allow it in the phone's settings"
 
+    /** How a call ended, in words, and whether the screen goes at once: there is nothing to read or to decide. */
+    data class Ending(val why: String, val brief: Boolean)
+
+    /**
+     * What becomes of the screen when the other side, or Facebook, ended the call for [reason]. [rang] is how long one's own call rang over there.
+     * Facebook lets it ring for about a minute, so whoever ended it much sooner said no, and wants no screen that asks whether to try again.
+     */
+    fun ending(reason: String?, incoming: Boolean, talked: Boolean, rang: Long): Ending = when {
+        incoming && reason != UNSTARTED || talked -> Ending(OVER, brief = true)
+        reason == UNHEARD || reason == DECLINED -> if (rang < PATIENT) Ending(reason, brief = true) else Ending(UNHEARD, brief = false)
+        else -> Ending(reason ?: OVER, brief = reason == null)
+    }
+
+    private const val PATIENT = 40_000L
+
     /** Whether the person is offered to call once more. Not when nothing went wrong, not after a no from Facebook or when it wants something first, and not where it would only fail again. */
-    fun mayRepeat(incoming: Boolean, why: String): Boolean = !incoming && why !in listOf(OVER, CHECK, REFUSED, SHUT)
+    fun mayRepeat(incoming: Boolean, why: String): Boolean = !incoming && why !in listOf(OVER, DECLINED, CHECK, REFUSED, SHUT)
 
     private fun reason(text: String): String? = text.lines().map { it.trim().replace('\u2019', '\'') }.firstNotNullOfOrNull {
         when {
             it.equals("No answer", true) || it.equals("Không trả lời", true) || it.contains("didn't answer", true) -> UNHEARD
+            it.contains("declined", true) || it.contains("đã từ chối", true) || it.contains("từ chối cuộc gọi", true) -> DECLINED
             it.contains("in another call", true) || it.contains("trong cuộc gọi khác", true) || it.contains("đang bận", true) || it.contains("on another call", true) -> BUSY
             else -> null
         }

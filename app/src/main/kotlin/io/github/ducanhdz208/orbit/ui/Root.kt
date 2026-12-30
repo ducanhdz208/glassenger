@@ -2,7 +2,6 @@
 
 package io.github.ducanhdz208.orbit.ui
 
-import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -38,10 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,11 +55,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -70,6 +69,7 @@ import io.github.ducanhdz208.orbit.core.Crowd
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
+import io.github.ducanhdz208.orbit.ui.parts.Clock
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Lift
@@ -116,11 +116,7 @@ fun Root() {
     val settings by app.settings.state.collectAsStateWithLifecycle()
     Repainting { GlowTheme(settings.look, settings.light.isDark()) {
         // The clock and the battery have to be read on the ground of this theme, whatever the phone's own is.
-        val dark = LocalPalette.current.dark
-        val view = LocalView.current
-        SideEffect {
-            (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark } }
-        }
+        Clock(LocalPalette.current.dark)
         val seat by app.accounts.seat.collectAsStateWithLifecycle()
         val wanted by app.wanted.collectAsStateWithLifecycle()
         LaunchedEffect(wanted) { wanted?.let { if (it.account != seat.key) app.accounts.show(it.account) } }
@@ -166,6 +162,8 @@ private fun Pages(account: String) {
     val showGallery = remember(gallery) { gallery::open }
     val hiddenPhotoKey = gallery.hiddenKey
 
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
     val wanted by app.wanted.collectAsStateWithLifecycle()
     LaunchedEffect(wanted) {
         wanted?.takeIf { it.account == account }?.let {
@@ -174,6 +172,12 @@ private fun Pages(account: String) {
             note = null
             held = null
             sheet = null
+            naming = null
+            gallery.close(flyBack = false)
+            app.bell.setup.value = false
+            // What is typed now would still go into the search, or into whatever else was being written.
+            keyboard?.hide()
+            focus.clearFocus()
             flying = it.chat
             open = it.chat
             app.wanted.value = null
@@ -185,7 +189,11 @@ private fun Pages(account: String) {
         onDispose { app.bell.open.value = null }
     }
     // There may be no chat yet with somebody from the row of people.
-    fun chatOf(id: String) = chats?.firstOrNull { it.id == id } ?: friends.firstOrNull { it.id == id }?.let(Crowd::asChat) ?: met?.takeIf { it.id == id } ?: Chat(id)
+    fun known(id: String) = chats?.firstOrNull { it.id == id } ?: friends.firstOrNull { it.id == id }?.let(Crowd::asChat) ?: met?.takeIf { it.id == id }
+    // Nor is one that was put away in a list, and once Android has ended Orbit nobody was met any more.
+    val lost = open?.takeIf { chats != null && known(it) == null }
+    val away by produceState<Chat?>(null, lost) { value = lost?.let { id -> app.messenger.aside().firstOrNull { it.id == id } } }
+    fun chatOf(id: String) = known(id) ?: away?.takeIf { it.id == id } ?: Chat(id)
     LaunchedEffect(open) {
         if (motion.currentState != open || motion.targetState != open) motion.animateTo(open)
     }

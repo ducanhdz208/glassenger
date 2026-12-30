@@ -111,7 +111,9 @@ class VoiceRecorder(private val context: Context, private val scope: CoroutineSc
         elapsedMs = before
     }
 
+    /** Rests, also from being listened to. */
     fun pause() {
+        hush()
         if (!recording || paused) return
         end()
         paused = true

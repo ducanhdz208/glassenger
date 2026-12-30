@@ -1,6 +1,5 @@
 package io.github.ducanhdz208.orbit.ui
 
-import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -71,9 +70,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -119,7 +116,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -130,7 +126,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
-import androidx.core.view.WindowCompat
 import io.github.ducanhdz208.orbit.core.Frame
 import io.github.ducanhdz208.orbit.core.Lens
 import io.github.ducanhdz208.orbit.core.Shape
@@ -143,7 +138,7 @@ import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
-import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
+import io.github.ducanhdz208.orbit.ui.parts.Clock
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.plainPalette
 import kotlinx.coroutines.CoroutineStart
@@ -240,21 +235,7 @@ fun PhotoEditor(photo: Uri, from: () -> Frame?, onDone: (Uri) -> Unit, onClose: 
             onClose()
         }
     }
-    // The clock and the battery are white on the black page.
-    val view = LocalView.current
-    val dark = LocalPalette.current.dark
-    val light by rememberUpdatedState(!dark)
-    val bars = remember(view) { (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) } }
-    SideEffect {
-        bars?.isAppearanceLightStatusBars = closing && !dark
-        bars?.isAppearanceLightNavigationBars = closing && !dark
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            bars?.isAppearanceLightStatusBars = light
-            bars?.isAppearanceLightNavigationBars = light
-        }
-    }
+    if (!closing) Clock(night = true)
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} }) {
         val ready = opened
         if (ready == null) BackHandler { onClose() } else Desk(photo, ready, from, pickEmoji, onDone, { closing = true }, onClose)
@@ -343,15 +324,17 @@ private fun BoxScope.Desk(
     val look = remember { context.orbit.settings.state.value.look }
     val accent = remember(look) { plainPalette(look, dark = true) }
 
-    // Where the photo may lie: between the buttons at the top and the tools at the bottom.
+    // Where the photo may lie: between the buttons at the top and the tools at the bottom. On a phone that lies on its side there is little
+    // height and much width, so there it stands between the buttons and not below them.
     val edges = WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.statusBars)
     val layout = LocalLayoutDirection.current
     val wide = constraints.maxWidth.toFloat()
     val high = constraints.maxHeight.toFloat()
     val stageOf: (Tool?) -> Frame = { tool ->
         with(density) {
-            val side = 8.dp.toPx()
-            val top = edges.getTop(this) + 68.dp.toPx()
+            val lies = wide > high
+            val side = (if (lies) 124 else 8).dp.toPx()
+            val top = edges.getTop(this) + (if (lies) 8 else 68).dp.toPx()
             val bottom = high - edges.getBottom(this) - (TOOLS + if (tool != null) OPTIONS else 8).dp.toPx()
             Frame(edges.getLeft(this, layout) + side, top, wide - edges.getRight(this, layout) - side, max(bottom, top + 100f))
         }

@@ -51,5 +51,5 @@ private class PretendCarrier(video: Boolean) : CallCarrier {
         else -> Unit
     }
     override fun stop() = main.removeCallbacksAndMessages(null)
-    override fun close(then: () -> Unit) = then()
+    override fun close(last: Boolean) = Unit
 }

@@ -70,9 +70,13 @@ func (e *Engine) secretRead(news *events.Receipt) {
 		}
 		if upTo == 0 {
 			return nil // about messages that are not here
+		}
+		healed, err := wasSent(tx, e.store.self, chat, news.MessageIDs)
+		if err != nil {
+			return err
 		} else if got {
-			var err error
 			fresh, err = hasReceived(tx, chat, person, upTo)
+			fresh = fresh || healed
 			return err
 		}
 		return hasRead(tx, chat, person, upTo)
@@ -88,14 +92,34 @@ func (e *Engine) secretRead(news *events.Receipt) {
 	e.listener.Changed("chats", "")
 }
 
+// wasSent corrects own messages of which only the answer got lost, or that were on their way when the app was closed: somebody has them.
+func wasSent(tx *sql.Tx, self, chat int64, ids []waTypes.MessageID) (healed bool, err error) {
+	for _, id := range ids {
+		done, err := tx.Exec(`UPDATE orbit_messages SET state = ? WHERE chat = ? AND id = ? AND sender = ? AND state <> ?`, stateSent, chat, id, self, stateSent)
+		if err != nil {
+			return false, err
+		}
+		if rows, _ := done.RowsAffected(); rows > 0 {
+			healed = true
+		}
+	}
+	return healed, nil
+}
+
+// speakers begins a query about everybody who has said something in the chat ?1. It jumps from one to the next, for there may be tens of
+// thousands of messages, and few people.
+const speakers = `WITH RECURSIVE speakers (person) AS (
+	SELECT min(sender) FROM orbit_messages WHERE chat = ?1 AND ts > 0
+	UNION ALL SELECT (SELECT min(sender) FROM orbit_messages WHERE chat = ?1 AND ts > 0 AND sender > person) FROM speakers WHERE person IS NOT NULL)`
+
 // Readers tells as JSON how far everybody else has read a chat, and how far it has reached them. Who has said something has read what
 // stood before it.
 func (e *Engine) Readers(chat string) (string, error) {
-	rows, err := e.store.db.Query(`
+	rows, err := e.store.db.Query(speakers+`
 		SELECT r.person, max(r.upto), max(r.got), coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '') FROM (
 			SELECT person, upto, upto AS got FROM orbit_reads WHERE chat = ?1
 			UNION ALL SELECT person, 0, upto FROM orbit_delivered WHERE chat = ?1
-			UNION ALL SELECT sender, max(ts), max(ts) FROM orbit_messages WHERE chat = ?1 AND kind <> ?3 GROUP BY sender
+			UNION ALL SELECT person, at, at FROM (SELECT person, (SELECT max(ts) FROM orbit_messages WHERE chat = ?1 AND ts > 0 AND sender = speakers.person AND kind <> ?3) AS at FROM speakers) WHERE at > 0
 		) r LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = ?1 AND n.person = r.person
 		WHERE r.person NOT IN (0, ?2) GROUP BY r.person ORDER BY 2 DESC, 1`, number(chat), e.store.self, kindInfo)
 	if err != nil {

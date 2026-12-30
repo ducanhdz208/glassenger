@@ -28,8 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -40,7 +39,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +49,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -62,6 +59,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -361,6 +360,8 @@ private fun MessageMenuBody(
             val s = RoundedRectangle(28.dp)
             // As it was when the menu came: the word must not change while it goes.
             val isPinned = remember(kept.key, visible) { pinned(kept) }
+            // What cannot be taken back lies beside the rest, so the first tap only asks.
+            var sure by remember(kept.key, visible) { mutableStateOf("") }
             val choices = buildList {
                 if (canReact) add(Choice(Icons.Reply, "Reply") { onReply(kept) })
                 if (canCopy) add(Choice(Icons.Copy, "Copy") { onCopy(kept) })
@@ -377,7 +378,9 @@ private fun MessageMenuBody(
             val across = if (choices.size <= 5) choices.size else (choices.size + 1) / 2
             Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().pane(under, s).padding(horizontal = 8.dp, vertical = 10.dp), Arrangement.spacedBy(4.dp)) {
                 for (row in choices.chunked(across)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
-                    for (one in row) ActionTile(one.icon, one.label, one.danger) { onClose(); one.act() }
+                    for (one in row) ActionTile(one.icon, if (one.label == sure) "Tap again" else one.label, one.danger) {
+                        if (one.danger && sure != one.label) sure = one.label else { onClose(); one.act() }
+                    }
                     repeat(across - row.size) { Box(Modifier.weight(1f)) }
                 }
             }
@@ -412,7 +415,7 @@ fun ForwardSheet(
 ) {
     val app = LocalContext.current.orbit
     val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
     val chats by app.messenger.chats.collectAsStateWithLifecycle()
     val target = remember { mutableStateOf(message) }.apply { if (message != null) value = message }.value
     val sent = remember(target?.id) { mutableStateMapOf<String, String>() } // chatId -> "sending" | "sent" | error
@@ -427,16 +430,8 @@ fun ForwardSheet(
         ) {
             Text("Forward to", Modifier.padding(horizontal = 20.dp), Type.headline)
             Box(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedRectangle(18.dp)).background(palette.fill).padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
-                if (query.text.isEmpty()) Text("Search chats", color = palette.secondary, maxLines = 1)
-                BasicTextField(
-                    query, Modifier.fillMaxWidth(),
-                    textStyle = Type.body.copy(color = palette.ink),
-                    cursorBrush = SolidColor(palette.control),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                )
-            }
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedRectangle(18.dp)).background(palette.fill).padding(horizontal = 14.dp),
+            ) { OneLine(query, "Search chats", options = KeyboardOptions(KeyboardCapitalization.Words, autoCorrectEnabled = false, imeAction = ImeAction.Search)) { keyboard?.hide() } }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
                 items(found, { it.id }) { chat ->
                     val status = sent[chat.id]

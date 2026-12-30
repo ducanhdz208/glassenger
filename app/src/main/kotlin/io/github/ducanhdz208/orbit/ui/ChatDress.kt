@@ -1,23 +1,19 @@
 package io.github.ducanhdz208.orbit.ui
 
-import android.app.Activity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.MessengerTheme
 import io.github.ducanhdz208.orbit.core.Scene
 import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.parts.Clock
 import io.github.ducanhdz208.orbit.ui.parts.LocalRepaint
 import io.github.ducanhdz208.orbit.ui.theme.DressedTheme
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
@@ -46,10 +42,7 @@ fun ChatDress(chat: Chat, covered: Boolean, content: @Composable () -> Unit) {
     val dress = rememberDress(chat, gently = !covered)
     // A theme can be dark although the app is not. The clock has to be read on it all the same.
     val dark = LocalPalette.current.dark
-    val view = LocalView.current
-    val clock = { night: Boolean -> (view.context as? Activity)?.window?.let { window -> WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !night; isAppearanceLightNavigationBars = !night } } }
-    SideEffect { clock(if (covered) dark else dress.night) }
-    DisposableEffect(dark) { onDispose { clock(dark) } }
+    Clock(if (covered) dark else dress.night)
     DressedTheme(dress, content = content)
 }
 

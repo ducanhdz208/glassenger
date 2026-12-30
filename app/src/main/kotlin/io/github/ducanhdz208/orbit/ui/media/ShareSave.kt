@@ -32,13 +32,15 @@ suspend fun saveMediaToDevice(context: Context, address: String, mime: String, d
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val dest = resolver.insert(collection, values) ?: return@runCatching false
-            openAddressStream(context, address)?.use { input ->
-                resolver.openOutputStream(dest)?.use { out -> input.copyTo(out) } ?: return@runCatching false
-            } ?: return@runCatching false
-            values.clear()
-            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-            resolver.update(dest, values, null, null)
-            true
+            val written = runCatching { openAddressStream(context, address)?.use { input -> resolver.openOutputStream(dest)?.use { input.copyTo(it) } } }.getOrNull() != null
+            if (written) {
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(dest, values, null, null)
+            } else {
+                resolver.delete(dest, null, null) // or a half picture stays on the phone that no gallery shows
+            }
+            written
         }.getOrDefault(false)
     }
     withContext(Dispatchers.Main) {

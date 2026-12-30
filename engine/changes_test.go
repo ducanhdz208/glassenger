@@ -79,8 +79,8 @@ func TestWhatComesBeforeItsMessageWaitsForIt(t *testing.T) {
 	e.takeSecret(revoke("2", tuan, withMai, "11")) // not his, as will turn out
 	e.takeSecret(encrypted("3", mai, withMai, 9, rewording("12", "latest", 9002)))
 	e.takeSecret(encrypted("4", mai, withMai, 9, rewording("12", "earlier", 9001)))
-	for id, text := range map[string]string{"10": "oops", "11": "stays", "12": "first"} {
-		e.takeSecret(encrypted(id, mai, withMai, 8, words(text)))
+	for _, one := range [][2]string{{"10", "oops"}, {"11", "stays"}, {"12", "first"}} {
+		e.takeSecret(encrypted(one[0], mai, withMai, 8, words(one[1])))
 	}
 	// The backup still has the first words.
 	old, _ := fromArchive(&securehistory.DecryptedMessage{Message: packed(t, "10", mai, 8000, content(words("oops")))}, mai)
@@ -109,11 +109,11 @@ func TestAnswersToNotesAndStories(t *testing.T) {
 		}},
 	}}, 2)
 	preview := photo(t, []byte("key")).GetImageMessage().GetImage()
-	for id, card := range map[string]*waArmadilloXMA.ExtendedContentMessage{
-		"1": {TargetType: waArmadilloXMA.ExtendedContentMessage_FB_STORY_REPLY.Enum(), AssociatedMessage: outer, Previews: []*waCommon.SubProtocol{preview}, Ctas: []*waArmadilloXMA.ExtendedContentMessage_CTA{{NativeURL: proto.String("https://www.facebook.com/stories/1")}}},
-		"2": {TargetType: waArmadilloXMA.ExtendedContentMessage_MSG_NOTE_REPLY.Enum(), AssociatedMessage: outer, SubtitleText: proto.String("tired")},
+	for i, card := range []*waArmadilloXMA.ExtendedContentMessage{
+		{TargetType: waArmadilloXMA.ExtendedContentMessage_FB_STORY_REPLY.Enum(), AssociatedMessage: outer, Previews: []*waCommon.SubProtocol{preview}, Ctas: []*waArmadilloXMA.ExtendedContentMessage_CTA{{NativeURL: proto.String("https://www.facebook.com/stories/1")}}},
+		{TargetType: waArmadilloXMA.ExtendedContentMessage_MSG_NOTE_REPLY.Enum(), AssociatedMessage: outer, SubtitleText: proto.String("tired")},
 	} {
-		news := encrypted(id, mai, withMai, 10, nil)
+		news := encrypted(fmt.Sprint(i+1), mai, withMai, 10, nil)
 		news.Message = &waArmadilloApplication.Armadillo{Payload: &waArmadilloApplication.Armadillo_Payload{Payload: &waArmadilloApplication.Armadillo_Payload_Content{
 			Content: &waArmadilloApplication.Armadillo_Content{Content: &waArmadilloApplication.Armadillo_Content_ExtendedContentMessage{ExtendedContentMessage: card}},
 		}}}

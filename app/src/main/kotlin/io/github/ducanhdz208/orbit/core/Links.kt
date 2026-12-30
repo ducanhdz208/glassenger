@@ -19,7 +19,7 @@ object Links {
             if (hits.none { it.range.first <= range.last && it.range.last >= range.first }) hits += Hit(range, target)
         }
         val dotted = '.' in text
-        if ("://" in text || dotted) for (hit in web.findAll(text)) trimmed(hit.value).let { if (it.length > 8) add(hit.range.first until hit.range.first + it.length, if (it.startsWith("www.", true)) "https://$it" else it) }
+        if ("://" in text || dotted) for (hit in web.findAll(text)) trimmed(hit.value).let { if (it.length > 8) add(hit.range.first until hit.range.first + it.length, if (it.startsWith("www.", true)) "https://$it" else lower(it)) }
         if ('@' in text && dotted) for (hit in mail.findAll(text)) add(hit.range, "mailto:${hit.value}")
         if (dotted) for (hit in bare.findAll(text)) trimmed(hit.value).let { add(hit.range.first until hit.range.first + it.length, "https://$it") }
         if (text.count { it.isDigit() } >= 9) for (hit in phone.findAll(text)) {
@@ -28,6 +28,9 @@ object Links {
         }
         return hits.sortedBy { it.range.first }
     }
+
+    /** A keyboard likes to begin with a capital letter, and Android finds no browser for "Https". */
+    private fun lower(address: String) = address.substringBefore("://").lowercase() + "://" + address.substringAfter("://")
 
     /** What ends the sentence belongs to it and not to the address, except for a bracket that was opened there. */
     private fun trimmed(address: String): String {

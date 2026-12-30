@@ -147,6 +147,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     /** The engine calls this from its own threads. */
     override fun changed(what: String, chat: String) {
         if (what == "messages" || what.startsWith("ring")) context.orbit.stayUp()
+        if (what.startsWith("ring")) return context.orbit.ringer.told(account, what, chat)
         when (what) {
             "state" -> scope.launch(Dispatchers.IO) {
                 val now = engine.await()
@@ -159,9 +160,6 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             }
             "people" -> readFriends()
             "themes" -> readThemes()
-            "ring voice" -> context.orbit.ringer.heard(account, chat, video = false)
-            "ring video" -> context.orbit.ringer.heard(account, chat, video = true)
-            "ring over" -> context.orbit.ringer.over(chat)
             "typing" -> typing(chat, true)
             "quiet" -> typing(chat, false)
             "progress" -> progressed(chat)
@@ -315,6 +313,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override fun rest(atOnce: Boolean) {
         if (context.orbit.accounts.staying) return
         awake = false
+        looked.value = false // others would see the person as active until the connection ends
         goodNight?.cancel()
         goodNight = scope.launch(Dispatchers.IO) {
             val now = engine.await()

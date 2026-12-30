@@ -129,7 +129,7 @@ func (e *Engine) Seen(chat string) {
 		SELECT read_to, told_to, news, max(news, CASE WHEN waiting >= activity THEN 0 ELSE activity END, last), own FROM (
 			SELECT *, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state <> 0), 0) AS waiting,
 				coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) AS last,
-				coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0 AND sender = ?2), 0) AS own
+				coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0 AND ts > 0 AND sender = ?2), 0) AS own
 			FROM orbit_chats c WHERE c.id = ?1)`, id, e.store.self).Scan(&readTo, &toldTo, &news, &latest, &answered) != nil {
 		return
 	}
@@ -314,7 +314,11 @@ func (e *Engine) readElsewhere(info waTypes.MessageInfo, notes *waArmadilloAppli
 			if id == 0 { // also comes without the server
 				id = number(note.GetChatAction().GetChatID())
 			}
-			e.readThere(id, milliseconds(read.GetMessageRange().GetLastMessageTimestamp()))
+			upTo := milliseconds(read.GetMessageRange().GetLastMessageTimestamp())
+			if upTo > 0 && upTo%1000 == 0 { // all that was said in that second, see moment
+				upTo += 999
+			}
+			e.readThere(id, upTo)
 		}
 	}
 	return true

@@ -112,7 +112,10 @@ func TestTheTimerOfAChat(t *testing.T) {
 	if m.Expires != now.UnixMilli()+3600_000 || e.timerOf(tuan).ChatEphemeralSetting.GetEphemeralExpiration() != 3600 {
 		t.Error("what is said here has to disappear as well", m.Expires)
 	}
-	if e.timerOf(mai) != nil || e.outgoing(mai, table.ONE_TO_ONE, 5).Expires != 0 {
+	if m = e.answered(tuan, "6", "so nice", "tired", now.UnixMilli()); m.Expires != now.UnixMilli()+3600_000 || e.lasts(tuan).GetChatEphemeralSetting().GetEphemeralExpiration() != 3600 {
+		t.Error("an answer to a note as well", m.Expires)
+	}
+	if e.timerOf(mai) != nil || e.lasts(mai).Ephemeral != nil || e.outgoing(mai, table.ONE_TO_ONE, 5).Expires != 0 {
 		t.Error("a normal chat has no timer")
 	}
 	off := lasting("7", "", now, 0, 9000)

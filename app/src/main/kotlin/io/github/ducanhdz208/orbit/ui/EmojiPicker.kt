@@ -26,10 +26,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -188,22 +191,24 @@ fun EmojiPicker(chosen: String, modifier: Modifier = Modifier, onPick: (String) 
 
     // On a phone that lies on its side there is no room for the groups, until the sheet is drawn up.
     var roomy by remember { mutableStateOf(true) }
+    val tight = cramped()
     Box(modifier.fillMaxWidth().onPlaced { here = it }.onSizeChanged { roomy = it.height >= with(density) { 220.dp.toPx() } }) {
         Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp).clip(RoundedRectangle(18.dp)).background(palette.fill).height(46.dp).padding(start = 13.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (tight) 0.dp else 10.dp, bottom = if (tight) 0.dp else 4.dp).clip(RoundedRectangle(18.dp)).background(palette.fill).height(46.dp).padding(start = 13.dp),
                 Arrangement.spacedBy(9.dp), Alignment.CenterVertically,
             ) {
                 Icon(Icons.Search, null, size = 17.dp, color = palette.secondary)
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).fillMaxHeight(), Alignment.CenterStart) {
                     if (query.text.isEmpty()) Text("Search emoji", color = palette.secondary, maxLines = 1)
                     BasicTextField(
-                        query, Modifier.fillMaxWidth().semantics { contentDescription = "Search emoji" },
+                        query, Modifier.fillMaxSize().semantics { contentDescription = "Search emoji" },
                         textStyle = Type.body.copy(color = palette.ink),
                         cursorBrush = SolidColor(palette.control),
                         lineLimits = TextFieldLineLimits.SingleLine,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         onKeyboardAction = { keyboard?.hide() },
+                        decorator = { field -> Box(Modifier.fillMaxSize(), Alignment.CenterStart) { field() } },
                     )
                 }
                 AnimatedVisibility(query.text.isNotEmpty(), enter = fadeIn() + scaleIn(spring(0.6f, 800f), 0.6f), exit = fadeOut() + scaleOut(targetScale = 0.6f)) {
@@ -372,6 +377,20 @@ private fun Tones(holding: Holding?, usual: SkinTone, onClose: () -> Unit, onPic
     }
 }
 
+/** Whether the keyboard leaves room for hardly anything, on a phone that lies on its side. The emoji need it more than a heading then. */
+@Composable
+private fun cramped(): Boolean {
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val whole = LocalWindowInfo.current.containerSize.height
+    return remember(density, whole) { derivedStateOf { ime.getBottom(density).let { it > 0 && whole - it < with(density) { 280.dp.toPx() } } } }.value
+}
+
+/** The heading of a sheet with the picker. */
+@Composable
+private fun ColumnScope.Head(content: @Composable () -> Unit) =
+    AnimatedVisibility(!cramped(), enter = expandVertically(spring(0.9f, 500f)) + fadeIn(), exit = shrinkVertically(spring(1f, 700f)) + fadeOut(tween(100))) { content() }
+
 /** A tall sheet for the picker. The keyboard goes when the sheet does. */
 @Composable
 private fun PickerSheet(shown: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = SheetOver(shown, onClose, stretches = true) {
@@ -394,7 +413,7 @@ private fun Quiet(word: String, color: Color, onClick: () -> Unit) = Box(
 /** The picker in a sheet at the bottom. It fills what it stands in, so it belongs to a whole page. A pick closes it. */
 @Composable
 fun EmojiSheet(shown: Boolean, onClose: () -> Unit, title: String, chosen: String, onPick: (String) -> Unit) = PickerSheet(shown, onClose) {
-    Box(Modifier.heightIn(min = 44.dp), Alignment.CenterStart) { SheetTitle(title) }
+    Head { Box(Modifier.heightIn(min = 44.dp), Alignment.CenterStart) { SheetTitle(title) } }
     EmojiPicker(chosen, Modifier.weight(1f)) {
         if (!shown) return@EmojiPicker
         onPick(it)
@@ -417,7 +436,7 @@ fun ReactSheet(shown: Boolean, onClose: () -> Unit, chosen: String, onPick: (Str
     val short = LocalWindowInfo.current.containerDpSize.height < 480.dp
     BackHandler(shown && customizing) { customizing = false }
 
-    AnimatedContent(
+    Head { AnimatedContent(
         customizing,
         transitionSpec = { fadeIn(tween(200, 60)) togetherWith fadeOut(tween(100)) using SizeTransform(clip = false) { _, _ -> spring(0.86f, 460f) } },
         label = "head",
@@ -443,7 +462,7 @@ fun ReactSheet(shown: Boolean, onClose: () -> Unit, chosen: String, onPick: (Str
             Slots(six, slot) { slot = it }
             if (!short) Text("Tap one, then choose an emoji for it.", Modifier.padding(horizontal = 20.dp), Type.footnote, palette.secondary)
         }
-    }
+    } }
     EmojiPicker(if (customizing) six.getOrElse(slot) { "" } else chosen, Modifier.weight(1f)) { emoji ->
         if (!shown) return@EmojiPicker
         if (customizing) {

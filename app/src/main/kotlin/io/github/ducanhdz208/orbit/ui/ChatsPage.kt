@@ -27,7 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -35,9 +35,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -87,6 +88,7 @@ import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -96,13 +98,12 @@ private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), GRO
 
 /** The way in: people to write to, what is new, and every chat below. */
 @Composable
-fun ChatsPage(chats: List<Chat>?, onShowAside: () -> Unit, onNew: () -> Unit, onOpen: (Chat) -> Unit) {
+fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, onNew: () -> Unit, onOpen: (Chat) -> Unit) {
     val app = LocalContext.current.orbit
     val palette = LocalPalette.current
     val link by app.messenger.link.collectAsStateWithLifecycle()
     val settings by app.settings.state.collectAsStateWithLifecycle()
     val account = app.accounts.seat.collectAsStateWithLifecycle().value.key
-    val list = rememberLazyListState()
     val plain = rememberCardBackdrop(palette.ground)
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     val now = rememberNow()
@@ -169,21 +170,35 @@ private enum class AsideTab(val key: String, val label: String) { REQUESTS("requ
 @Composable
 internal fun AsideSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> Unit) {
     val context = LocalContext.current
-    val messenger = context.orbit.messenger
+    val app = context.orbit
+    val messenger = app.messenger
     val palette = LocalPalette.current
-    val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(AsideTab.REQUESTS) }
     var items by remember { mutableStateOf<List<Chat>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val busy = remember { mutableStateListOf<String>() }
     val zone = remember { ZoneId.systemDefault() }
 
     LaunchedEffect(shown, tab) {
         if (!shown) return@LaunchedEffect
         loading = true
+        problem = null
         items = messenger.aside()
-        messenger.fetchAside(tab.key, more = false)
+        problem = messenger.fetchAside(tab.key, more = false)
         items = messenger.aside()
         loading = false
+    }
+
+    // It goes on when the sheet is closed, and one tap is enough.
+    fun settle(chat: Chat, how: suspend (String) -> String?) {
+        if (chat.id in busy) return
+        busy += chat.id
+        app.scope.launch(Dispatchers.Main) {
+            how(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+            items = messenger.aside()
+            busy -= chat.id
+        }
     }
 
     SheetOver(shown, onClose, stretches = true) {
@@ -199,7 +214,7 @@ internal fun AsideSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> U
             if (loading && visible.isEmpty()) {
                 Text("Loading…", Modifier.fillMaxWidth().padding(28.dp), Type.subhead, palette.secondary, TextAlign.Center)
             } else if (visible.isEmpty()) {
-                Text("Nothing in ${tab.label.lowercase()}", Modifier.fillMaxWidth().padding(28.dp), Type.subhead, palette.secondary, TextAlign.Center)
+                Text(if (problem == null) "Nothing in ${tab.label.lowercase()}" else "This could not be loaded. Try again later.", Modifier.fillMaxWidth().padding(28.dp), Type.subhead, palette.secondary, TextAlign.Center)
             } else {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
                     items(visible, { it.id }) { chat ->
@@ -215,23 +230,9 @@ internal fun AsideSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> U
                                 else Text(Talk.shortTime(chat.activity, zone, LocalDate.now(zone)), style = Type.footnote, color = palette.secondary)
                             }
                             if (tab == AsideTab.REQUESTS || tab == AsideTab.SPAM) {
-                                SmallButton(
-                                    {
-                                        scope.launch {
-                                            messenger.acceptRequest(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
-                                            items = messenger.aside()
-                                        }
-                                    }, lit = true,
-                                ) { Text("Accept", style = Type.footnoteStrong, color = palette.onAccent) }
+                                SmallButton({ settle(chat, messenger::acceptRequest) }, lit = true) { Text("Accept", style = Type.footnoteStrong, color = palette.onAccent) }
                             } else if (tab == AsideTab.ARCHIVED) {
-                                SmallButton(
-                                    {
-                                        scope.launch {
-                                            messenger.archive(chat.id, false)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
-                                            items = messenger.aside()
-                                        }
-                                    },
-                                ) { Text("Unarchive", style = Type.footnoteStrong) }
+                                SmallButton({ settle(chat) { messenger.archive(it, false) } }) { Text("Unarchive", style = Type.footnoteStrong) }
                             }
                         }
                     }
@@ -248,6 +249,7 @@ fun SearchPage(found: List<Chat>, query: String, allChats: List<Chat>, modifier:
     val messenger = app.messenger
     val palette = LocalPalette.current
     var hits by remember { mutableStateOf<List<MessageHit>>(emptyList()) }
+    var sought by remember { mutableStateOf("") } // the words that they belong to
     val trimmed = query.trim()
     LaunchedEffect(trimmed) {
         if (trimmed.length < 2) {
@@ -256,13 +258,16 @@ fun SearchPage(found: List<Chat>, query: String, allChats: List<Chat>, modifier:
         }
         delay(250)
         hits = messenger.searchMessages(trimmed, limit = 30)
+        sought = trimmed
     }
-    val byId = remember(allChats) { allChats.associateBy { it.id } }
+    // Something may have been said in a chat that was put away.
+    val away by produceState(emptyList<Chat>()) { value = messenger.aside() }
+    val byId = remember(allChats, away) { (away + allChats).associateBy { it.id } }
     val zone = remember { ZoneId.systemDefault() }
     LazyColumn(modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = PaddingValues(top = topRoom(), bottom = bottomRoom())) {
         item("title") { PageTitle("Search", Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
         if (found.isEmpty() && hits.isEmpty()) item("empty") {
-            Text(if (trimmed.length < 2) "Nobody by that name" else "Nothing found", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = palette.secondary)
+            Text(if (trimmed.length < 2) "Nobody by that name" else if (sought != trimmed) "Searching…" else "Nothing found", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = palette.secondary)
         }
         rows(found, onOpen)
         if (hits.isNotEmpty()) {

@@ -123,7 +123,7 @@ class Voices(private val app: OrbitApp) {
                 if (player !== new) return@setOnPreparedListener
                 length = new.duration.coerceAtLeast(0).toLong()
                 if (from > 0) new.seekTo(from, MediaPlayer.SEEK_CLOSEST)
-                resume()
+                if (app.inView) resume() else focus(false)
             }
             new.setOnCompletionListener { if (player === new) over() }
             new.setOnErrorListener { _, what, extra ->
@@ -161,6 +161,7 @@ class Voices(private val app: OrbitApp) {
     }
 
     fun pause() {
+        if (loading != null) return stop() // or it would begin to play for somebody who has left
         if (!playing) return
         playing = false
         clock?.cancel()

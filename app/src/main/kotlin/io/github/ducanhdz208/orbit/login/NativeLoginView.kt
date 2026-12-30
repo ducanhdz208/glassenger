@@ -1,5 +1,10 @@
 package io.github.ducanhdz208.orbit.login
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -334,8 +339,11 @@ private fun InputRow(
         "captcha_code" -> KeyboardType.Ascii
         else -> KeyboardType.Text
     }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+        // The whole line leads into the field, and not only its few letters.
+        Modifier.fillMaxWidth().pointerInput(enabled) { if (enabled) detectTapGestures { focus.requestFocus(); keyboard?.show() } }.heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 12.dp),
         Arrangement.spacedBy(10.dp),
         Alignment.CenterVertically,
     ) {
@@ -376,7 +384,7 @@ private fun InputRow(
                         inner()
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         }
         if (isPassword) {

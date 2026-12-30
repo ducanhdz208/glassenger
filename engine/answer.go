@@ -82,12 +82,12 @@ func (e *Engine) answerSecret(ctx context.Context, chat int64, kind table.Thread
 		return errors.New("encrypted chats are not connected")
 	}
 	id := strconv.FormatInt(methods.GenerateEpochID()&^deviceKindBits, 10)
-	sent, err := secret.SendFBMessage(ctx, address(chat, kind), secretAnswer(words, quoted, ends), &waMsgApplication.MessageApplication_Metadata{}, whatsmeow.SendRequestExtra{ID: id})
+	sent, err := secret.SendFBMessage(ctx, address(chat, kind), secretAnswer(words, quoted, ends), e.lasts(chat), whatsmeow.SendRequestExtra{ID: id})
 	if err != nil {
 		return err
 	}
 	e.writing.Lock()
-	err = e.store.putMessage(message{Chat: chat, ID: id, Sender: e.store.self, TS: sent.Timestamp.UnixMilli(), Kind: kindText, Text: words, aside: aside{about: aboutNote, quote: quoted}}, kind)
+	err = e.store.putMessage(e.answered(chat, id, words, quoted, sent.Timestamp.UnixMilli()), kind)
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not store an answer to a note") // it was sent all the same
@@ -95,6 +95,19 @@ func (e *Engine) answerSecret(ctx context.Context, chat int64, kind table.Thread
 	e.listener.Changed("messages", strconv.FormatInt(chat, 10))
 	e.listener.Changed("chats", "")
 	return nil
+}
+
+// lasts is what goes along with something said in an encrypted chat: after how long it disappears there.
+func (e *Engine) lasts(chat int64) *waMsgApplication.MessageApplication_Metadata {
+	about := &waMsgApplication.MessageApplication_Metadata{}
+	if set := e.timerOf(chat); set != nil {
+		about.Ephemeral = set
+	}
+	return about
+}
+
+func (e *Engine) answered(chat int64, id, words, quoted string, at int64) message {
+	return message{Chat: chat, ID: id, Sender: e.store.self, TS: at, Kind: kindText, Text: words, aside: aside{about: aboutNote, quote: quoted}, marks: marks{Expires: endOf(e.lasts(chat).GetChatEphemeralSetting(), at)}}
 }
 
 func secretAnswer(words, quoted string, ends int64) *waArmadilloApplication.Armadillo {

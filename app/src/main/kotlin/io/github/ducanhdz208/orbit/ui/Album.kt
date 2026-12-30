@@ -48,7 +48,7 @@ private val cut = RoundedCornerShape(5.dp)
 
 /** Several pictures that came in one go, as one block. Each of them is still a message of its own. */
 @Composable
-fun Album(chat: Chat, messages: List<Message>, shape: Shape, hides: (String) -> Boolean, onOpen: (Message, String, Rect) -> Unit, onMenu: (HeldMessage) -> Unit) {
+fun Album(chat: Chat, messages: List<Message>, shape: Shape, hides: (String) -> Boolean, onOpen: (Message, String, () -> Rect) -> Unit, onMenu: (HeldMessage) -> Unit) {
     val rows = remember(messages.size) { Talk.rows(messages.size) }
     Column(Modifier.width(252.dp).clip(shape), Arrangement.spacedBy(2.dp)) {
         var from = 0
@@ -63,7 +63,7 @@ fun Album(chat: Chat, messages: List<Message>, shape: Shape, hides: (String) -> 
 }
 
 @Composable
-private fun Cell(chat: Chat, message: Message, modifier: Modifier, hides: (String) -> Boolean, onOpen: (Message, String, Rect) -> Unit, onMenu: (HeldMessage) -> Unit) {
+private fun Cell(chat: Chat, message: Message, modifier: Modifier, hides: (String) -> Boolean, onOpen: (Message, String, () -> Rect) -> Unit, onMenu: (HeldMessage) -> Unit) {
     val palette = LocalPalette.current
     val address = rememberAddress(chat, message)
     var bounds by remember { mutableStateOf(Rect.Zero) }
@@ -74,7 +74,7 @@ private fun Cell(chat: Chat, message: Message, modifier: Modifier, hides: (Strin
             .combinedClickable(
                 role = Role.Image, onLongClickLabel = "Message options",
                 onLongClick = { onMenu(HeldMessage(message, bounds, cut, address.value, cut = true) { bounds }) },
-            ) { address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else onOpen(message, it, bounds) } },
+            ) { address.value.let { if (it == null) Unit else if (it.isEmpty()) address.again() else onOpen(message, it) { bounds } } },
         Alignment.Center,
     ) {
         // An own picture gets another address once it is sent. The first one stays below until the other has loaded.

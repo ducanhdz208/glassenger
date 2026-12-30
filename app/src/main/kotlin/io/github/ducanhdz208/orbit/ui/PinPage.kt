@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.Clock
 import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -101,6 +102,7 @@ fun PinPage(shown: Boolean, onClose: () -> Unit) {
     // Not while it slides away: that would swallow the next step back.
     BackHandler(shown) { if (!busy) onClose() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    if (shown) Clock(palette.dark) // the chat below may be dark where this is not
     Column(
         // Swallows touches, or they would reach the page below.
         Modifier.fillMaxSize().background(palette.ground).pointerInput(Unit) {}.statusBarsPadding().imePadding().navigationBarsPadding()

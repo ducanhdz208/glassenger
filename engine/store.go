@@ -419,7 +419,10 @@ func (s *archive) putMessage(m message, kind table.ThreadType) error {
 
 // putForGood is putMessage for what is delivered only once. When it returns, not even an empty battery can take it away.
 func (s *archive) putForGood(m message, kind table.ThreadType) error {
-	return s.writeForGood(func(tx *sql.Tx) error { return s.putInto(tx, m, kind) })
+	return s.writeForGood(func(tx *sql.Tx) error {
+		m.TS = moment(tx, m.Chat, m.ID, m.TS)
+		return s.putInto(tx, m, kind)
+	})
 }
 
 // putAll stores a page out of the past in one go. Each message on its own would keep the live ones waiting.
@@ -444,13 +447,37 @@ func (s *archive) putInto(tx *sql.Tx, m message, kind table.ThreadType) error {
 	return put(tx, s.self, m)
 }
 
+// moment sets apart what was said in one second. The encrypted connection counts in whole ones, but a message with the time of another
+// would be read and told as soon as that one is. They come in their order. One that is here already keeps its time.
+func moment(tx *sql.Tx, chat int64, id string, at int64) int64 {
+	if at <= 0 || at%1000 != 0 {
+		return at
+	}
+	var known, last int64
+	if tx.QueryRow(`SELECT coalesce((SELECT ts FROM orbit_messages WHERE chat = ?1 AND id = ?2), 0), coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = ?1 AND ts >= ?3 AND ts < ?3 + 1000), 0)`,
+		chat, id, at).Scan(&known, &last) != nil {
+		return at
+	} else if known/1000 == at/1000 {
+		return known
+	} else if last > 0 {
+		return min(last+1, at+998)
+	}
+	return at
+}
+
 // settle ends the sending of a message, with the ID that Facebook gave it if there is one.
 func (s *archive) settle(chat int64, id, newID string, ts int64, state int) error {
 	return s.write(func(tx *sql.Tx) error {
+		ts = moment(tx, chat, id, ts)
 		if ts > 0 && state == stateSent { // up to now it had the time of this phone
 			if _, err := tx.Exec(`UPDATE orbit_chats SET read_to = max(read_to, ?1), activity = CASE WHEN activity = (SELECT ts FROM orbit_messages WHERE chat = ?2 AND id = ?3) THEN max(?1, news) ELSE max(activity, ?1) END
 				WHERE id = ?2`, ts, chat, id); err != nil {
 				return err
+			}
+			for _, name := range []string{"delivered", "reads"} { // another phone may have been faster than this answer
+				if _, err := tx.Exec(`UPDATE orbit_`+name+` SET upto = ?1 WHERE chat = ?2 AND upto = (SELECT ts FROM orbit_messages WHERE chat = ?2 AND id = ?3)`, ts, chat, id); err != nil {
+					return err
+				}
 			}
 		}
 		if newID != "" && newID != id {
@@ -465,8 +492,9 @@ func (s *archive) settle(chat int64, id, newID string, ts int64, state int) erro
 		} else {
 			newID = id
 		}
-		_, err := tx.Exec(`UPDATE orbit_messages SET id = ?1, state = ?2, ts = CASE WHEN ?3 > 0 THEN ?3 ELSE ts END,
-			url = CASE WHEN url = ?6 || id THEN ?6 || ?1 ELSE url END WHERE chat = ?4 AND id = ?5`, newID, state, ts, chat, id, secretURL)
+		// What somebody has got was sent, even if the answer never came, see wasSent.
+		_, err := tx.Exec(`UPDATE orbit_messages SET id = ?1, state = CASE WHEN ?2 = ?7 AND state = ?8 THEN state ELSE ?2 END, ts = CASE WHEN ?3 > 0 THEN ?3 ELSE ts END,
+			url = CASE WHEN url = ?6 || id THEN ?6 || ?1 ELSE url END WHERE chat = ?4 AND id = ?5`, newID, state, ts, chat, id, secretURL, stateFailed, stateSent)
 		return err
 	})
 }
@@ -479,7 +507,7 @@ func (s *archive) markRead(chat, upTo int64) error {
 // interrupted marks what was still on its way when the app was closed. It may or may not have arrived,
 // so it is never sent again by itself.
 func (s *archive) interrupted() error {
-	_, err := s.db.Exec(`UPDATE orbit_messages SET state = ? WHERE state = ?`, stateFailed, stateSending)
+	_, err := s.db.Exec(`UPDATE orbit_messages SET state = ? WHERE state <> 0 AND state = ?`, stateFailed, stateSending) // the first part leads to the index
 	return err
 }
 
@@ -565,7 +593,7 @@ func (s *archive) chats() ([]Chat, error) { return s.chatsWhere(listed) }
 func (s *archive) chatsWhere(which string) ([]Chat, error) {
 	close := s.closest(time.Now())
 	rows, err := s.db.Query(`
-		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.news > c.read_to, c.muted, c.pinned, c.emoji, c.theme_color, coalesce(nullif(c.theme, 0), ''), coalesce(f.name, ''), coalesce(f.picture, ''),
+		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.news > c.read_to, c.news, c.muted, c.pinned, c.emoji, c.theme_color, coalesce(nullif(c.theme, 0), ''), coalesce(f.name, ''), coalesce(f.picture, ''),
 			coalesce(p.name, ''), coalesce(p.picture, ''), coalesce(p.seen, 0), coalesce(own.nick, ''),
 			coalesce(l.sender, 0), coalesce(l.ts, 0), coalesce(l.kind, ''), coalesce(l.text, ''),
 			coalesce(nullif(ln.nick, ''), nullif(lp.first, ''), lp.name, ''), coalesce(l.state, 0),
@@ -595,13 +623,13 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 	list := []Chat{}
 	now := time.Now().UnixMilli()
 	for rows.Next() {
-		var id, muted, pinned, lastSender, lastTS, delivered, read int64
+		var id, news, muted, pinned, lastSender, lastTS, delivered, read int64
 		var lastState int
 		var kind table.ThreadType
 		var c Chat
 		var community, communityPicture string
 		var personName, personPicture, nick, lastKind, lastText, lastName, members, faces string
-		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &c.Unread, &muted, &pinned, &c.Emoji, &c.ThemeColor, &c.Theme, &community, &communityPicture,
+		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &c.Unread, &news, &muted, &pinned, &c.Emoji, &c.ThemeColor, &c.Theme, &community, &communityPicture,
 			&personName, &personPicture, &c.Seen, &nick, &lastSender, &lastTS, &lastKind, &lastText, &lastName, &lastState, &delivered, &read, &members, &faces); err != nil {
 			return nil, err
 		}
@@ -638,7 +666,8 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 				c.Sender = lastName
 			}
 		}
-		c.Unread = c.Unread && (lastSender == 0 || lastSender != s.self)
+		// Who has the last word has read the rest, unless Facebook knows of something later that is not here yet.
+		c.Unread = c.Unread && (lastSender == 0 || lastSender != s.self || lastState != stateSending && lacks(kind, news, lastTS))
 		c.Muted = muted < 0 || muted > now
 		c.Pinned = pinned > 0
 		// Where nothing is stored yet, the last sign of life has to do.
@@ -653,7 +682,10 @@ func (s *archive) messages(chat int64, limit int) ([]Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	all, err := s.reactions(chat)
+	if len(list) == 0 {
+		return list, nil
+	}
+	all, err := s.reactions(chat, list[0].TS)
 	if err != nil {
 		return nil, err
 	}
@@ -762,9 +794,10 @@ func (s *archive) withoutPicture(since int64, limit int) (ids []int64, err error
 
 // facesMissing are the people in a chat, those who spoke last first, whose picture or name is not known.
 func (s *archive) facesMissing(chat, since int64, limit int) (ids []int64, err error) {
-	rows, err := s.db.Query(`
+	rows, err := s.db.Query(speakers+`
 		SELECT m.who FROM (
-			SELECT sender AS who, ts FROM orbit_messages WHERE chat = ?1 UNION ALL SELECT person, 0 FROM orbit_members WHERE chat = ?1
+			SELECT person AS who, (SELECT max(ts) FROM orbit_messages WHERE chat = ?1 AND ts > 0 AND sender = speakers.person) AS ts FROM speakers WHERE person IS NOT NULL
+			UNION ALL SELECT person, 0 FROM orbit_members WHERE chat = ?1
 		) m LEFT JOIN orbit_people p ON p.id = m.who
 		WHERE m.who NOT IN (0, ?2) AND (p.id IS NULL OR p.picture = '' AND p.asked < ?3)
 		GROUP BY m.who ORDER BY max(m.ts) DESC LIMIT ?4`, chat, s.self, since, limit)
@@ -808,4 +841,21 @@ func firstOf(words ...string) string {
 		}
 	}
 	return ""
+}
+
+// tables are all that Orbit has made. What belongs to the encrypted connection is not among them.
+func (s *archive) tables() (names []string, err error) {
+	rows, err := s.db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'orbit\_%' ESCAPE '\'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err = rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
 }

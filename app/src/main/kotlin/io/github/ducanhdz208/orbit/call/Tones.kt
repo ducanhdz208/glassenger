@@ -18,6 +18,10 @@ import kotlin.math.sin
 object Tones {
     const val RATE = 44_100
 
+    /** How long the sound at the end of a call takes, in milliseconds: when nobody answered, and otherwise. */
+    const val LONGEST = 2_900L
+    const val SHORT = 450L
+
     /** A tone of [hertz] for [millis], or silence at 0 Hz. */
     data class Note(val hertz: Int, val millis: Int)
 
@@ -55,17 +59,27 @@ object Tones {
     /** What is struck, in a piece of [millis] that can be played over and over: warm, a little apart from itself, in a small room. */
     fun samples(strokes: List<Stroke>, millis: Int): ShortArray {
         val all = DoubleArray(millis * RATE / 1_000)
-        for (stroke in strokes) for ((late, share) in ROOM) {
-            val from = stroke.at * RATE / 1_000 + (late * RATE).toInt()
-            for (i in from until all.size) {
-                val t = (i - from) / RATE.toDouble()
-                val rise = minOf(1.0, t / 0.045)
-                val swell = rise * rise * (3 - 2 * rise) * exp(-t * 3.4) * minOf(1.0, (all.size - 1 - i) / (RATE * 0.12))
-                val turn = 2 * PI * stroke.hertz * t
-                all[i] += (sin(turn * 0.9985) + sin(turn * 1.0015) + 0.22 * exp(-t * 6) * sin(2 * turn)) / 2 * swell * stroke.loud * share
+        // The same keys sound the same whenever they are struck, and however late they come back: whoever calls waits for this.
+        val struck = HashMap<List<Pair<Int, Double>>, DoubleArray>()
+        for ((at, together) in strokes.groupBy { it.at }) {
+            val chord = struck.getOrPut(together.map { it.hertz to it.loud }) { chord(together, all.size) }
+            for ((late, share) in ROOM) {
+                val from = at * RATE / 1_000 + (late * RATE).toInt()
+                for (i in from until all.size) all[i] += chord[i - from] * share
             }
         }
-        return ShortArray(all.size) { (all[it].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort() }
+        return ShortArray(all.size) { (all[it].coerceIn(-1.0, 1.0) * minOf(1.0, (all.size - 1 - it) / (RATE * 0.12)) * Short.MAX_VALUE).toInt().toShort() }
+    }
+
+    private fun chord(strokes: List<Stroke>, length: Int) = DoubleArray(length) { i ->
+        val t = i / RATE.toDouble()
+        val rise = minOf(1.0, t / 0.045)
+        val swell = rise * rise * (3 - 2 * rise) * exp(-t * 3.4)
+        val over = 0.22 * exp(-t * 6)
+        strokes.sumOf { stroke ->
+            val turn = 2 * PI * stroke.hertz * t
+            (sin(turn * 0.9985) + sin(turn * 1.0015) + over * sin(2 * turn)) / 2 * swell * stroke.loud
+        }
     }
 }
 

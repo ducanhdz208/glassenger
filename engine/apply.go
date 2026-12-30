@@ -10,10 +10,10 @@ import (
 )
 
 // apply writes one table of news from Facebook into the store and tells which chats changed, and whether anything at all was written.
-func (s *archive) apply(news *table.LSTable) (map[int64]bool, bool, error) {
-	changed := make(map[int64]bool)
+func (s *archive) apply(news *table.LSTable) (changed map[int64]bool, gone []place, written bool, err error) {
+	changed = make(map[int64]bool)
 	var before, after int64
-	err := s.write(func(tx *sql.Tx) error {
+	err = s.write(func(tx *sql.Tx) error {
 		a := applier{tx: tx, self: s.self, changed: changed}
 		a.err = tx.QueryRow(`SELECT total_changes()`).Scan(&before)
 		a.people(news)
@@ -32,15 +32,17 @@ func (s *archive) apply(news *table.LSTable) (map[int64]bool, bool, error) {
 		if a.err == nil {
 			a.err = tx.QueryRow(`SELECT total_changes()`).Scan(&after)
 		}
+		gone = a.gone
 		return a.err
 	})
-	return changed, after != before, err
+	return changed, gone, after != before, err
 }
 
 type applier struct {
 	tx      *sql.Tx
 	self    int64
 	changed map[int64]bool
+	gone    []place // messages that were taken back
 	err     error
 }
 
@@ -261,14 +263,17 @@ func (a *applier) messages(news *table.LSTable) {
 		if !m.IsUnsent {
 			continue
 		}
-		if chat := a.chat(m.ThreadKey); a.err == nil {
-			a.err = erase(a.tx, chat, m.MessageId)
-		}
+		a.erase(a.chat(m.ThreadKey), m.MessageId)
 	}
 	for _, m := range news.LSDeleteMessage {
-		if chat := a.chat(m.ThreadKey); a.err == nil {
-			a.err = erase(a.tx, chat, m.MessageId)
-		}
+		a.erase(a.chat(m.ThreadKey), m.MessageId)
+	}
+}
+
+func (a *applier) erase(chat int64, id string) {
+	if a.err == nil {
+		a.gone = append(a.gone, partsOf(a.tx, chat, id)...)
+		a.err = erase(a.tx, chat, id)
 	}
 }
 
@@ -343,6 +348,9 @@ func (a *applier) message(m *table.WrappedMessage, past bool) {
 		stored.Width, stored.Height = m.BlobAttachments[0].PreviewWidth, m.BlobAttachments[0].PreviewHeight
 	} else if url != "" && len(m.Stickers) > 0 {
 		stored.Width, stored.Height = m.Stickers[0].PreviewWidth, m.Stickers[0].PreviewHeight
+	}
+	if m.IsUnsent {
+		a.gone = append(a.gone, partsOf(a.tx, chat, m.MessageId)...)
 	}
 	if a.err = put(a.tx, a.self, stored); errors.Is(a.err, errNotTheirs) {
 		a.err = nil // one strange message must not cost all the others of the table

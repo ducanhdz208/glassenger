@@ -107,7 +107,7 @@ fun InfoSheets(chat: Chat, shown: Boolean, sheet: InfoSheet?, onShow: (InfoSheet
     AddPeopleSheet(chat, adding.inside, shown && sheet is InfoSheet.Add, close)
     FindSheet(chat, shown && sheet is InfoSheet.Find, close) { close(); onGone() }
     SharedSheet(chat, shown && sheet is InfoSheet.Things, close) { close(); onGone() }
-    SheetOver(shown && sheet != null && !sheet.tall, close) {
+    SheetOver(shown && sheet != null && !sheet.tall, close) { Fitting {
         AnimatedContent(
             small, Modifier.fillMaxWidth(),
             transitionSpec = { (fadeIn(tween(190, 50)) + slideInHorizontally(spring(0.86f, 420f)) { it / 7 }) togetherWith fadeOut(tween(110)) using SizeTransform(clip = false) { _, _ -> spring(0.88f, 460f) } }, label = "sheet",
@@ -151,7 +151,7 @@ fun InfoSheets(chat: Chat, shown: Boolean, sheet: InfoSheet?, onShow: (InfoSheet
                 }
             }
         }
-    }
+    } }
 }
 
 /** What the way out of a chat is called. */

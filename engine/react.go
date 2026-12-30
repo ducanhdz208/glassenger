@@ -58,19 +58,45 @@ func (a *applier) reactions(news *table.LSTable) {
 			a.err = react(a.tx, chat, r.MessageId, r.ActorId, "", 0)
 		}
 	}
+	paged := make(map[string]bool)
+	for _, m := range news.LSUpsertMessage {
+		paged[m.MessageId] = true
+	}
+	for _, m := range news.LSInsertMessage {
+		paged[m.MessageId] = true
+	}
 	for _, r := range news.LSUpsertReaction {
 		if chat := a.chat(r.ThreadKey); a.err == nil {
-			a.err = react(a.tx, chat, r.MessageId, r.ActorId, r.Reaction, r.TimestampMs)
+			a.err = react(a.tx, chat, r.MessageId, r.ActorId, r.Reaction, a.reactedAt(chat, r, paged[r.MessageId]))
 		}
 	}
 }
 
-// reactions of a chat by message, those that were there first before the others.
-func (s *archive) reactions(chat int64) (map[string][]Reaction, error) {
+// reactedAt is when somebody reacted. Facebook may give the time of the message instead. Then a reaction that comes by itself, and not
+// together with the message, is one from just now, and what was known of it before stays.
+func (a *applier) reactedAt(chat int64, r *table.LSUpsertReaction, paged bool) int64 {
+	var said, known int64
+	var emoji string
+	if a.tx.QueryRow(`SELECT ts FROM orbit_messages WHERE chat = ? AND id = ?`, chat, r.MessageId).Scan(&said) != nil || said != r.TimestampMs {
+		return r.TimestampMs
+	}
+	_ = a.tx.QueryRow(`SELECT emoji, ts FROM orbit_reactions WHERE chat = ? AND id = ? AND person = ?`, chat, r.MessageId, r.ActorId).Scan(&emoji, &known)
+	switch {
+	case emoji != "" && emoji == normalizeEmoji(r.Reaction):
+		return known
+	case paged:
+		return r.TimestampMs
+	}
+	return time.Now().UnixMilli()
+}
+
+// reactions to the messages of a chat since then, those that were there first before the others.
+func (s *archive) reactions(chat, since int64) (map[string][]Reaction, error) {
 	rows, err := s.db.Query(`
 		SELECT r.id, r.person, r.emoji, coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, '')
-		FROM orbit_reactions r LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = r.chat AND n.person = r.person
-		WHERE r.chat = ? AND r.emoji <> '' ORDER BY r.ts, r.person`, chat)
+		FROM orbit_messages m CROSS JOIN orbit_reactions r ON r.chat = m.chat AND r.id = m.id
+			LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = r.chat AND n.person = r.person
+		WHERE m.chat = ? AND m.ts >= ? AND r.emoji <> '' ORDER BY r.ts, r.person`, chat, since)
 	if err != nil {
 		return nil, err
 	}

@@ -392,6 +392,11 @@ class MentionsAndEmojiTest {
         assertEquals(io.github.ducanhdz208.orbit.core.ActiveMention(4, 8, "duc"), hit)
         assertEquals(null, io.github.ducanhdz208.orbit.core.Mentions.active("a@b.com", 7))
         assertEquals(io.github.ducanhdz208.orbit.core.ActiveMention(0, 1, ""), io.github.ducanhdz208.orbit.core.Mentions.active("@", 1))
+        // Whoever was picked is not offered once more for the space behind the name.
+        val picked = listOf(io.github.ducanhdz208.orbit.core.Mention("1", "Linh", false))
+        assertEquals(null, io.github.ducanhdz208.orbit.core.Mentions.active("hey @Linh ", 10, picked))
+        assertEquals("Linh", io.github.ducanhdz208.orbit.core.Mentions.active("hey @Linh", 9, picked)?.query)
+        assertEquals("li", io.github.ducanhdz208.orbit.core.Mentions.active("@Linh @li", 9, picked)?.query)
     }
 
     @Test

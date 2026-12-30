@@ -267,7 +267,7 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 			return err
 		})
 		if done && err == nil {
-			e.forgetPictures(news.Info.Chat.User, revoked)
+			e.forgetFiles([]place{{chatID, revoked}})
 		}
 		return done
 	}
@@ -350,6 +350,7 @@ func (e *Engine) keep(info waTypes.MessageInfo, m message) bool {
 	e.writing.Unlock()
 	if m.Sender != e.store.self {
 		e.pace.came(info.Timestamp)
+		e.tellTyping(m.Chat, m.Sender, false) // they have said it
 	}
 	if m.Expires > 0 {
 		go e.guard("disappearing", e.vanish)

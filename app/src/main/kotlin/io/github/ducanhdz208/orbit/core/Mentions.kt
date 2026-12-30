@@ -19,8 +19,11 @@ object Mentions {
     private fun normalize(text: String): String =
         marks.replace(Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD), "").replace('đ', 'd')
 
-    /** Finds an active `@query` immediately before [cursor], or null if the cursor is not in a mention token. */
-    fun active(text: CharSequence, cursor: Int): ActiveMention? {
+    /**
+     * Finds an active `@query` immediately before [cursor], or null if the cursor is not in a mention token. What follows somebody of
+     * [picked] is no part of their name any more.
+     */
+    fun active(text: CharSequence, cursor: Int, picked: List<Mention> = emptyList()): ActiveMention? {
         val end = cursor.coerceIn(0, text.length)
         var i = end - 1
         while (i >= 0) {
@@ -28,7 +31,7 @@ object Mentions {
             if (ch == '@') {
                 if (i > 0 && !text[i - 1].isWhitespace()) return null
                 val query = text.subSequence(i + 1, end).toString()
-                if (query.length > 32 || '\n' in query) return null
+                if (query.length > 32 || '\n' in query || picked.any { query.startsWith("${it.name} ") }) return null
                 return ActiveMention(i, end, query)
             }
             if (ch == '\n' || ch == '\r') return null

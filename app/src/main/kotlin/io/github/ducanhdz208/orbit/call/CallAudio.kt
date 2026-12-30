@@ -7,9 +7,30 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 
-/** Where a call is heard. A headset is used as soon as it is there, until something else is chosen. */
+/** What outlasts the screen of a call for a moment: its last sound, and the phone's setting for talking, without which that would come out loud. The next call does not wait for it. */
+object Afterwards {
+    private val main = Handler(Looper.getMainLooper())
+    private var rest: (() -> Unit)? = null
+
+    fun after(millis: Long, end: () -> Unit) {
+        now()
+        rest = end
+        main.postDelayed(::now, millis)
+    }
+
+    fun now() {
+        main.removeCallbacksAndMessages(null)
+        rest.also { rest = null }?.invoke()
+    }
+}
+
+/**
+ * Where a call is heard. A headset is used as soon as it is there, until something else is chosen. Asking the phone's sound for anything can take
+ * long, so all of it happens on a thread of its own, one for all calls: one must have let go before the next one begins.
+ */
 class CallAudio(context: Context, private var aloud: Boolean, private val onChange: (Place?, Boolean) -> Unit) {
     enum class Place(val label: String) { BLUETOOTH("Bluetooth"), HEADSET("Headset"), PHONE("Phone"), SPEAKER("Speaker") }
 
@@ -20,7 +41,7 @@ class CallAudio(context: Context, private var aloud: Boolean, private val onChan
     private var again = 0
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
-    ).build()
+    ).setOnAudioFocusChangeListener({}, worker).build()
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = look()
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = look()
@@ -35,34 +56,36 @@ class CallAudio(context: Context, private var aloud: Boolean, private val onChan
         }
     }
 
-    fun begin() {
+    private fun work(what: () -> Unit) = worker.post { runCatching(what) }
+
+    fun begin() = work {
         manager.requestAudioFocus(focus)
         manager.mode = AudioManager.MODE_IN_COMMUNICATION
         look()
-        manager.registerAudioDeviceCallback(devices, main)
-        manager.addOnCommunicationDeviceChangedListener(main::post, taken)
+        manager.registerAudioDeviceCallback(devices, worker)
+        manager.addOnCommunicationDeviceChangedListener(worker::post, taken)
     }
 
     /** The next place in turn. */
-    fun next() {
+    fun next() = work {
         val all = known.sorted()
         if (all.isNotEmpty()) choose(all[(all.indexOf(now) + 1) % all.size])
     }
 
     /** One looks at the phone in a video call, and does not hold it to the ear. */
-    fun aloud(on: Boolean) {
-        if (aloud == on) return
+    fun aloud(on: Boolean) = work {
+        if (aloud == on) return@work
         aloud = on
         val to = if (on) Place.SPEAKER else Place.PHONE
         if (now != Place.BLUETOOTH && now != Place.HEADSET && to in known) choose(to)
     }
 
     fun end() {
-        manager.unregisterAudioDeviceCallback(devices)
-        manager.removeOnCommunicationDeviceChangedListener(taken)
-        manager.clearCommunicationDevice()
-        manager.mode = AudioManager.MODE_NORMAL
-        manager.abandonAudioFocusRequest(focus)
+        work { manager.unregisterAudioDeviceCallback(devices) }
+        work { manager.removeOnCommunicationDeviceChangedListener(taken) }
+        work { manager.clearCommunicationDevice() }
+        work { manager.mode = AudioManager.MODE_NORMAL }
+        work { manager.abandonAudioFocusRequest(focus) }
     }
 
     private fun look() {
@@ -70,14 +93,20 @@ class CallAudio(context: Context, private var aloud: Boolean, private val onChan
         val fresh = (there - known).firstOrNull { it == Place.BLUETOOTH || it == Place.HEADSET }
         known = there
         val next = fresh ?: now?.takeIf { it in there } ?: listOf(Place.BLUETOOTH, Place.HEADSET, if (aloud) Place.SPEAKER else Place.PHONE, Place.SPEAKER).firstOrNull { it in there }
-        if (next != null && next != now) choose(next) else onChange(now, known.size > 1)
+        if (next != null && next != now) choose(next) else tell()
     }
 
     private fun choose(place: Place) {
         now = place
         again = 6
+        tell()
         set(place)
-        onChange(place, known.size > 1)
+    }
+
+    private fun tell() {
+        val place = now
+        val several = known.size > 1
+        main.post { onChange(place, several) }
     }
 
     private fun set(place: Place) {
@@ -90,5 +119,9 @@ class CallAudio(context: Context, private var aloud: Boolean, private val onChan
         AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET -> Place.HEADSET
         AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID -> Place.BLUETOOTH
         else -> null
+    }
+
+    private companion object {
+        val worker by lazy { Handler(HandlerThread("sound of calls").apply { start() }.looper) }
     }
 }

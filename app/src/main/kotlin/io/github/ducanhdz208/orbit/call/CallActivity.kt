@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -48,25 +49,30 @@ data class CallState(
     val rings: Boolean = false, // somebody calls, and nobody has answered yet
     val now: CallPage.Reading = CallPage.Reading(CallPage.Phase.OPENING),
     val since: Long = 0, // when the other one came
-    val muted: Boolean = false,
-    val cameraPending: Boolean? = null,
+    val muted: Boolean = false, // as the page has it
+    val mute: Wish? = null, // as it was asked of the page, until that has caught up
+    val film: Wish? = null,
     val place: CallAudio.Place? = null,
     val places: Boolean = false,
     val over: String? = null,
+    val brief: Boolean = false, // there is nothing to read or to decide, so the screen goes at once
     val incoming: Boolean = false,
+    val asked: Long = 0, // when somebody called or answered here
+    val rung: Long = 0, // when it began to ring over there
     val barred: Boolean = false, // Facebook turned it down, so it is not to be tried again
     val blind: Boolean = false, // the camera can only be allowed in the phone's settings
     val small: Boolean = false, // in a small window above everything else
     val shrinks: Boolean = false, // on its way there
 ) {
     /** Whether the camera is on, or is about to be. */
-    val filmed get() = cameraPending ?: (now.camera || now.mine)
+    val filmed get() = film?.on ?: (now.camera || now.mine)
+    val silent get() = mute?.on ?: muted
 
     /** Whether the call goes on in a small window when somebody leaves its screen: where there is something to see, or will be in a moment. */
     val floats get() = over == null && !rings && (now.theirs || now.mine || callee.video && since == 0L)
 
     /** Whether the screen stays, to be read and answered, when the call is over. */
-    val stays get() = over != null && over != CallPage.OVER
+    val stays get() = over != null && over != CallPage.OVER && !brief
     val again get() = over != null && !barred && CallPage.mayRepeat(incoming, over)
     val settings get() = over == CallPage.SHUT
 }
@@ -90,8 +96,8 @@ class CallActivity : ComponentActivity() {
         override fun onReceive(context: Context, intent: Intent) {
             // Whoever is elsewhere without a small window puts the phone away now.
             if (intent.action == Intent.ACTION_SCREEN_OFF) return if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) Unit else seen(false)
-            val peer = intent.getStringExtra("peer")
-            if (state?.rings == true && state?.over == null && (peer == null || peer == state?.callee?.peer)) leave()
+            val now = state?.takeIf { it.over == null && it.callee.peer == intent.getStringExtra("peer") } ?: return
+            if (now.rings) leave() else if (intent.getBooleanExtra(SURE, false)) ended(intent.getBooleanExtra(MISSED, false))
         }
     }
 
@@ -113,7 +119,7 @@ class CallActivity : ComponentActivity() {
         state = CallState(callee, rings = incoming, incoming = incoming)
         if (incoming) {
             // It may have stopped ringing before anybody here could hear that.
-            sendBroadcast(Intent(this, CallReceiver::class.java).setAction(CallReceiver.ASK).putExtra("peer", callee.peer))
+            CallReceiver.ask(this, callee.peer)
             lifecycleScope.launch {
                 delay(LONGEST_RING)
                 if (state?.rings == true && state?.over == null) leave()
@@ -121,7 +127,7 @@ class CallActivity : ComponentActivity() {
         }
         setContent {
             GlowTheme(orbit.settings.value.look, dark = true) {
-                state?.let { CallScreen(it, stage, ::act) { top, bottom -> Carriers.current?.edges(top, bottom) } }
+                state?.let { CallScreen(it, stage, ::act) { top, bottom -> (line ?: Carriers.current)?.edges(top, bottom) } }
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -141,7 +147,7 @@ class CallActivity : ComponentActivity() {
     }
 
     /** The phone is quiet, and the call still waits for an answer. */
-    private fun hush() = sendBroadcast(Intent(this, CallReceiver::class.java).setAction(CallReceiver.HUSH))
+    private fun hush() = CallReceiver.hush(this)
 
     override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
         if (state?.rings != true || code != KeyEvent.KEYCODE_VOLUME_DOWN && code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_MUTE) return super.onKeyDown(code, event)
@@ -169,7 +175,7 @@ class CallActivity : ComponentActivity() {
 
     private fun look(): Floating.Look? = state?.run {
         val (wide, high) = Floating.shape(now.shape)
-        Floating.Look(floats, wide, high, muted, filmed, films = has(Manifest.permission.CAMERA), callee.name, callee.video || now.theirs || now.mine)
+        Floating.Look(floats, wide, high, silent, filmed, films = has(Manifest.permission.CAMERA), callee.name, callee.video || now.theirs || now.mine)
     }
 
     private fun params(look: Floating.Look): PictureInPictureParams =
@@ -251,7 +257,7 @@ class CallActivity : ComponentActivity() {
             line?.tap(CallPage.Tap.CAMERA_OFF)
             line?.camera(false)
         }
-        state = state?.copy(cameraPending = on)
+        state = state?.copy(film = Wish(on, SystemClock.elapsedRealtime(), Wish.CAMERA))
     }
 
     private fun has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -288,30 +294,37 @@ class CallActivity : ComponentActivity() {
         this.line = line
         Carriers.taken = true
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
+        state = was.copy(rings = false, asked = System.currentTimeMillis())
+        // The page first: the other one waits for it.
+        camera = callee.video && has(Manifest.permission.CAMERA)
+        line.camera(camera)
+        line.tune { sounds?.learn(it) }
+        line.show(stage, ::read) { over(it) }
+        if (state?.over != null) return // it had failed already
+        line.answer()
         // Also for one's own call: whoever rings meanwhile has to fall silent.
-        sendBroadcast(Intent(this, CallReceiver::class.java).setAction(CallReceiver.ANSWERED))
-        state = was.copy(rings = false)
+        CallReceiver.answered(this, was.incoming)
         CallService.begin(this, callee.name, 0)
         tell()
+        Afterwards.now()
         sounds = LineSound(this)
         audio = CallAudio(this, callee.video) { place, several ->
             state = state?.copy(place = place, places = several)
             nearEar()
         }.apply { begin() }
         if (!was.incoming) sounds?.ringback()
-        camera = callee.video && has(Manifest.permission.CAMERA)
-        line.camera(camera)
-        line.tune { sounds?.learn(it) }
-        line.answer()
-        line.show(stage, ::read, ::over)
     }
 
     private fun read(now: CallPage.Reading) {
         val was = state ?: return
         if (was.over != null) return
-        val reportedCam = now.camera || now.mine
-        val pending = was.cameraPending?.takeIf { it != reportedCam }
-        var next = was.copy(now = now, muted = now.muted, cameraPending = pending)
+        val talks = now.end || now.on
+        var next = was.copy(
+            now = now.copy(sight = CallPage.Sight()), // nothing for the screen, which would only be drawn anew for it
+            muted = now.muted, rung = if (was.rung == 0L && now.phase == CallPage.Phase.CALLING) SystemClock.elapsedRealtime() else was.rung,
+            mute = was.mute?.follow(now.muted, talks) { line?.tap(if (it) CallPage.Tap.MUTE else CallPage.Tap.UNMUTE) },
+            film = was.film?.follow(now.camera || now.mine, talks && now.cameraReady) { line?.tap(if (it) CallPage.Tap.CAMERA_ON else CallPage.Tap.CAMERA_OFF) },
+        )
         if (now.phase == CallPage.Phase.TALKING && was.since == 0L) {
             next = next.copy(since = System.currentTimeMillis())
             CallService.begin(this, was.callee.name, next.since)
@@ -325,13 +338,35 @@ class CallActivity : ComponentActivity() {
             nearEar()
         }
         // A page that says it is over before anything began was turned down by Facebook.
-        if (now.phase == CallPage.Phase.ENDED) over(now.reason ?: CallPage.OVER, barred = now.reason == CallPage.UNSTARTED)
+        if (now.phase == CallPage.Phase.ENDED) over(ending(now.reason), barred = now.reason == CallPage.UNSTARTED)
+    }
+
+    /** Presses once more what the page has missed. Null once it does what was asked, or won't. */
+    private fun Wish.follow(shows: Boolean, there: Boolean, press: (Boolean) -> Unit): Wish? {
+        val now = SystemClock.elapsedRealtime()
+        return when (next(shows, there, now)) {
+            Wish.Step.WAIT -> this
+            Wish.Step.DONE -> null
+            Wish.Step.PRESS -> pressed(now).also { press(on) }
+        }
+    }
+
+    private fun ending(reason: String?): CallPage.Ending = state.let { now ->
+        CallPage.ending(reason, now?.incoming == true, talked = now != null && now.since > 0, rang = if (now == null || now.rung == 0L) 0 else SystemClock.elapsedRealtime() - now.rung)
+    }
+
+    /** Facebook says over the other connection that this call is over, mostly before its page does. [missed] is whether they never talked. */
+    private fun ended(missed: Boolean) {
+        // What one has answered is that call. One's own has to have left the phone, or the word is about the one before.
+        if (state?.incoming == true || line?.reached == true) over(ending(if (missed) CallPage.DECLINED else null))
     }
 
     /** The rest of Orbit shows a way back to the call. */
     private fun tell() {
         val now = state
-        CallService.tell(now?.takeIf { !it.rings && it.over == null }?.run { Running(callee.peer, callee.name, callee.picture, callee.video, since, this.now.phase == CallPage.Phase.CALLING, small || shrinks) })
+        CallService.tell(now?.takeIf { !it.rings && it.over == null }?.run {
+            Running(callee.peer, callee.name, callee.picture, callee.video, since, this.now.phase == CallPage.Phase.CALLING, small || shrinks, callee.account, incoming, asked)
+        })
     }
 
     fun act(what: CallDeed) {
@@ -350,14 +385,15 @@ class CallActivity : ComponentActivity() {
             }
             CallDeed.ANSWER -> take()
             CallDeed.DECLINE -> {
-                sendBroadcast(Intent(this, CallReceiver::class.java).setAction(CallReceiver.DECLINED))
+                CallReceiver.declined(this)
                 leave()
             }
             CallDeed.END -> hangUp()
             CallDeed.LEAVE -> away(chats = true)
             CallDeed.MUTE -> {
-                line?.tap(if (now.muted) CallPage.Tap.UNMUTE else CallPage.Tap.MUTE)
-                state = now.copy(muted = !now.muted) // at once; the page confirms it a moment later
+                // Shown at once. The page confirms it a moment later.
+                line?.tap(if (now.silent) CallPage.Tap.UNMUTE else CallPage.Tap.MUTE)
+                state = now.copy(mute = Wish(!now.silent, SystemClock.elapsedRealtime(), Wish.MICROPHONE))
             }
             CallDeed.PLACE -> audio?.next()
             CallDeed.FLIP -> line?.flip()
@@ -385,45 +421,51 @@ class CallActivity : ComponentActivity() {
         ear?.run { if (wanted && !isHeld) acquire() else if (!wanted && isHeld) release() }
     }
 
-    private fun hangUp() = over(CallPage.OVER)
+    private fun hangUp() = over(CallPage.OVER, wait = 0)
 
-    private fun over(why: String, barred: Boolean = false) {
+    private fun over(end: CallPage.Ending, barred: Boolean = false) = over(end.why, barred, end.brief)
+
+    /** [wait] is how long the word about it stands there where the screen goes by itself. Whoever hung up knows it. */
+    private fun over(why: String, barred: Boolean = false, brief: Boolean = false, wait: Long = READ) {
         val was = state ?: return
         if (was.over != null) return
-        // Whatever the reason: a page left to itself might still ring somebody.
-        line?.takeIf { it === Carriers.current }?.stop()
-        sounds?.goes(unheard = why == CallPage.UNHEARD || why == CallPage.BUSY)
-        val now = was.copy(over = why, barred = barred)
+        // Whatever the reason: a page left to itself might still ring somebody. It says goodbye out of sight.
+        line?.let {
+            line = null
+            it.stop()
+            Carriers.drop(it)
+        }
+        val now = was.copy(over = why, barred = barred, brief = brief)
+        val unheard = now.stays && (why == CallPage.UNHEARD || why == CallPage.BUSY)
+        sounds?.goes(unheard)
         state = now
-        tell()
+        rest(if (unheard) Tones.LONGEST else Tones.SHORT)
         nearEar()
+        if (!now.stays && wait == 0L) return leave()
         lifecycleScope.launch {
-            if (!now.stays) {
-                delay(1_500)
-                return@launch leave()
-            }
-            delay(SAID)
-            if (released) return@launch
-            if (state?.small == true) return@launch leave() // nobody can press anything there
-            letGo()
-            delay(STAYS - SAID)
+            delay(if (!now.stays) wait else if (was.small) SAID else if (now.again || now.settings) STAYS else TOLD) // nobody can press anything in the small window
             leave()
         }
     }
 
-    /** Only the words are left on the screen: the sounds, the page and the sign of a running call go, so that somebody can ring. */
-    private fun letGo() {
-        sounds?.end()
-        sounds = null
-        audio?.end()
-        audio = null
-        val mine = line ?: return
-        Carriers.drop(mine)
+    /** The call is over for the rest of Orbit and for the phone, whatever the screen still says: somebody else can ring. */
+    private fun rest(sounding: Long) {
+        tell()
         CallService.end(this)
+        val sounds = sounds
+        val audio = audio
+        this.sounds = null
+        this.audio = null
+        if (sounds != null || audio != null) Afterwards.after(sounding) {
+            sounds?.end()
+            audio?.end()
+        }
     }
 
     private fun leave() {
-        if (!isFinishing) finishAndRemoveTask()
+        if (isFinishing) return
+        finishAndRemoveTask()
+        release()
     }
 
     override fun onDestroy() {
@@ -438,28 +480,27 @@ class CallActivity : ComponentActivity() {
         if (current === this) current = null
         unregisterReceiver(hears)
         ear?.run { if (isHeld) release() }
-        sounds?.end()
-        audio?.end()
-        val mine = line
-        // Another line is the one that rings, or the next call's: it is not to be touched.
-        if (Carriers.current != null && Carriers.current !== mine) {
-            if (mine != null) {
-                CallService.tell(null)
-                CallService.end(this)
-            }
-            return
+        // Somebody closed the screen while they still talked.
+        line?.let {
+            line = null
+            it.stop()
+            Carriers.drop(it)
+            state = state?.copy(over = CallPage.OVER)
+            rest(0)
         }
-        CallService.tell(null)
-        mine?.takeIf { it === Carriers.current }?.stop()
-        Carriers.leave(applicationContext)
+        Carriers.leave(this)
     }
 
     companion object {
-        const val OVER = "io.github.ducanhdz208.orbit.RING_OVER"
+        private const val OVER = "io.github.ducanhdz208.orbit.RING_OVER"
+        const val SURE = "sure"
+        const val MISSED = "missed"
         private const val INCOMING = "incoming"
         private const val ANSWER = "answer"
         private const val LONGEST_RING = 60_000L // the ringer itself gives up a little sooner
-        private const val SAID = 3_000L // the tones and the page's goodbye take no longer
+        private const val READ = 400L
+        private const val SAID = 2_000L
+        private const val TOLD = 6_000L
         private const val STAYS = 20_000L
         private const val GROWING = 900L
 
@@ -469,6 +510,9 @@ class CallActivity : ComponentActivity() {
 
         fun intent(context: Context, callee: Callee, incoming: Boolean, answer: Boolean): Intent =
             callee.into(Intent(context, CallActivity::class.java)).putExtra(INCOMING, incoming).putExtra(ANSWER, answer).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        /** Tells the screen of a call with [peer] that it rings no longer, or, with [SURE], that the call is over even if they talk. */
+        fun over(context: Context, peer: String): Intent = Intent(OVER).setPackage(context.packageName).putExtra("peer", peer).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
 
         /** Whether Orbit itself can call: one person, in an encrypted chat. */
         fun canCall(context: Context, chat: Chat): Boolean = !chat.group && chat.encrypted && chat.id != context.orbit.messenger.me.value.id

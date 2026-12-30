@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
@@ -65,7 +65,7 @@ import io.github.ducanhdz208.orbit.update.UpdateState
 import kotlinx.coroutines.launch
 
 @Composable
-fun YouPage(onBlocked: () -> Unit) {
+fun YouPage(scroll: ScrollState, onBlocked: () -> Unit) {
     val context = LocalContext.current
     val app = context.orbit
     val palette = LocalPalette.current
@@ -84,7 +84,7 @@ fun YouPage(onBlocked: () -> Unit) {
     var leaving by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = topRoom(), bottom = bottomRoom()),
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp).padding(top = topRoom(), bottom = bottomRoom()),
         Arrangement.spacedBy(10.dp),
     ) {
         PageTitle("You", Modifier.padding(start = 4.dp))
@@ -102,8 +102,6 @@ fun YouPage(onBlocked: () -> Unit) {
             }
             Text("Only while you look at Orbit. If you switch it off, you don't see when others are active.", Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp), Type.footnote, palette.secondary)
         }
-
-        PrivacySection(onBlocked)
 
         Section("Appearance")
         Card {
@@ -142,6 +140,8 @@ fun YouPage(onBlocked: () -> Unit) {
                 UpdateState.Idle -> Action("Version ${BuildConfig.VERSION_NAME}", "Check now", app.updates::look)
             }
         }
+
+        PrivacySection(onBlocked)
 
         Section("Notifications")
         NotificationCard()

@@ -160,7 +160,7 @@ internal fun SharedSheet(chat: Chat, shown: Boolean, onClose: () -> Unit, onGo: 
                         Box(
                             Modifier.aspectRatio(1f).clip(RoundedRectangle(8.dp)).background(palette.fill).onGloballyPositioned { bounds = it.boundsInRoot() }.clickable(role = Role.Image) {
                                 // Photos are looked at here, and a video plays in its chat.
-                                if (one.kind != Message.PHOTO) go(one) else if (!at.isNullOrEmpty()) showGallery(galleryOf(chat.id, list, one, at, bounds, originCornerDp = 8f)) else if (at != null) address.again()
+                                if (one.kind != Message.PHOTO) go(one) else if (!at.isNullOrEmpty()) showGallery(galleryOf(chat.id, list, one, at, { bounds }, originCornerDp = 8f)) else if (at != null) address.again()
                             }, Alignment.Center,
                         ) {
                             if (!at.isNullOrEmpty()) AsyncImage(rememberPicture(at), one.kind, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

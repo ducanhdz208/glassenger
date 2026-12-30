@@ -34,10 +34,19 @@ class HeadStart(private val app: OrbitApp) {
     private val called by lazy { app.getSharedPreferences("called", Context.MODE_PRIVATE) }
     private var guessed = 0L // when a page was last opened on a mere guess
 
-    /** Somebody was called, and may well be again. */
+    /** Whether the process of calls is still needed for a page that was opened beforehand. */
+    val holds get() = whose != null
+
+    private fun key(callee: Callee) = "${callee.account}/${callee.peer}"
+
+    /** As somebody was called the last time, with pictures or without. The page of the one is no good for the other. */
+    private fun callee(chat: Chat) = CallActivity.callee(app, chat, video = false).let { it.copy(video = called.getBoolean("${key(it)} video", false)) }
+
+    /** Somebody is called, and may well be again. */
     fun remember(callee: Callee) {
+        if (whose != null && whose != key(callee)) end() // maybe of another account, and then in the way
         chosen = true
-        called.edit().putLong("${callee.account}/${callee.peer}", System.currentTimeMillis()).apply()
+        called.edit().putLong(key(callee), System.currentTimeMillis()).putBoolean("${key(callee)} video", callee.video).apply()
     }
 
     /**
@@ -45,22 +54,21 @@ class HeadStart(private val app: OrbitApp) {
      * phone saves power, and not again and again, since Facebook sees every page that is opened.
      */
     fun guess(chat: Chat) {
-        val callee = CallActivity.callee(app, chat, video = false)
         val now = System.currentTimeMillis()
-        if (whose != null || !likely(called.getLong("${callee.account}/${callee.peer}", 0), guessed, now) || app.getSystemService(PowerManager::class.java).isPowerSaveMode) return
+        if (whose != null || !likely(called.getLong(key(callee(chat)), 0), guessed, now) || app.getSystemService(PowerManager::class.java).isPowerSaveMode) return
         guessed = now
         begin(chat)
         end(after = KEPT)
     }
 
     fun begin(chat: Chat) {
-        val callee = CallActivity.callee(app, chat, video = false)
-        val next = "${callee.account}/${callee.peer}"
+        val callee = callee(chat)
+        val next = key(callee)
         ending?.cancel()
         chosen = false
         if (whose == next) return
         end()
-        if (CallService.isBusy(app) || !CallProcess.claim(app, callee.account)) return
+        if (app.ringer.holds || !CallProcess.claim(app, callee.account)) return
         // The same intent would not be handed to the service twice.
         val asks = callee.into(Intent(app, EarlyService::class.java)).setAction("${++count}")
         if (runCatching { app.bindService(asks, tie, Context.BIND_AUTO_CREATE) }.getOrDefault(false)) whose = next
@@ -103,5 +111,5 @@ class EarlyService : Service() {
         return Binder()
     }
 
-    override fun onDestroy() = Carriers.forget()
+    override fun onDestroy() = Carriers.forget(this)
 }

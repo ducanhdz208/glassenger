@@ -3,7 +3,9 @@ package io.github.ducanhdz208.orbit.call
 /**
  * Pages that stand in for Facebook's, for trying out how CallBrowser gets along with one that is late, off, covered or stubborn. The
  * [ways] are words with spaces between them: `late` its scripts come after four seconds, `off` its button is off for as long again, `finger` it
- * only takes real touches, `question` something lies over it, `deaf` it never takes anything, `silent` nobody answers, `slow` it connects late,
+ * only takes real touches, `question` something lies over it, `deaf` it never takes anything, `silent` nobody answers, `declines` the other one says no after
+ * three seconds, `leaves` the other one hangs up after four, `slow` it connects late, `lags` its switches show half a second late what they do, `lapses` a ring
+ * is answered elsewhere after three seconds,
  * `eager` it wants the microphone before anybody has called, `moans` it complains when it is pressed for nothing. Where the
  * page of a call is `deaf` that of the chat can still make one, and with `lost` neither does. `shy` a call works only once the chat was open, which has no button.
  * A video call has the camera of the phone and somebody made up who moves. The log says how many pictures of each went through, and `blinks` turns the camera off
@@ -16,8 +18,8 @@ object Stand {
         val call = "<!DOCTYPE html><html lang=vi><link rel=icon href='data:,'><meta name=viewport content='width=device-width'><body style='background:#222;color:#fff'>$BODY<script>$script</script>"
         if (!incoming) return call
         return "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><button>Accept</button><div id=ring></div><script>var call=atob('${java.util.Base64.getEncoder().encodeToString(call.toByteArray())}');" +
-            "setTimeout(function(){ring.innerHTML='<div role=dialog><div role=button aria-label=Decline>x</div><div role=button aria-label=Accept id=yes>v</div></div>';" +
-            "setTimeout(function(){yes.onclick=function(){ring.innerHTML='';var w=window.open('');w.document.write(call);w.document.close()}},${if ("late" in ways) 4_000 else 0})},2500)</script>"
+            "setTimeout(function(){ring.innerHTML='<div role=dialog><div role=button aria-label=Decline onclick=\"console.log(&quot;stand: Orbit declined&quot;);ring.innerHTML=&quot;&quot;\">x</div><div role=button aria-label=Accept id=yes>v</div></div>';" +
+            "setTimeout(function(){yes.__reactFiber={};yes.onclick=function(){ring.innerHTML='';var w=window.open('');w.document.write(call);w.document.close()}},${if ("late" in ways) 4_000 else 0})${if ("lapses" in ways) ";setTimeout(function(){ring.innerHTML=''},3000)" else ""}},2500)</script>"
     }
 
     /** Messenger's own page of a chat, from which [call] opens in a window. */
@@ -51,8 +53,14 @@ function ring() {
       see.onclick = function () { turn(!eye); };
       document.getElementById('tune').play();
       bye.onclick = function () { console.log('stand: ended by Orbit'); over('Call ended'); };
-      mute.onclick = function () { mute.setAttribute('aria-label', /^mute/i.test(mute.getAttribute('aria-label')) ? 'Unmute mic' : 'Mute mic'); };
+      mute.onclick = function () {
+        var on = /^mute/i.test(mute.getAttribute('aria-label'));
+        console.log('stand: microphone ' + (on ? 'off' : 'on'));
+        setTimeout(function () { mute.setAttribute('aria-label', on ? 'Unmute mic' : 'Mute mic'); }, has('lags') ? 500 : 0);
+      };
       if (has('silent')) return setTimeout(function () { over('No answer'); }, 6000);
+      if (has('declines')) return setTimeout(function () { console.log('stand: declined over there'); over('No answer'); }, 3000);
+      if (has('leaves')) setTimeout(function () { console.log('stand: hung up over there'); over('Call ended'); }, 9000);
       setTimeout(function () { talk(mic); }, 5000);
     }, has('slow') ? 12000 : 700);
   }, function (e) { console.log('stand: no microphone ' + e.name); go.removeAttribute('aria-disabled'); });

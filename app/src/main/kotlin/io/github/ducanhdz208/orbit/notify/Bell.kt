@@ -169,6 +169,11 @@ class Bell(private val app: OrbitApp) {
         val unread = chats.filter { it.unread }.associateBy { tag(account, it.id) }
         val left = HashSet<Pair<String, Int>>()
         for (shown in ours(account)) {
+            // Whoever is in the chat sees there what was not sent.
+            if (shown.id == UNSENT && sight().reads(tag(account, chatOf(shown.tag)))) {
+                manager.cancel(shown.tag, UNSENT)
+                left += shown.tag to UNSENT
+            }
             if (shown.id != ID) continue
             // Kept for its bubble alone. Android takes it away with the bubble when that goes for good: until then it may wait among the older
             // ones, where there is no flag to tell. Only where the phone has no bubbles any more it is of no use at all.

@@ -1,10 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.6.0 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
-
-**If the latest release on GitHub is still 1.5.5**, then 1.6.0 lies finished and tested, but not committed, in the working tree. What is left is
-`EMULATOR=emulator-5594 scripts/release.sh 1.6.0 1.5.5 ~/Library/Caches/orbit-build/notes-1.6.0.md "Orbit 1.6.0: …"` with `JAVA_HOME` set and an emulator running. After it the local branches
-`orbit16/*` and their worktrees can go.
+As of 1.6.1 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -74,6 +70,35 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.6.1
+
+Asked for by the owner after using 1.6.0. Go and Kotlin tests, and the debug app on an emulator. **The calls met only the stand-in page, not Facebook.**
+
+- **A chat left open read everything by itself.** Compose goes on composing while the activity is stopped, so the `LaunchedEffect` in `Conversation.kt` called `seen` for each message that came, before `Bell` could announce it. Now
+  only what is RESUMED is read, and messages are collected with the lifecycle. **Whatever sends, marks or plays something from a composable has to ask for the lifecycle.**
+- **Still active after leaving**: without notifications `rest()` never told the engine that nobody looks. And two words about it could overtake each other (`appState`, `greet`).
+- `ComeBack` leads to the newest message when something was said while the app was away. The bar leads to the top (`onTap` of `LiquidBottomTabs`, `top` in `Home.kt`). Notes are 10.5 sp with three lines (`Type.note`).
+- **Engine** (`signs_test.go`, `speed_test.go`): the list hears how sending went; receipts heal "Not sent"; encrypted messages of one second are set apart (`moment`), so what is told to Facebook is rounded up to the whole second (`wholeSecond`);
+  files of messages that are gone go too; logging out empties every table; typing ends with the message. Two partial indices.
+  - A guess: a reaction whose time equals that of its message, and that comes without it, counts as "just now" (`reactedAt`). If old reactions are announced after a login, that was wrong.
+- **UI**: recording a voice message pauses when the app is left, links can be held, `Https://` opens, fields react to a tap anywhere, unsending needs a second tap, sheets fit in landscape, a tapped notification closes whatever lies above the chat.
+- **Calls** (`Carriers.kt`, `Hearsay.kt`, `Wish.kt` are new):
+  - The screen goes at once and the page says goodbye out of sight. Lines that are on their way out live beside the next one (`Carriers.going`). The process of calls no longer ends itself: it says `done`, and the main process, which knows what is on its way there, ends it.
+  - The engine sends `ring voice/video/mine/over/missed` with "chat time call". `Hearsay` decides whether the end of a call means the one that goes on. In doubt it does not count, and the page says it later.
+  - A call is known by its name **and** time (`heardOf`): should Facebook ever use a name again, it still rings. Either clock may say that a ring is new.
+  - The page tells by `orbitStir` that it has changed. While a ring waits for an answer that is ignored, so that the page can load in peace; then it is only read every 0.4 s.
+  - A ring stops when the page has taken its question back for 6 s (answered elsewhere). The camera is opened before the page asks (`orbitVideo.ahead`), and the page loads no pictures. None of the three was seen with the real page.
+  - The head start prepares the kind of call that the person was last called with; the other kind takes about 0.5 s longer.
+  - The process of calls must never touch `app.messenger`: `Orb` did, and opened a second engine there.
+- **From the owner's log of 1.6.0** (vivo, Android 17): answer to talking 6.8 s, of which 3.5 s were waiting for the question on `/messages/`; once that took 7 s. The page is the limit, not Orbit.
+  - **Next**: the news of a call has `server_info_data`, which may name the room. "Somebody calls: …" in the log now tells its makings (`room.go`), never its contents. If it holds the room, open `/groupcall/` directly, with the old way behind it.
+  - The encrypted line ended every 66 s for some time at night and came back within about 3 s: the phone sleeps, and no ping goes out. Nothing was lost. Left alone.
+  - "invalid media hmac" for four pictures: cause not known.
+- To try it (debug): write `9 some words` into a file `say` in the files folder, and chat 9 says so. Rings: `adb shell am broadcast -a orbit.try --es what '"ring voice"' --es chat 100200300 --es call one`, with an empty file `trycall`.
+  `input swipe` on a busy machine sends only down and up, which is a tap.
+
+Known and open: the picture of the other one can go black for a moment after turning the camera; an ordinary phone call during one of Orbit's is not handled; the emoji grid is empty for a moment the first time.
 
 ## New in 1.6.0
 
@@ -394,7 +419,7 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 
 After 1.6.0, on the real phone and with a real account: send a sticker and a GIF, vote in a poll, pin something, look at "Delivered", set a timer, turn read receipts off.
 
-First thing to do: ask how calling different people went with 1.5.3 on the real phone, and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", and "Call:" after a call that failed.
+First thing to do: ask how calls went with 1.6.1 on the real phone (declining, being declined, answering), and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", "Somebody calls:", and "Call:" after a call that failed.
 
 ## Things that cost time once
 

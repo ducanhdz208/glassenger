@@ -4,10 +4,26 @@
 (function () {
   if (window.orbitPage) return;
 
+  // Tells CallBrowser that something has changed, so that it need not wait for its next look. At once, but not all the time.
+  var told = 0, telling = null;
+  function tell() { telling = null; told = Date.now(); try { orbitStir.stir(); } catch (e) {} }
+  var stir = window.orbitStirs = function () {
+    if (telling) return;
+    var wait = 60 - (Date.now() - told);
+    if (wait <= 0) tell(); else telling = setTimeout(tell, wait);
+  };
+  new MutationObserver(stir).observe(document, {childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label', 'aria-disabled', 'aria-busy', 'disabled', 'role']});
+  addEventListener('load', stir);
+
   // The page's connections, whose state no language changes.
   var calls = window.orbitCalls = [], Own = window.RTCPeerConnection;
   if (Own) {
-    var Kept = function (a, b) { var call = new Own(a, b); calls.push(call); return call; };
+    var Kept = function (a, b) {
+      var call = new Own(a, b);
+      calls.push(call);
+      ['connectionstatechange', 'track'].forEach(function (news) { call.addEventListener(news, stir); });
+      return call;
+    };
     Kept.prototype = Own.prototype;
     Object.setPrototypeOf(Kept, Own);
     window.RTCPeerConnection = Kept;
@@ -28,10 +44,12 @@
       return answer.then(function (stream) {
         mic.given++;
         mic.why = '';
+        stir();
         return stream;
       }, function (problem) {
         mic.refused++;
         mic.why = String(problem && problem.name || 'Error');
+        stir();
         throw problem;
       });
     };
@@ -48,7 +66,7 @@
     fetch(from).then(function (answer) { return answer.blob(); }).then(function (file) {
       if (file.size > 3000000) return;
       var reader = new FileReader();
-      reader.onload = function () { tune = String(reader.result).split(',')[1] || ''; };
+      reader.onload = function () { tune = String(reader.result).split(',')[1] || ''; stir(); };
       reader.readAsDataURL(file);
     }).catch(function () {});
   }

@@ -163,7 +163,7 @@ fun PollSheets(chat: Chat, deed: PollDeed?, messages: List<Message>, onClose: ()
     SheetOver(deed != null, onClose, stretches = last is PollDeed.New || last is PollDeed.Votes) {
         when (last) {
             is PollDeed.New -> NewPoll(chat, deed != null, onClose)
-            is PollDeed.Add -> AddOption(chat, last.message, deed != null, onClose)
+            is PollDeed.Add -> Fitting { AddOption(chat, last.message, deed != null, onClose) }
             is PollDeed.Votes -> Votes(messages.firstOrNull { it.key == last.message.key } ?: last.message)
             null -> Unit
         }

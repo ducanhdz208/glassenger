@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix"
+	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
@@ -148,5 +150,45 @@ func TestNobodyLooksActiveWhileTheAppIsClosed(t *testing.T) {
 	func() { defer func() { _ = recover() }(); e.showUp() }()
 	if !stopped || e.unwatch != nil {
 		t.Error("still listening")
+	}
+}
+
+func TestTheLastWordIsThatNobodyLooks(t *testing.T) {
+	e := open(t)
+	var told []table.AppState
+	first, goOn := make(chan struct{}), make(chan struct{})
+	tell := func(wait bool) func(socket.Task) (*table.LSTable, error) {
+		return func(task socket.Task) (*table.LSTable, error) {
+			if wait { // on a slow line
+				close(first)
+				<-goOn
+			}
+			told = append(told, task.(*socket.ReportAppStateTask).AppState)
+			return nil, nil
+		}
+	}
+	var both sync.WaitGroup
+	both.Go(func() { _, _, _ = e.appState(tell(true)) })
+	<-first
+	e.lock.Lock()
+	e.away = true
+	e.lock.Unlock()
+	both.Go(func() { _, _, _ = e.appState(tell(false)) })
+	time.Sleep(20 * time.Millisecond) // long enough to overtake, if it could
+	close(goOn)
+	both.Wait()
+	if len(told) != 2 || told[1] != table.BACKGROUND {
+		t.Error("others still see the person as active:", told)
+	}
+}
+
+func TestAChatIsReadForTheWholeSecond(t *testing.T) {
+	for at, want := range map[int64]int64{5000: 5999, 5001: 5999, 5998: 5999, 0: 0} { // the second one of two in one second is 5001
+		if got := wholeSecond(table.ENCRYPTED_OVER_WA_ONE_TO_ONE, at); got != want {
+			t.Error(at, got, want)
+		}
+	}
+	if got := wholeSecond(table.ONE_TO_ONE, 5001); got != 5001 {
+		t.Error("a normal chat counts in thousandths", got)
 	}
 }

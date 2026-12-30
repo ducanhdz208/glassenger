@@ -52,6 +52,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -109,6 +110,7 @@ import io.github.ducanhdz208.orbit.core.Crowd
 import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
+import io.github.ducanhdz208.orbit.ui.parts.Clock
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.LiveOrb
@@ -190,8 +192,8 @@ private fun Bubble(text: String, empty: Boolean, modifier: Modifier, tap: () -> 
         Text(
             text.replace('\n', ' '),
             Modifier.padding(bottom = 4.dp).shadow(3.dp, RoundedRectangle(15.dp)).clip(RoundedRectangle(15.dp)).background(ground).clickable(role = Role.Button, onClick = tap)
-                .widthIn(min = 34.dp, max = 78.dp).padding(horizontal = 9.dp, vertical = 5.dp),
-            Type.caption, if (empty) palette.secondary else palette.ink, TextAlign.Center, maxLines = 2,
+                .widthIn(min = 34.dp, max = 79.dp).padding(horizontal = 7.dp, vertical = 4.dp),
+            Type.note, if (empty) palette.secondary else palette.ink, TextAlign.Center, maxLines = 3,
         )
     }
 }
@@ -255,6 +257,14 @@ private fun Sheet(onClose: () -> Unit, behind: Backdrop?, content: @Composable C
         Box(Modifier.padding(top = 9.dp).size(36.dp, 5.dp).clip(CircleShape).background(palette.track))
         content()
     }
+}
+
+/** For what may be higher than the room above the keyboard, on a phone that lies on its side: the field that is written in stays in sight. */
+@Composable
+internal fun ColumnScope.Fitting(modifier: Modifier = Modifier, gap: Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) {
+    val at = rememberScrollState()
+    // Where all of it has room, a finger moves the sheet and not what is in it.
+    Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(at, at.maxValue in 1 until Int.MAX_VALUE).then(modifier), Arrangement.spacedBy(gap), Alignment.CenterHorizontally, content)
 }
 
 /** How high a [TallSheet] is. [pulled] is how far it was drawn below its lower height, on its way out. */
@@ -458,7 +468,7 @@ private fun MyNote(me: Friend, now: Long, onClose: () -> Unit, onNew: () -> Unit
 private val answers = listOf("❤️", "😆", "😮", "😢", "😡", "👍", "🤗")
 
 @Composable
-private fun NoteOf(chat: Chat, friend: Friend, now: Long, shown: Boolean, onNew: () -> Unit, onClose: () -> Unit, onChat: () -> Unit) {
+private fun ColumnScope.NoteOf(chat: Chat, friend: Friend, now: Long, shown: Boolean, onNew: () -> Unit, onClose: () -> Unit, onChat: () -> Unit) = Fitting {
     val palette = LocalPalette.current
     val context = LocalContext.current
     val app = context.orbit
@@ -475,7 +485,7 @@ private fun NoteOf(chat: Chat, friend: Friend, now: Long, shown: Boolean, onNew:
     Thinking(chat, Modifier.padding(top = 22.dp)) { Speech { Text(friend.note, style = Type.body, align = TextAlign.Center) } }
     if (!friend.answers) {
         Text("This note can't be answered", Modifier.padding(top = 40.dp, bottom = 26.dp), Type.subhead, palette.secondary)
-        return
+        return@Fitting
     }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(shown) { if (shown) { delay(320); runCatching { focus.requestFocus() } } else keyboard?.hide() }
@@ -485,9 +495,9 @@ private fun NoteOf(chat: Chat, friend: Friend, now: Long, shown: Boolean, onNew:
     ) {
         Row(Modifier.width(236.dp).heightIn(min = 48.dp).clip(RoundedRectangle(24.dp)).background(palette.fill), verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(
-                words, Modifier.weight(1f).focusRequester(focus).padding(start = 17.dp, end = 6.dp).padding(vertical = 12.dp), textStyle = Type.body.copy(color = palette.ink),
+                words, Modifier.weight(1f).focusRequester(focus), textStyle = Type.body.copy(color = palette.ink),
                 cursorBrush = SolidColor(palette.control), lineLimits = TextFieldLineLimits.MultiLine(1, 3), keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
-                decorator = { field -> Box(contentAlignment = Alignment.CenterStart) { if (words.text.isEmpty()) Text("Reply to ${chat.short}", color = palette.secondary, maxLines = 1); field() } },
+                decorator = { field -> Box(Modifier.padding(start = 17.dp, end = 6.dp).padding(vertical = 12.dp), Alignment.CenterStart) { if (words.text.isEmpty()) Text("Reply to ${chat.short}", color = palette.secondary, maxLines = 1); field() } },
             )
             if (words.text.isNotBlank()) Box(
                 Modifier.padding(end = 5.dp).size(38.dp).clip(CircleShape).background(palette.accentBrush).clickable(role = Role.Button) { answer(words.text.toString(), false) }.semantics { contentDescription = "Send" },
@@ -516,6 +526,7 @@ private fun NewNote(me: Friend, shown: Boolean, onClose: () -> Unit) {
     val ready = words.text.isNotBlank()
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(shown) { if (shown) { delay(180); runCatching { focus.requestFocus() } } else keyboard?.hide() }
+    if (shown) Clock(palette.dark) // the chat below may be dark where this is not
     Column(
         Modifier.fillMaxSize().background(palette.ground).then(if (shown) Modifier.pointerInput(Unit) { detectTapGestures {} } else Modifier).statusBarsPadding().navigationBarsPadding().imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,

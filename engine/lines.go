@@ -305,8 +305,11 @@ func (e *Engine) resume(ctx context.Context, jar *cookies.Cookies) (bool, error)
 	cancel()
 	client.SetEventHandler(nil)
 	e.lock.Lock()
-	secret := e.secret
-	e.client, e.secret, e.live, e.unwatch, e.secretSince = nil, nil, nil, nil, time.Time{}
+	var secret *whatsmeow.Client
+	if e.client == client { // and not the one of a later start
+		secret = e.secret
+		e.client, e.secret, e.live, e.unwatch, e.secretSince = nil, nil, nil, nil, time.Time{}
+	}
 	e.lock.Unlock()
 	client.Disconnect()
 	secret.Disconnect()

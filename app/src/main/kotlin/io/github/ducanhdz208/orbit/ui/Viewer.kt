@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -56,6 +57,8 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -74,8 +77,10 @@ import io.github.ducanhdz208.orbit.ui.media.shareMedia
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
+import io.github.ducanhdz208.orbit.ui.parts.Clock
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -104,12 +109,14 @@ data class PhotoItem(
 data class Gallery(
     val items: List<PhotoItem>,
     val start: Int = 0,
-    val origin: Rect? = null,
+    /** Where the photo stands on its page now: that moves when the keyboard goes, or when the phone is turned. */
+    val origin: (() -> Rect)? = null,
     val originCornerDp: Float = 20f,
     val originKey: String = "",
     val originCropped: Boolean = true,
 ) {
-    internal val flightOrigin get() = origin?.takeIf { it.width > 1f && it.height > 1f }
+    /** Whether it has a place to grow out of. Asked once, or every step of that place would draw the pages anew. */
+    internal val flies = origin?.invoke()?.let { it.width > 1f && it.height > 1f } == true
 }
 
 /** All [photos] of a chat, beginning with the one that was tapped, which is already open at [address]. */
@@ -118,7 +125,7 @@ fun galleryOf(
     photos: List<Message>,
     tapped: Message,
     address: String,
-    origin: Rect? = null,
+    origin: (() -> Rect)? = null,
     originCornerDp: Float = 20f,
     originCropped: Boolean = true,
 ): Gallery {
@@ -157,7 +164,7 @@ internal class GalleryMotion {
     val progress = Animatable(0f, 0.001f)
 
     val hiddenKey: String?
-        get() = gallery?.takeIf { it.flightOrigin != null && returnToSource }?.originKey?.ifEmpty { null }
+        get() = gallery?.takeIf { it.flies && returnToSource }?.originKey?.ifEmpty { null }
 
     fun open(gallery: Gallery) {
         if (gallery.items.isEmpty()) return
@@ -203,7 +210,7 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
     val dismissDistPx = with(density) { 110.dp.toPx() }
     val dismissSpeedPx = with(density) { 900.dp.toPx() }
     val fadeRangePx = with(density) { 260.dp.toPx() }
-    val origin = gallery.flightOrigin
+    val origin = gallery.origin.takeIf { gallery.flies }
     val interactive by remember { derivedStateOf { motion.visible && motion.progress.value >= 0.995f } }
     val close = {
         if (motion.visible) {
@@ -215,6 +222,15 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
     }
     BackHandler(onBack = close)
     val photo = rememberLayerBackdrop()
+    val app = context.orbit
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    // It would lie over the photo.
+    LaunchedEffect(Unit) {
+        keyboard?.hide()
+        focus.clearFocus()
+    }
+    if (visible) Clock(night = true)
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -330,13 +346,14 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
                 val current = gallery.items[pager.currentPage]
                 suspend fun resolveBest(): String? {
                     if (current.chatId.isNotEmpty() && current.messageId.isNotEmpty()) {
-                        val full = context.orbit.messenger.file(current.chatId, current.messageId).path
+                        val full = app.messenger.file(current.chatId, current.messageId).path
                         if (full != null) return "file://$full"
                     }
-                    return if (!current.secret) current.address
-                    else context.orbit.messenger.media(current.chatId, current.messageId)?.let { "file://$it" }
+                    return (if (!current.secret) current.address else app.messenger.media(current.chatId, current.messageId)?.let { "file://$it" })
+                        ?: null.also { Toast.makeText(app, "Could not load it. Try again.", Toast.LENGTH_SHORT).show() }
                 }
-                Chrome({ scope.launch { resolveBest()?.let { saveMediaToDevice(context, it, "image/jpeg") } } }, photo, "Save photo") { Icon(Icons.Save, null, size = 18.dp, color = Color.White) }
+                // Saving goes on when the photo is closed. What is to be shared is of no use any more then.
+                Chrome({ app.scope.launch(Dispatchers.Main) { resolveBest()?.let { saveMediaToDevice(app, it, "image/jpeg") } } }, photo, "Save photo") { Icon(Icons.Save, null, size = 18.dp, color = Color.White) }
                 Chrome({ scope.launch { resolveBest()?.let { shareMedia(context, it, "image/jpeg") } } }, photo, "Share photo") { Icon(Icons.Share, null, size = 18.dp, color = Color.White) }
             }
         }
@@ -355,7 +372,7 @@ private fun ZoomablePhotoPage(
     item: PhotoItem,
     active: Boolean,
     interactive: Boolean,
-    origin: Rect?,
+    origin: (() -> Rect)?,
     returning: Boolean,
     originCornerDp: Float,
     originCropped: Boolean,
@@ -465,14 +482,15 @@ private fun ZoomablePhotoPage(
                     onDrawWithContent {
                         val p = flightProgress().coerceIn(0f, 1f)
                         val fit = fittedPhoto(viewport, ratio)
-                        if (origin != null && (returning || p < 1f)) {
+                        val from = origin?.invoke()
+                        if (from != null && (returning || p < 1f)) {
                             val drag = flightDrag()
                             val photoScale = photoDragScale(drag, fadeRangePx)
                             val destination = Rect(viewport.center + Offset(0f, drag) -
                                 Offset(fit.width, fit.height) * (photoScale / 2f), fit * photoScale)
-                            val rect = lerp(origin, destination, p)
-                            val startScale = if (originCropped) max(origin.width / fit.width, origin.height / fit.height)
-                                else min(origin.width / fit.width, origin.height / fit.height)
+                            val rect = lerp(from, destination, p)
+                            val startScale = if (originCropped) max(from.width / fit.width, from.height / fit.height)
+                                else min(from.width / fit.width, from.height / fit.height)
                             val s = lerp(startScale, photoScale, p)
                             val shift = rect.center - viewport.center
                             corners.reset()

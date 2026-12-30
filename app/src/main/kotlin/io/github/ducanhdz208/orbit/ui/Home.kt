@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -40,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -84,9 +88,13 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.parts.LocalPage
 import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
 import io.github.ducanhdz208.orbit.ui.parts.rememberFromWindow
+import kotlinx.coroutines.launch
 
 /** The room that the floating bar takes at the bottom, without the edge of the screen. */
 val BarRoom = 84.dp
+
+/** From how many rows down the way to the top is cut short. */
+private const val FAR = 14
 
 /** [here] is false while a chat is above it, or on its way. */
 @Composable
@@ -105,6 +113,21 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     var meeting by remember { mutableStateOf(false) }
     val words = rememberTextFieldState()
+    // Kept here, so that the bar can bring the pages back to their top.
+    val chatList = rememberLazyListState()
+    val youScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    /** A tap on the bar leads to the top of a page: the one that is shown runs there, another one begins there. */
+    fun top(index: Int) {
+        when (index) {
+            0 -> if (tab != 0) chatList.requestScrollToItem(0) else scope.launch {
+                // Only the last bit of the way is shown. All of it would take too long.
+                if (chatList.firstVisibleItemIndex > FAR) chatList.scrollToItem(FAR)
+                chatList.animateScrollToItem(0)
+            }
+            2 -> scope.launch { if (tab != 2) youScroll.scrollTo(0) else youScroll.animateScrollTo(0, spring(1f, 300f)) }
+        }
+    }
     val stopSearching = {
         searching = false
         words.clearText()
@@ -141,9 +164,9 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                         }
                         else -> saved.SaveableStateProvider(shown) {
                             when (shown) {
-                                0 -> ChatsPage(chats, onShowAside = { asideOpen = true }, onNew = { meeting = true }, onOpen = onOpen)
+                                0 -> ChatsPage(chats, chatList, onShowAside = { asideOpen = true }, onNew = { meeting = true }, onOpen = onOpen)
                                 1 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
-                                else -> YouPage { blockedOpen = true }
+                                else -> YouPage(youScroll) { blockedOpen = true }
                             }
                         }
                     }
@@ -164,9 +187,9 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                     Icon(Icons.Cross, null)
                 }
             } else {
-                LiquidBottomTabs(selected, { tab = it }, page, 3, Modifier.weight(1f)) {
+                LiquidBottomTabs(selected, { tab = it }, page, 3, Modifier.weight(1f), onTap = ::top) {
                     listOf(Icons.Chats to "Chats", Icons.Orbit to "Orbit", Icons.You to "You").forEachIndexed { index, (icon, name) ->
-                        LiquidBottomTab(index == tab, { tab = index }) {
+                        LiquidBottomTab(index == tab, { top(index); tab = index }) {
                             Icon(icon, null, size = 23.dp)
                             Text(name, style = Type.tab, maxLines = 1)
                         }
@@ -202,13 +225,13 @@ private fun SearchField(
     LaunchedEffect(Unit) { focus.requestFocus() }
     GlassBar(backdrop, modifier.height(56.dp)) {
         BasicTextField(
-            words, Modifier.fillMaxWidth().padding(horizontal = 20.dp).focusRequester(focus),
+            words, Modifier.fillMaxSize().focusRequester(focus),
             textStyle = Type.body.copy(color = palette.ink), cursorBrush = SolidColor(palette.control),
             lineLimits = TextFieldLineLimits.SingleLine,
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, autoCorrectEnabled = false, imeAction = ImeAction.Go),
             onKeyboardAction = { onGo() },
             decorator = { field ->
-                Box(contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), Alignment.CenterStart) {
                     if (words.text.isEmpty()) Text("Type a name", color = palette.secondary)
                     field()
                 }

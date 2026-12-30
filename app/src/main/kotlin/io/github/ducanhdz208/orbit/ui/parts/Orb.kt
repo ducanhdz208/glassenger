@@ -1,5 +1,8 @@
 package io.github.ducanhdz208.orbit.ui.parts
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -33,21 +36,33 @@ import coil3.compose.AsyncImage
 import coil3.network.HttpException
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import io.github.ducanhdz208.orbit.call.CallBrowser
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Tint
 import io.github.ducanhdz208.orbit.ui.theme.Type
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 /** A person, or a group: a ball in the colour of the chat, or the picture. A group has a ring around it. */
 @Composable
 fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = false) {
     val tint = tintOf(chat.id)
     val palette = LocalPalette.current
-    val messenger = LocalContext.current.orbit.messenger
+    val app = LocalContext.current.orbit
     val pictures = remember(chat.picture, chat.spare) { listOf(chat.picture, chat.spare).filter { it.isNotEmpty() }.distinct() }
     var dead by remember(pictures) { mutableIntStateOf(0) }
     val picture = pictures.getOrNull(dead)
+    // Without a network no picture comes, and that says nothing about its address.
+    var missed by remember(pictures) { mutableStateOf(false) }
+    if (missed) LaunchedEffect(pictures) {
+        app.messenger.link.map { it.state }.distinctUntilChanged().drop(1).first { it == Link.ONLINE }
+        missed = false
+        dead = 0
+    }
     if (picture == null && chat.group && chat.faces.size > 1) return Faces(chat.faces, size, modifier, lit)
     Box(
         modifier.size(size).drawBehind {
@@ -78,7 +93,11 @@ fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = fals
             if (picture != null) AsyncImage(
                 rememberPicture(picture), null, Modifier.fillMaxSize(),
                 onError = {
-                    messenger.noPicture(chat.id, "${reason(it.result.throwable)} at ${picture.substringBefore('?')}, ${pictures.size - dead - 1} more to try")
+                    // The process of calls draws this too, and must never open the engine a second time. So the messenger is asked for only here and above.
+                    if (!CallBrowser.isHere()) {
+                        app.messenger.noPicture(chat.id, "${reason(it.result.throwable)} at ${picture.substringBefore('?')}, ${pictures.size - dead - 1} more to try")
+                        if (it.result.throwable !is HttpException) missed = true
+                    }
                     dead++
                 },
                 contentScale = ContentScale.Crop,

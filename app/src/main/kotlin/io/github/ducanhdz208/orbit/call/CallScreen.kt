@@ -181,7 +181,7 @@ private fun BoxScope.Small(state: CallState, chat: Chat, seen: Boolean) {
         Orb(chat, 52.dp)
         Status(state, Type.caption)
     }
-    AnimatedVisibility(state.muted && state.over == null, Modifier.align(Alignment.BottomStart).padding(7.dp), enter = fadeIn() + scaleIn(initialScale = 0.6f), exit = fadeOut() + scaleOut(targetScale = 0.6f)) {
+    AnimatedVisibility(state.silent && state.over == null, Modifier.align(Alignment.BottomStart).padding(7.dp), enter = fadeIn() + scaleIn(initialScale = 0.6f), exit = fadeOut() + scaleOut(targetScale = 0.6f)) {
         Box(Modifier.size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), Alignment.Center) { Icon(Icons.MicOff, "Muted", size = 13.dp, color = Color.White) }
     }
 }
@@ -261,7 +261,8 @@ private fun Controls(state: CallState, act: (CallDeed) -> Unit) {
         val filmed = state.filmed
         val canToggleCamera = filmed || state.now.cameraReady || state.now.phase == CallPage.Phase.TALKING || state.now.phase == CallPage.Phase.CALLING
         Dot(if (filmed) Icons.Video else Icons.VideoOff, if (filmed) "Turn the camera off" else "Turn the camera on", if (filmed) on else off, if (filmed) Color.Black else on, canToggleCamera) { act(CallDeed.CAMERA) }
-        Dot(if (state.muted) Icons.MicOff else Icons.Mic, if (state.muted) "Unmute" else "Mute", if (state.muted) on else off, if (state.muted) Color.Black else on) { act(CallDeed.MUTE) }
+        val muted = state.silent
+        Dot(if (muted) Icons.MicOff else Icons.Mic, if (muted) "Unmute" else "Mute", if (muted) on else off, if (muted) Color.Black else on) { act(CallDeed.MUTE) }
         val loud = state.place == CallAudio.Place.SPEAKER
         Dot(Icons.Speaker, "Heard on: ${state.place?.label ?: "Phone"}", if (loud) on else off, if (loud) Color.Black else on, state.places) { act(CallDeed.PLACE) }
         Dot(Icons.HangUp, "End", END, on) { act(CallDeed.END) }

@@ -99,7 +99,8 @@
             android:showWhenLocked="true"
             android:supportsPictureInPicture="true"
             android:turnScreenOn="true"
-            android:taskAffinity=".call" />
+            android:taskAffinity=".call"
+            android:theme="@style/Theme.Orbit.Call" />
         <service
             android:name=".call.CallService"
             android:exported="false"
