@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -103,6 +105,16 @@ private fun InOneGo(chat: String, content: @Composable () -> Unit) {
     val read by produceState(messenger.cachedMessages(chat) != null, chat) {
         if (!value) withTimeoutOrNull(600) { messenger.messages(chat, 60).first() }
         value = true
+    }
+    // A keyboard that was up when the bubble was folded would come back while the window still grows. Android then moves the window for both, and
+    // it goes to the side and jumps back. So a bubble opens without one.
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(here) {
+        if (!here) {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+        }
     }
     var still by remember { mutableStateOf(false) }
     val come = remember { Animatable(0f) }

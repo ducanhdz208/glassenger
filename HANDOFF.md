@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.6.2 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.6.3 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -71,9 +71,16 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
 
+## New in 1.6.3
+
+- **Why bubbles jumped aside** (measured in a film of the owner's, 120 Hz): the field kept the focus when the bubble was folded, so the keyboard came up while Android still let the window grow. Its left edge went to 70 px, back to 108, and then
+  at once to its place at 30. It has nothing to do with which keyboard it is. `InOneGo` clears the focus when the bubble goes out of sight, and the activity is `stateAlwaysHidden`. On the emulator 1.6.2 opened with the keyboard and 1.6.3
+  without; the jump itself can't be seen there, it shows too few pictures a second.
+- From the owner's log of 1.6.2: the phone runs at 120 Hz, and 10 of 6500 pictures were too late.
+
 ## New in 1.6.2
 
-- **Bubbles**: the owner saw the contents jump aside once while one opened, on vivo. **Not repeated on an emulator**: there the window keeps its size. What was seen there is that the chat came piece by piece. Now it comes in one go
+- **Bubbles**: the owner saw the contents jump aside once while one opened (see 1.6.3 for the reason). What was seen on an emulator is that the chat came piece by piece. Now it comes in one go
   (`InOneGo` in `BubblePage.kt`): when the words are there and the size of the window has been the same for four frames. The activity has no transition of its own (`Theme.Orbit.Bubble`). If it still jumps, log `onConfigurationChanged` of `BubbleActivity`.
   - `Conversation` without `onBack` stands in a bubble: no back button, the header 12 dp from each edge.
   - **A bubble's picture can't be round where the phone's icon shape is not.** Tried with a square mask: a circle in an adaptive icon gets black corners, a plain round bitmap a white plate. The square one stays. Only windows of Orbit's own (display over other apps) could be round.
