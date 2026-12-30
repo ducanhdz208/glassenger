@@ -30,6 +30,7 @@ import io.github.ducanhdz208.orbit.share.followTargets
 import io.github.ducanhdz208.orbit.ui.AppLock
 import androidx.core.app.ActivityCompat
 import io.github.ducanhdz208.orbit.ui.media.Voices
+import io.github.ducanhdz208.orbit.ui.parts.Frames
 import io.github.ducanhdz208.orbit.ui.theme.Look
 import io.github.ducanhdz208.orbit.update.UpdateJob
 import io.github.ducanhdz208.orbit.update.Updates
@@ -188,7 +189,7 @@ class OrbitApp : Application() {
         val app = "Orbit ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER}, Android ${Build.VERSION.RELEASE}, accounts: ${accounts.book.value.list.size}"
         val link = messenger.link.value
         val state = "${link.state} ${link.detail}, notifications ${settings.value.notify} ${Bell.allowed(this)} ${Stay.mayStay(this)} (${Stay.report()}; ${bell.report()}), active ${settings.value.active}, encrypted ${link.encrypted} ${link.trouble}, history ${link.history}"
-        return listOf(app, state, "ended: ${endings()}", synchronized(notes) { notes.joinToString("\n") }, messenger.journal()).filter { it.isNotBlank() }.joinToString("\n")
+        return listOf(app, state, Frames.report(), "ended: ${endings()}", synchronized(notes) { notes.joinToString("\n") }, messenger.journal()).filter { it.isNotBlank() }.joinToString("\n")
     }
 
     private val upright by lazy { getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "orbit:news").apply { setReferenceCounted(false) } }

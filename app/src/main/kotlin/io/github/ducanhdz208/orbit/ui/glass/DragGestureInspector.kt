@@ -1,7 +1,7 @@
 /*
  * From the sample components of Backdrop, https://github.com/Kyant0/AndroidLiquidGlass
  * Copyright Kyant. Licensed under the Apache License, Version 2.0
- * (assets/licenses/Apache-2.0.txt). Unchanged but for the package.
+ * (assets/licenses/Apache-2.0.txt). Changed: it lets go of a finger that the page has taken to scroll.
  */
 package io.github.ducanhdz208.orbit.ui.glass
 
@@ -62,6 +62,8 @@ private suspend inline fun AwaitPointerEventScope.drag(
             return change
         }
         onDrag(change)
+        // What lies around this sees the finger after it. If that has taken it, to scroll, it does not belong here any more.
+        if (awaitPointerEvent(PointerEventPass.Final).changes.fastFirstOrNull { it.id == change.id }?.isConsumed == true) return null
         pointer = change.id
     }
 }

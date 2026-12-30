@@ -123,6 +123,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -212,9 +213,9 @@ private const val PAGE = 60
 /** How high the keyboard of this phone is, in pixels, once it was seen. */
 private var lastKeyboard = 0
 
-/** One chat: their words on the left beside their picture, one's own on the right in the colour of the chat. */
+/** One chat: their words on the left beside their picture, one's own on the right in the colour of the chat. Without [onBack] it stands in a bubble. */
 @Composable
-fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
+fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
     val context = LocalContext.current
     val app = context.orbit
     val messenger = app.messenger
@@ -274,6 +275,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
     val composerFocus = remember { FocusRequester() }
     val look = lookOf(chat.id)
     val busy = LocalDress.current.busy
+    // A bubble has no clock above its header, which is as far from its upper edge there as from those at its sides.
+    val lower = if (onBack == null) 6.dp else 0.dp
 
     val account = app.accounts.seat.value.key
     val draftKey = "$account/${chat.id}"
@@ -473,7 +476,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             ChatGround(look)
             LazyColumn(
                 Modifier.widthIn(max = 640.dp).fillMaxSize().offset { IntOffset(0, -extraLift()) }, list,
-                PaddingValues(start = 10.dp, end = 12.dp, top = topRoom() + (if (pins.isEmpty()) 66.dp else 118.dp) + topRoomExtra, bottom = with(density) { bottom.toDp() } + navDp + 22.dp),
+                PaddingValues(start = 10.dp, end = 12.dp, top = topRoom() + lower + (if (pins.isEmpty()) 66.dp else 118.dp) + topRoomExtra, bottom = with(density) { bottom.toDp() } + navDp + 22.dp),
                 reverseLayout = true,
             ) {
                 for (batch in leaving) item("leaving ${batch.key}") { OnTheWay(batch, Modifier.animateItem(fadeInSpec = tween(140), placementSpec = spring(0.86f, 480f), fadeOutSpec = tween(120))) }
@@ -521,13 +524,13 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: () -> Unit) {
             }
         }
         TopEdge(page, below = 88, full = 0.72f, tint = if (busy) 0.35f else 0.97f)
-        Header(chat, page, { if (panel.open) panel.close(); onBack() }, {
+        Header(chat, page, lower, onBack?.let { { if (panel.open) panel.close(); it() } }, {
             if (panel.open) panel.close()
             keyboard?.hide() // it would stay up over the page about the chat
             focus.clearFocus()
             onInfo()
         })
-        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 66.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 66.dp + lower), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
             CallBar(page)
             PinnedBar(pins, page) { goal = it }
         }
@@ -760,15 +763,16 @@ private fun Past(state: String?, looking: Boolean) {
 }
 
 @Composable
-private fun Header(chat: Chat, page: com.kyant.backdrop.Backdrop, onBack: () -> Unit, onInfo: () -> Unit) {
+private fun Header(chat: Chat, page: com.kyant.backdrop.Backdrop, lower: Dp, onBack: (() -> Unit)?, onInfo: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp).padding(top = 6.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp).padding(top = 6.dp + lower),
         Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
-        LiquidButton(onBack, page, Modifier.semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp) { Icon(Icons.Back, null) }
-        Box(Modifier.weight(1f), Alignment.Center) {
+        // A bubble is folded by a tap beside it, or with a step back.
+        if (onBack != null) LiquidButton(onBack, page, Modifier.semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp) { Icon(Icons.Back, null) }
+        Box(Modifier.weight(1f), if (onBack == null) Alignment.CenterStart else Alignment.Center) {
             GlassBar(page, Modifier.heightIn(min = 52.dp).clickable(null, null, role = Role.Button, onClickLabel = "Chat info", onClick = onInfo)) {
                 val now = rememberNow()
                 val typing by context.orbit.messenger.typing.collectAsStateWithLifecycle()

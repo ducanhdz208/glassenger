@@ -6,10 +6,12 @@
  */
 package io.github.ducanhdz208.orbit.ui.glass
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -34,6 +37,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
@@ -70,6 +74,7 @@ fun LiquidToggle(
     val animationScope = rememberCoroutineScope()
     // The animation below is made once and stays. Without this it would go on asking what was true, and telling who listened, back then.
     val tell by rememberUpdatedState(onSelect)
+    val holds by rememberUpdatedState(selected)
     var didDrag by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(if (selected()) 1f else 0f) }
     val dampedDragAnimation = remember(animationScope) {
@@ -86,6 +91,11 @@ fun LiquidToggle(
                 fraction = if (didDrag) (if (targetValue >= 0.5f) 1f else 0f) else if (fraction >= 0.5f) 0f else 1f
                 didDrag = false
                 tell(fraction == 1f)
+            },
+            // Whoever scrolls the page with a finger that happened to be here has chosen nothing.
+            onDragCancelled = {
+                fraction = if (holds()) 1f else 0f
+                didDrag = false
             },
             onDrag = { _, dragAmount ->
                 if (!didDrag) {
@@ -116,9 +126,12 @@ fun LiquidToggle(
     }
 
     val trackBackdrop = rememberLayerBackdrop()
+    // Glass only while a finger is on it. At rest the thumb is white all over, and nobody sees what is bent and blurred behind it. That work was
+    // done anew in every frame in which the page scrolled, for every switch.
+    val moves by remember(dampedDragAnimation) { derivedStateOf { dampedDragAnimation.run { pressProgress > 0f || scaleX != initialScale || scaleY != initialScale } } }
 
     Box(
-        modifier.semantics {
+        modifier.then(dampedDragAnimation.modifier).semantics {
             role = Role.Switch
             toggleableState = ToggleableState(selected())
             onClick {
@@ -130,7 +143,7 @@ fun LiquidToggle(
     ) {
         Box(
             Modifier
-                .layerBackdrop(trackBackdrop)
+                .then(if (moves) Modifier.layerBackdrop(trackBackdrop) else Modifier)
                 .clip(Capsule())
                 .drawBehind {
                     val fraction = dampedDragAnimation.value
@@ -148,8 +161,7 @@ fun LiquidToggle(
                         if (isLtr) lerp(padding, padding + dragWidth, fraction)
                         else lerp(-padding, -(padding + dragWidth), fraction)
                 }
-                .then(dampedDragAnimation.modifier)
-                .drawBackdrop(
+                .then(if (!moves) Modifier.dropShadow(Capsule(), REST).background(Color.White, Capsule()) else Modifier.drawBackdrop(
                     backdrop = rememberCombinedBackdrop(
                         backdrop,
                         rememberBackdrop(trackBackdrop) { drawBackdrop ->
@@ -203,8 +215,11 @@ fun LiquidToggle(
                         val progress = dampedDragAnimation.pressProgress
                         drawRect(Color.White.copy(alpha = 1f - progress))
                     }
-                )
+                ))
                 .size(40f.dp, 24f.dp)
         )
     }
 }
+
+/** The same shadow as that of the glass. */
+private val REST = androidx.compose.ui.graphics.shadow.Shadow(4.dp, Color.Black.copy(alpha = 0.14f), offset = DpOffset(0.dp, 4.dp / 6))

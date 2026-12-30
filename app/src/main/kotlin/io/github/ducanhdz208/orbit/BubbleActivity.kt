@@ -1,12 +1,14 @@
 package io.github.ducanhdz208.orbit
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import io.github.ducanhdz208.orbit.notify.Bell
 import io.github.ducanhdz208.orbit.ui.BubblePage
+import io.github.ducanhdz208.orbit.ui.parts.swift
 
 /** One chat in one of Android's bubbles, which Messenger calls chat heads. */
 class BubbleActivity : ComponentActivity() {
@@ -21,8 +23,11 @@ class BubbleActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val here = chat?.takeIf { known(it) } ?: return finish()
+        // The bubble itself grows. A page that also slid in from the side, as pages do on some phones, would jump about in it.
+        if (Build.VERSION.SDK_INT >= 34) for (way in listOf(OVERRIDE_TRANSITION_OPEN, OVERRIDE_TRANSITION_CLOSE)) overrideActivityTransition(way, 0, 0)
+        window.swift()
         enableEdgeToEdge()
-        setContent { BubblePage(here.account, here.chat, ::fold, ::full) }
+        setContent { BubblePage(here.account, here.chat, ::full) }
     }
 
     override fun onStart() {

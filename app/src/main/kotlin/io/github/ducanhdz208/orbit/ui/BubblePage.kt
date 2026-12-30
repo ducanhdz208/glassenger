@@ -1,6 +1,7 @@
 package io.github.ducanhdz208.orbit.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,16 +10,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Crowd
 import io.github.ducanhdz208.orbit.data.Seat
@@ -31,13 +41,15 @@ import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.ground
 import io.github.ducanhdz208.orbit.ui.theme.isDark
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The root of a bubble: one chat of one account. [onBack] folds the bubble up, and [onFull] opens the chat in the whole app, where
  * the page about it, notes and the PIN are.
  */
 @Composable
-fun BubblePage(account: String, chat: String, onBack: () -> Unit, onFull: () -> Unit) {
+fun BubblePage(account: String, chat: String, onFull: () -> Unit) {
     val app = LocalContext.current.orbit
     val settings by app.settings.state.collectAsStateWithLifecycle()
     GlowTheme(settings.look, settings.light.isDark()) {
@@ -47,7 +59,7 @@ fun BubblePage(account: String, chat: String, onBack: () -> Unit, onFull: () -> 
             BehindLock {
             // Every part of a chat asks for the account that is shown, so with another one nothing of this chat may be drawn. Asked for
             // directly as well: what was collected may be a moment old.
-            if (seat.key == account && app.accounts.seat.value === seat) key(seat) { Alone(seat, chat, onBack, onFull) }
+            if (seat.key == account && app.accounts.seat.value === seat) key(seat) { Alone(seat, chat, onFull) }
             else Elsewhere("This chat belongs to your other account.", "Show it") { app.accounts.show(account) }
             }
         }
@@ -55,7 +67,7 @@ fun BubblePage(account: String, chat: String, onBack: () -> Unit, onFull: () -> 
 }
 
 @Composable
-private fun Alone(seat: Seat, id: String, onBack: () -> Unit, onFull: () -> Unit) {
+private fun Alone(seat: Seat, id: String, onFull: () -> Unit) {
     val messenger = seat.messenger
     val loggedIn by messenger.loggedIn.collectAsStateWithLifecycle()
     val chats by messenger.chats.collectAsStateWithLifecycle()
@@ -71,12 +83,37 @@ private fun Alone(seat: Seat, id: String, onBack: () -> Unit, onFull: () -> Unit
             true -> {
                 val chat = chats?.firstOrNull { it.id == id } ?: friends.firstOrNull { it.id == id }?.let(Crowd::asChat) ?: away ?: Chat(id)
                 CompositionLocalProvider(LocalUnlock provides onFull, LocalNotes provides { _ -> onFull() }, LocalGallery provides showGallery, LocalOpenPhotoKey provides gallery.hiddenKey) {
-                    ChatDress(chat, covered = false) { Conversation(chat, onFull, onBack) }
+                    ChatDress(chat, covered = false) { InOneGo(id) { Conversation(chat, onFull, null) } }
                 }
             }
         }
     }
     PhotoGalleryViewer(gallery)
+}
+
+/**
+ * Android lets the window of a bubble grow out of its little picture, and the systems of some makers change its size once more on the way. What is
+ * in it would come piece by piece and jump aside with that. So all of it comes at once, as soon as the words are there and the window lies still.
+ */
+@Composable
+private fun InOneGo(chat: String, content: @Composable () -> Unit) {
+    val messenger = LocalContext.current.orbit.messenger
+    val size = LocalWindowInfo.current.containerSize
+    val here = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+    val read by produceState(messenger.cachedMessages(chat) != null, chat) {
+        if (!value) withTimeoutOrNull(600) { messenger.messages(chat, 60).first() }
+        value = true
+    }
+    var still by remember { mutableStateOf(false) }
+    val come = remember { Animatable(0f) }
+    LaunchedEffect(size, here) {
+        if (!here) still = false else if (!still) {
+            repeat(4) { withFrameNanos { } } // begins anew when the size changes
+            still = true
+        }
+    }
+    LaunchedEffect(still && read) { if (still && read) come.animateTo(1f, tween(160)) else come.snapTo(0f) }
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = come.value }) { if (read) content() }
 }
 
 @Composable

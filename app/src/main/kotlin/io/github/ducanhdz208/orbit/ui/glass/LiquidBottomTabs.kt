@@ -71,6 +71,7 @@ fun LiquidBottomTabs(
     modifier: Modifier = Modifier,
     height: Dp = 64.dp,
     containerColor: Color = LocalPalette.current.glass.copy(alpha = 0.42f),
+    plain: Boolean = false, // [backdrop] is one colour, in which there is nothing to blur or to bend
     onRest: (index: Int) -> Unit = {}, // the pill lies still on the tab that was chosen
     onTap: (index: Int) -> Unit = {}, // at once, and also for the tab that is shown already
     content: @Composable RowScope.() -> Unit
@@ -191,9 +192,11 @@ fun LiquidBottomTabs(
                     backdrop = backdrop,
                     shape = { Capsule() },
                     effects = {
-                        vibrancy()
-                        blur(BAR_BLUR.dp.toPx())
-                        lens(24f.dp.toPx() * share, 28f.dp.toPx() * share)
+                        if (!plain) {
+                            vibrancy()
+                            blur(BAR_BLUR.dp.toPx())
+                            lens(24f.dp.toPx() * share, 28f.dp.toPx() * share)
+                        }
                     },
                     layerBlock = {
                         val progress = dampedDragAnimation.pressProgress
@@ -229,12 +232,14 @@ fun LiquidBottomTabs(
                         shape = { Capsule() },
                         effects = {
                             val progress = dampedDragAnimation.pressProgress
-                            vibrancy()
-                            blur(BAR_BLUR.dp.toPx())
-                            lens(
-                                24f.dp.toPx() * progress * share,
-                                24f.dp.toPx() * progress * share
-                            )
+                            if (!plain) {
+                                vibrancy()
+                                blur(BAR_BLUR.dp.toPx())
+                                if (progress > 0f) lens(
+                                    24f.dp.toPx() * progress * share,
+                                    24f.dp.toPx() * progress * share
+                                )
+                            }
                         },
                         highlight = {
                             val progress = dampedDragAnimation.pressProgress
@@ -265,7 +270,7 @@ fun LiquidBottomTabs(
                     shape = { Capsule() },
                     effects = {
                         val progress = dampedDragAnimation.pressProgress
-                        lens(
+                        if (progress > 0f) lens(
                             10f.dp.toPx() * progress * share,
                             14f.dp.toPx() * progress * share,
                             chromaticAberration = true

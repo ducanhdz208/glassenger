@@ -7,6 +7,11 @@
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:windowSplashScreenBackground">@color/ground</item>
     </style>
+    <!-- A bubble grows by itself: no sign of the app in it before, and no motion of its own. -->
+    <style name="Theme.Orbit.Bubble">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
     <!-- The screen of a call is dark, also while its process still starts. -->
     <style name="Theme.Orbit.Call">
         <item name="android:windowBackground">@color/call</item>

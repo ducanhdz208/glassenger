@@ -14,6 +14,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.ducanhdz208.orbit.ui.Root
+import io.github.ducanhdz208.orbit.ui.parts.Frames
+import io.github.ducanhdz208.orbit.ui.parts.swift
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
@@ -22,6 +24,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        window.swift()
         // With the app lock, the list of recent apps shows no picture of the chats.
         lifecycleScope.launch { orbit.settings.state.map { it.lock }.distinctUntilChanged().collect { setRecentsScreenshotEnabled(!it) } }
         lifecycleScope.launch {
@@ -45,6 +48,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         orbit.lock.done()
+        Frames.watch(this)
     }
 
     override fun onPause() {

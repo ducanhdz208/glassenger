@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.6.1 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.6.2 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,16 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.6.2
+
+- **Bubbles**: the owner saw the contents jump aside once while one opened, on vivo. **Not repeated on an emulator**: there the window keeps its size. What was seen there is that the chat came piece by piece. Now it comes in one go
+  (`InOneGo` in `BubblePage.kt`): when the words are there and the size of the window has been the same for four frames. The activity has no transition of its own (`Theme.Orbit.Bubble`). If it still jumps, log `onConfigurationChanged` of `BubbleActivity`.
+  - `Conversation` without `onBack` stands in a bubble: no back button, the header 12 dp from each edge.
+  - **A bubble's picture can't be round where the phone's icon shape is not.** Tried with a square mask: a circle in an adaptive icon gets black corners, a plain round bitmap a white plate. The square one stays. Only windows of Orbit's own (display over other apps) could be round.
+- **The You page** redrew the glass of every switch in every frame in which it scrolled. `LiquidToggle` is plain while nobody touches it, and glass above one colour (`plain` in `LiquidBottomTabs`) is not blurred. In the same time 59 pictures instead of 46 on the emulator, where Chats has 64 to 80.
+- **Scrolling with a finger on a switch flipped it**, and a tap beside the knob did nothing. A child sees a finger before the page around it, so `inspectDragGestures` asks again in the final pass whether the page has taken it. The whole switch takes the finger now.
+- `Window.swift()` turns off Android's saving on the frame rate (15 and newer). The log has a line "screen: 120 of 60 90 120 Hz, 12 of 3400 pictures too late" (`Frames`). **Read that first when something is said to stutter.**
 
 ## New in 1.6.1
 
