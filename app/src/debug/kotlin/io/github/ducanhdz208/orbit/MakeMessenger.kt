@@ -253,9 +253,9 @@ private class Pretend(
         }
     }
 
-    /** A few people write a little after the app was left, one likes what was said, and two change their mind. */
+    /** A few people write a little after the app was left, one likes what was said, and two change their mind. Not with a file of the name "hush". */
     override fun doze() {
-        if (calls?.isActive == true || account.isNotEmpty()) return
+        if (calls?.isActive == true || account.isNotEmpty() || File(write.parentFile, "hush").exists()) return
         calls = scope.launch {
             delay(4_000)
             hear(3, "are you up?")

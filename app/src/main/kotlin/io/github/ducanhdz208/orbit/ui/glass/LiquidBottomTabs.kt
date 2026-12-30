@@ -71,12 +71,12 @@ fun LiquidBottomTabs(
     modifier: Modifier = Modifier,
     height: Dp = 64.dp,
     containerColor: Color = LocalPalette.current.glass.copy(alpha = 0.42f),
-    plain: Boolean = false, // [backdrop] is one colour, in which there is nothing to blur or to bend
     onRest: (index: Int) -> Unit = {}, // the pill lies still on the tab that was chosen
     onTap: (index: Int) -> Unit = {}, // at once, and also for the tab that is shown already
     content: @Composable RowScope.() -> Unit
 ) {
     val palette = LocalPalette.current
+    val plain = backdrop is PlainBackdrop
     val isLightTheme = !palette.dark
     val accentColor = palette.ink
     val share = height / 64.dp // the light bends as much as the bar is high

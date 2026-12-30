@@ -66,9 +66,11 @@ fun LiquidButton(
                 backdrop = backdrop,
                 shape = { Capsule() },
                 effects = {
-                    vibrancy()
-                    blur(if (lit) 10f.dp.toPx() else 3f.dp.toPx())
-                    lens(12f.dp.toPx(), 24f.dp.toPx())
+                    if (backdrop !is PlainBackdrop) {
+                        vibrancy()
+                        blur(if (lit) 10f.dp.toPx() else 3f.dp.toPx())
+                        lens(12f.dp.toPx(), 24f.dp.toPx())
+                    }
                 },
                 highlight = { Highlight.Default.copy(alpha = if (lit) 0.3f else 0.55f) },
                 shadow = when {

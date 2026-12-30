@@ -1,11 +1,9 @@
 package io.github.ducanhdz208.orbit.ui.parts
 
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.getValue
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +23,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -45,6 +46,7 @@ import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.runtimeShaderEffect
 import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.orbit.ui.glass.PlainBackdrop
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Look
 import io.github.ducanhdz208.orbit.ui.theme.Type
@@ -81,7 +83,8 @@ fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> U
 fun rememberCardBackdrop(color: Color = LocalPalette.current.cardSolid): Backdrop {
     // Glass is only drawn anew for a state that it has read. A colour that was simply given to it would stay after a change from day to night.
     val now = rememberUpdatedState(color)
-    return rememberCanvasBackdrop { drawRect(now.value) }
+    val drawn = rememberCanvasBackdrop { drawRect(now.value) }
+    return remember(drawn) { PlainBackdrop(drawn) }
 }
 
 /** Blurs and fades what scrolls up under the status bar and the floating buttons. */

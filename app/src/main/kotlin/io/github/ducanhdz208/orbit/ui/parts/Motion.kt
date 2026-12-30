@@ -103,7 +103,7 @@ fun <T> Segments(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifie
     val selected = remember { { index } }
     key(all.size) {
         LiquidBottomTabs(
-            selected, { if (!late) all.getOrNull(it)?.let(onChoose) }, rememberCardBackdrop(on), all.size, modifier.fillMaxWidth(), height = 48.dp, containerColor = palette.fill, plain = true,
+            selected, { if (!late) all.getOrNull(it)?.let(onChoose) }, rememberCardBackdrop(on), all.size, modifier.fillMaxWidth(), height = 48.dp, containerColor = palette.fill,
             onRest = { if (late) all.getOrNull(it)?.let(onChoose) },
         ) {
             for (item in all) LiquidBottomTab(item == chosen, { onChoose(item) }, role = Role.RadioButton) {

@@ -94,6 +94,7 @@ class Bell(private val app: OrbitApp) {
     /** Runs as long as Orbit does, for every account. */
     suspend fun run() {
         if (memory.value.since == 0L) begin()
+        for (shown in ours()) if (shown.id == SUM) manager.cancel(shown.tag, SUM)
         app.scope.launch { app.paged.collect { if (it) lookedAt = System.currentTimeMillis() } } // banners are only for what comes from now on
         delay(2_000) // somebody may just be opening the app
         app.accounts.book.map { book -> book.list.filter { it.me.id.isNotEmpty() }.map { it.key } }.distinctUntilChanged().collectLatest { accounts ->
@@ -167,12 +168,10 @@ class Bell(private val app: OrbitApp) {
     /** What is up already is brought in line with the chat: read, unsent, edited, or gone. None of that makes a sound. */
     private suspend fun refresh(account: String, messenger: Messenger, chats: List<Chat>) {
         val unread = chats.filter { it.unread }.associateBy { tag(account, it.id) }
-        val left = HashSet<Pair<String, Int>>()
         for (shown in ours(account)) {
             // Whoever is in the chat sees there what was not sent.
             if (shown.id == UNSENT && sight().reads(tag(account, chatOf(shown.tag)))) {
                 manager.cancel(shown.tag, UNSENT)
-                left += shown.tag to UNSENT
             }
             if (shown.id != ID) continue
             // Kept for its bubble alone. Android takes it away with the bubble when that goes for good: until then it may wait among the older
@@ -187,10 +186,8 @@ class Bell(private val app: OrbitApp) {
             val now = if (chat == null) emptyList() else News.loud(chat, News.shown(messages, from), app.settings.value.tell)
             if (chat == null || now.isEmpty()) {
                 settle(account, messenger, chats.firstOrNull { tag(account, it.id) == shown.tag }, shown)
-                left += shown.tag to ID
             } else if (sign(chat, now) != shown.notification.extras.getInt(SIGN)) post(account, messenger, chat, now, from, loud = false)
         }
-        if (left.isNotEmpty()) gather(account, gone = left)
     }
 
     private suspend fun ring(account: String, messenger: Messenger, chat: Chat, news: List<Message>): Boolean {
@@ -230,7 +227,6 @@ class Bell(private val app: OrbitApp) {
             .addExtras(Bundle().apply { putLong(FROM, from); putInt(SIGN, sign(chat, messages)) })
             .apply { if (tell.bubbles) setBubbleMetadata(bubble(account, chat, face, open = false, quiet = hidden)) }.build()
         send(tag(account, chat.id), ID, notice, loud)
-        gather(account, tag(account, chat.id))
         val later = picture != null && snap == null
         if (loud && (later || faces.values.any { it == null } || face == null && chat.picture.isNotEmpty())) app.scope.launch {
             // Fetched into the store of pictures, and then drawn, if nothing has changed meanwhile.
@@ -247,7 +243,7 @@ class Bell(private val app: OrbitApp) {
         val id = shortcut(account, chat, square)
         return NotificationCompat.Builder(app, Channels.MESSAGES).setSmallIcon(R.drawable.bell).setLargeIcon(Faces.round(square)).setContentIntent(PendingIntent.getActivity(app, 0, way(account, chat.id), FLAGS)).setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setPriority(NotificationCompat.PRIORITY_HIGH).setWhen(at).setShowWhen(true)
-            .setGroup("messages$account").setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).setOnlyAlertOnce(!loud)
+            .setOnlyAlertOnce(!loud)
             // Android then takes it for a conversation: it stands above the others and can be made important, for one person alone.
             .setShortcutId(id).setLocusId(LocusIdCompat(id))
             // On a locked screen only the person's own setting decides whether the words are seen.
@@ -294,8 +290,7 @@ class Bell(private val app: OrbitApp) {
         if (last.isEmpty()) style.addMessage("Open the chat", System.currentTimeMillis(), person(chat.id, chat.title))
         val at = last.lastOrNull()?.ts ?: System.currentTimeMillis()
         val notice = base(account, chat, face, at, loud = false).setStyle(style).deeds(account, chat).setSilent(true)
-            // Apart from those that wait to be read: the line above them takes them all with it when it goes.
-            .setGroup("bubbles$account").setPublicVersion(plain("Chat", at)).addExtras(Bundle().apply { putBoolean(QUIET, true) })
+            .setPublicVersion(plain("Chat", at)).addExtras(Bundle().apply { putBoolean(QUIET, true) })
             .setBubbleMetadata(bubble(account, chat, face, open, quiet = true)).build()
         runCatching { manager.notify(tag(account, chat.id), ID, notice) }.onFailure { app.note("A bubble could not be shown: ${it.javaClass.simpleName}") }
     }
@@ -363,24 +358,6 @@ class Bell(private val app: OrbitApp) {
     private suspend fun step(listening: Chime.Listening) =
         chime.ring(Sound.own(app.settings.value.tell, Channels.phone(app, true), listening.end(), chime.quiet()))
 
-    /** One line above several chats. It makes no sound itself, and it takes the others with it when it goes, so it stays until the last one has gone. */
-    private fun gather(account: String, just: String? = null, gone: Set<Pair<String, Int>> = emptySet()) {
-        val all = ours(account).filter { (it.tag to it.id) !in gone } // Android takes a moment to forget them
-        val chats = all.filter { it.id != SUM && !kept(it) }.mapTo(HashSet()) { chatOf(it.tag) } + listOfNotNull(just?.let(::chatOf))
-        val tag = "$account/"
-        if (chats.isEmpty()) return manager.cancel(tag, SUM)
-        if (chats.size < 2 && all.none { it.id == SUM }) return
-        val open = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), FLAGS)
-        val words = "New in ${chats.size} chats"
-        if (!permitted()) return
-        manager.notify(
-            tag, SUM,
-            NotificationCompat.Builder(app, Channels.MESSAGES).setSmallIcon(R.drawable.bell).setContentTitle("Orbit").setContentText(words).setStyle(NotificationCompat.InboxStyle().setSummaryText(words))
-                .setGroup("messages$account").setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).setOnlyAlertOnce(true).setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE).setContentIntent(open).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build(),
-        )
-    }
-
     // ---- Reactions to one's own messages ----
 
     private suspend fun hearts(account: String, messenger: Messenger, chats: List<Chat>, floor: Long, on: Boolean) {
@@ -397,7 +374,6 @@ class Bell(private val app: OrbitApp) {
             val seen = sight.reads(tag(account, chat))
             if (seen || all.none { it.chat == chat && it.ts >= one.notification.extras.getLong(FROM) }) {
                 manager.cancel(one.tag, LOVED)
-                gather(account, gone = setOf(one.tag to LOVED))
             }
         }
         val news = all.filter { it.ts > since }
@@ -430,7 +406,6 @@ class Bell(private val app: OrbitApp) {
         val notice = base(account, chat, face, list.last().ts, loud = true).setStyle(style).setPublicVersion(plain("New reaction", list.last().ts))
             .addExtras(Bundle().apply { putLong(FROM, list.first().ts) }).build()
         send(tag, LOVED, notice, loud = true)
-        gather(account, tag)
     }
 
     // ---- While Orbit is open ----
@@ -502,7 +477,6 @@ class Bell(private val app: OrbitApp) {
         val shown = up.firstOrNull { it.tag == tag(account, chat) && it.id == ID }
         if (shown == null) manager.cancel(tag(account, chat), ID)
         else app.accounts.messenger(account).let { messenger -> settle(account, messenger, messenger.chats.value.orEmpty().firstOrNull { it.id == chat }, shown) }
-        if (up.none { it.id != SUM && !kept(it) && (it.tag != tag(account, chat) || it.id != ID) }) manager.cancel("$account/", SUM)
     }
 
     /** An answer that was given in a notification and did not get through. Nobody would see it otherwise. */
@@ -512,7 +486,6 @@ class Bell(private val app: OrbitApp) {
         val notice = base(account, one, Faces.of(app, one.picture, 3_000), System.currentTimeMillis(), loud = true).setContentTitle("Not sent to ${one.title}").setContentText(if (app.settings.value.tell.words) words else "Tap to try again")
             .setPublicVersion(plain("A message was not sent", System.currentTimeMillis())).build()
         send(tag(account, chat) + "/unsent", UNSENT, notice, loud = true)
-        gather(account, tag(account, chat))
     }
 
     /** Round, as people are everywhere in Orbit. */
@@ -527,6 +500,10 @@ class Bell(private val app: OrbitApp) {
         const val LIKED = "liked"
         private const val ID = 2
         private const val LOVED = 3
+        /**
+         * Up to 1.6.3 Orbit put one line above several chats. When that went with the last message that was read, Android took away everything
+         * below it, and with that the bubbles, also the one that had just been opened. Android puts several together by itself.
+         */
         private const val SUM = 4
         private const val TEST = 5
         private const val UNSENT = 6

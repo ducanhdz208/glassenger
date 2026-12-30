@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
@@ -27,9 +28,9 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
-import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
-import androidx.compose.ui.unit.Dp
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
+import io.github.ducanhdz208.orbit.ui.glass.PlainBackdrop
+import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 
 /** Floating glass that holds words: more blur and more tint than the tab bar, or what lies below would run into them. */
 @Composable
@@ -38,9 +39,11 @@ fun GlassBar(backdrop: Backdrop, modifier: Modifier = Modifier, shape: () -> Sha
         modifier.drawBackdrop(
             backdrop, shape,
             effects = {
-                vibrancy()
-                blur(9.dp.toPx())
-                lens(14.dp.toPx(), 22.dp.toPx())
+                if (backdrop !is PlainBackdrop) {
+                    vibrancy()
+                    blur(9.dp.toPx())
+                    lens(14.dp.toPx(), 22.dp.toPx())
+                }
             },
             highlight = { Highlight.Default.copy(alpha = 0.5f) },
             onDrawSurface = { drawRect(tint) },

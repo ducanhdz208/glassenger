@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.6.3 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.6.4 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,15 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.6.4
+
+- **A bubble closed by itself right after it was opened** (reported by the owner, repeated on the emulator). It held the last unread message: Orbit read it and cancelled its own summary "New in 2 chats", and Android cancels everything
+  that hangs on a summary (reason 12 in `logcat -b events`, `notification_canceled`), with that the notification that keeps the bubble. There is no summary and no group of Orbit's own any more; Android puts several together by itself.
+- **Glass on one colour** (`PlainBackdrop`, from `rememberCardBackdrop`): `LiquidButton`, `GlassBar` and `LiquidBottomTabs` leave out blur, lens and vibrancy there. A button compared pixel by pixel was the same. Real glass is left where a page lies
+  behind it: the bottom bar, the header and the field of a chat, menus and sheets.
+- **App icon**: calculated anew; the bolt is the same when it is turned round. The shape is Orbit's own drawing after Messenger's, not Meta's file: that is a trademark, and this repository is public. The same two paths stand in `icon_front.xml`, `icon_mono.xml` and `bell.xml`.
+- To try it (debug): a file `hush` keeps the made-up people quiet. `say` has to be there before the app starts, or its first words are missed.
 
 ## New in 1.6.3
 
