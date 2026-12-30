@@ -2,20 +2,25 @@ package io.github.ducanhdz208.orbit.call
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AppOpsManager
 import android.app.KeyguardManager
+import android.app.PictureInPictureParams
+import android.app.PictureInPictureUiState
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
@@ -25,7 +30,9 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestMultiple
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.ducanhdz208.orbit.MainActivity
 import io.github.ducanhdz208.orbit.core.Chat
@@ -49,7 +56,15 @@ data class CallState(
     val incoming: Boolean = false,
     val barred: Boolean = false, // Facebook turned it down, so it is not to be tried again
     val blind: Boolean = false, // the camera can only be allowed in the phone's settings
+    val small: Boolean = false, // in a small window above everything else
+    val shrinks: Boolean = false, // on its way there
 ) {
+    /** Whether the camera is on, or is about to be. */
+    val filmed get() = cameraPending ?: (now.camera || now.mine)
+
+    /** Whether the call goes on in a small window when somebody leaves its screen: where there is something to see, or will be in a moment. */
+    val floats get() = over == null && !rings && (now.theirs || now.mine || callee.video && since == 0L)
+
     /** Whether the screen stays, to be read and answered, when the call is over. */
     val stays get() = over != null && over != CallPage.OVER
     val again get() = over != null && !barred && CallPage.mayRepeat(incoming, over)
@@ -59,7 +74,10 @@ data class CallState(
 /** The screen of one call, in a process of its own. */
 class CallActivity : ComponentActivity() {
     private var state by mutableStateOf<CallState?>(null)
-    private val stage by lazy { FrameLayout(this) }
+    private val stage by lazy { Stage(this, { isInPictureInPictureMode }) { line?.part(it) } }
+    private val canFloat by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+    private var unseen = false // the small window was closed, or the phone put away
+    private var rests = false // the camera is off for that reason only
     private var audio: CallAudio? = null
     private var sounds: LineSound? = null
     private var line: CallCarrier? = null // the one this screen took; [Carriers] may have the next one already
@@ -70,6 +88,8 @@ class CallActivity : ComponentActivity() {
     private val permissions = registerForActivityResult(RequestMultiplePermissions()) { asked(has(Manifest.permission.RECORD_AUDIO)) }
     private val hears = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            // Whoever is elsewhere without a small window puts the phone away now.
+            if (intent.action == Intent.ACTION_SCREEN_OFF) return if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) Unit else seen(false)
             val peer = intent.getStringExtra("peer")
             if (state?.rings == true && state?.over == null && (peer == null || peer == state?.callee?.peer)) leave()
         }
@@ -89,7 +109,7 @@ class CallActivity : ComponentActivity() {
         setTurnScreenOn(incoming)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = if (incoming) AudioManager.STREAM_RING else AudioManager.STREAM_VOICE_CALL
-        ContextCompat.registerReceiver(this, hears, IntentFilter(OVER), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, hears, IntentFilter(OVER).apply { addAction(Intent.ACTION_SCREEN_OFF) }, ContextCompat.RECEIVER_NOT_EXPORTED)
         state = CallState(callee, rings = incoming, incoming = incoming)
         if (incoming) {
             // It may have stopped ringing before anybody here could hear that.
@@ -105,8 +125,9 @@ class CallActivity : ComponentActivity() {
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (state?.over == null) moveTaskToBack(true) else leave() } // a call goes on
+            override fun handleOnBackPressed() { if (state?.over == null) away(chats = false) else leave() } // a call goes on
         })
+        if (canFloat) lifecycleScope.launch { snapshotFlow { look() }.collect { frame() } }
         if (!incoming || intent.getBooleanExtra(ANSWER, false)) take()
     }
 
@@ -128,10 +149,109 @@ class CallActivity : ComponentActivity() {
         return true
     }
 
+    override fun onStart() {
+        super.onStart()
+        seen(true)
+    }
+
     override fun onStop() {
         super.onStop()
+        val dark = !getSystemService(PowerManager::class.java).isInteractive
         // The screen stays on by itself while it rings, so somebody turned it off.
-        if (state?.rings == true && !getSystemService(PowerManager::class.java).isInteractive) hush()
+        if (state?.rings == true && dark) hush()
+        // The small window was closed, or the phone was put away. Whoever only goes elsewhere is still seen by the other one.
+        val put = dark || isInPictureInPictureMode
+        if (state?.floats == true) CallReceiver.note(this, "its screen is away, " + if (dark) "the phone is dark" else if (put) "the small window was closed" else "without a small window, allowed: ${mayFloat()}")
+        if (put) seen(false)
+    }
+
+    // ---- The small window ----
+
+    private fun look(): Floating.Look? = state?.run {
+        val (wide, high) = Floating.shape(now.shape)
+        Floating.Look(floats, wide, high, muted, filmed, films = has(Manifest.permission.CAMERA), callee.name, callee.video || now.theirs || now.mine)
+    }
+
+    private fun params(look: Floating.Look): PictureInPictureParams =
+        Floating.params(this, look, (if (isInPictureInPictureMode) windowManager.maximumWindowMetrics else windowManager.currentWindowMetrics).bounds)
+
+    private fun mayFloat() = canFloat && getSystemService(AppOpsManager::class.java).unsafeCheckOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE, Process.myUid(), packageName) == AppOpsManager.MODE_ALLOWED
+
+    /** Android opens the window by itself when somebody goes elsewhere, so it has to know beforehand what it looks like. */
+    private fun frame() {
+        if (canFloat) runCatching { look()?.let { setPictureInPictureParams(params(it)) } }
+    }
+
+    /** Away from this screen. The call goes on, in the small window if there is something to see. */
+    private fun away(chats: Boolean) {
+        val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val look = look()?.takeIf { it.floats && canFloat && !locked }
+        // It may have been forbidden in the phone's settings.
+        val floating = look != null && runCatching { enterPictureInPictureMode(params(look)) }.getOrDefault(false)
+        if (floating && state?.small == false) shrinks(true)
+        if (chats && !locked) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) else if (!floating) moveTaskToBack(true)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        frame()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        state = state?.copy(small = isInPictureInPictureMode, shrinks = false)
+        if (isInPictureInPictureMode) CallReceiver.note(this, "goes on in a small window")
+        // While it grows it is still seen above the rest of Orbit, which needs no other way back meanwhile.
+        if (isInPictureInPictureMode || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) tell() else lifecycleScope.launch {
+            delay(GROWING)
+            tell()
+        }
+    }
+
+    /** From Android 15 on it says beforehand that the screen is about to shrink, so that the buttons can go in time. */
+    override fun onPictureInPictureUiStateChanged(pipState: PictureInPictureUiState) {
+        super.onPictureInPictureUiStateChanged(pipState)
+        if (Build.VERSION.SDK_INT >= 35) shrinks(pipState.isTransitioningToPip)
+    }
+
+    private fun shrinks(yes: Boolean) {
+        if (state?.shrinks == yes) return
+        state = state?.copy(shrinks = yes)
+        tell()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        shrinks(false) // it was let go again halfway
+    }
+
+    /** Nobody is filmed who can't see that they are: the camera rests meanwhile, and comes back with the screen. */
+    private fun seen(yes: Boolean) {
+        unseen = !yes
+        val now = state ?: return
+        if (now.over != null || now.rings) return
+        if (yes && rests || !yes && now.filmed) {
+            rests = !yes
+            film(yes)
+        }
+        wake()
+    }
+
+    /** The page of a video call must not know that its screen is away: it would stop the pictures. */
+    private fun wake() {
+        line?.awake(state?.floats == true && !unseen)
+    }
+
+    private fun film(on: Boolean) {
+        camera = on
+        if (on) {
+            line?.camera(true)
+            line?.tap(CallPage.Tap.CAMERA_ON)
+        } else {
+            line?.tap(CallPage.Tap.CAMERA_OFF)
+            line?.camera(false)
+        }
+        state = state?.copy(cameraPending = on)
     }
 
     private fun has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -199,6 +319,7 @@ class CallActivity : ComponentActivity() {
         }
         state = next
         tell()
+        wake()
         if (now.theirs != was.now.theirs || now.mine != was.now.mine) {
             audio?.aloud(now.theirs || now.mine)
             nearEar()
@@ -210,10 +331,10 @@ class CallActivity : ComponentActivity() {
     /** The rest of Orbit shows a way back to the call. */
     private fun tell() {
         val now = state
-        CallService.tell(now?.takeIf { !it.rings && it.over == null }?.run { Running(callee.peer, callee.name, callee.picture, callee.video, since, this.now.phase == CallPage.Phase.CALLING) })
+        CallService.tell(now?.takeIf { !it.rings && it.over == null }?.run { Running(callee.peer, callee.name, callee.picture, callee.video, since, this.now.phase == CallPage.Phase.CALLING, small || shrinks) })
     }
 
-    private fun act(what: CallDeed) {
+    fun act(what: CallDeed) {
         val now = state ?: return
         val line = line
         when (what) {
@@ -233,7 +354,7 @@ class CallActivity : ComponentActivity() {
                 leave()
             }
             CallDeed.END -> hangUp()
-            CallDeed.LEAVE -> if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) moveTaskToBack(true) else startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            CallDeed.LEAVE -> away(chats = true)
             CallDeed.MUTE -> {
                 line?.tap(if (now.muted) CallPage.Tap.UNMUTE else CallPage.Tap.MUTE)
                 state = now.copy(muted = !now.muted) // at once; the page confirms it a moment later
@@ -241,19 +362,10 @@ class CallActivity : ComponentActivity() {
             CallDeed.PLACE -> audio?.next()
             CallDeed.FLIP -> line?.flip()
             CallDeed.CAMERA -> {
-                val currentlyOn = now.cameraPending ?: (now.now.camera || now.now.mine)
-                if (currentlyOn) {
-                    camera = false
-                    line?.tap(CallPage.Tap.CAMERA_OFF)
-                    line?.camera(false)
-                    state = now.copy(cameraPending = false)
-                } else {
+                if (now.filmed) film(false) else {
                     asked = {
                         if (has(Manifest.permission.CAMERA)) {
-                            camera = true
-                            line?.camera(true)
-                            line?.tap(CallPage.Tap.CAMERA_ON)
-                            state = state?.copy(cameraPending = true)
+                            film(true)
                             CallService.begin(this, now.callee.name, now.since)
                         } else if (shut(Manifest.permission.CAMERA)) blind()
                     }
@@ -273,7 +385,7 @@ class CallActivity : ComponentActivity() {
         ear?.run { if (wanted && !isHeld) acquire() else if (!wanted && isHeld) release() }
     }
 
-    fun hangUp() = over(CallPage.OVER)
+    private fun hangUp() = over(CallPage.OVER)
 
     private fun over(why: String, barred: Boolean = false) {
         val was = state ?: return
@@ -292,6 +404,7 @@ class CallActivity : ComponentActivity() {
             }
             delay(SAID)
             if (released) return@launch
+            if (state?.small == true) return@launch leave() // nobody can press anything there
             letGo()
             delay(STAYS - SAID)
             leave()
@@ -348,6 +461,7 @@ class CallActivity : ComponentActivity() {
         private const val LONGEST_RING = 60_000L // the ringer itself gives up a little sooner
         private const val SAID = 3_000L // the tones and the page's goodbye take no longer
         private const val STAYS = 20_000L
+        private const val GROWING = 900L
 
         /** The only one, in this process. */
         var current: CallActivity? = null

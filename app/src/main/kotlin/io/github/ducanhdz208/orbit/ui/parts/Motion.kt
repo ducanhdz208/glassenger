@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.ducanhdz208.orbit.ui.glass.LiquidBottomTab
 import io.github.ducanhdz208.orbit.ui.glass.LiquidBottomTabs
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
@@ -69,7 +70,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Something small beside what was touched. It stays until it has gone back, and a tap can turn it around at any moment. */
 @Composable
 fun Pop(shown: Boolean, onClose: () -> Unit, place: PopupPositionProvider, origin: TransformOrigin, room: Dp = 12.dp, content: @Composable () -> Unit) {
-    val state = remember { MutableTransitionState(false) }
+    var state by remember { mutableStateOf(MutableTransitionState(false)) }
+    // Another screen came over it while it went. Whoever comes back does not want to see the rest of that.
+    LifecycleStartEffect(Unit) { onStopOrDispose { if (!state.targetState) state = MutableTransitionState(false) } }
     state.targetState = shown
     if (!state.currentState && !state.targetState) return
     Popup(place, onClose, PopupProperties(focusable = shown)) {

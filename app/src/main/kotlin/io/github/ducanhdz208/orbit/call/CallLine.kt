@@ -18,8 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** A call that goes on, as the rest of Orbit knows it. [since] is when the other one came, or 0. */
-data class Running(val peer: String, val name: String, val picture: String, val video: Boolean, val since: Long, val rings: Boolean) {
+/** A call that goes on, as the rest of Orbit knows it. [since] is when the other one came, or 0, and [floats] whether a small window shows it. */
+data class Running(val peer: String, val name: String, val picture: String, val video: Boolean, val since: Long, val rings: Boolean, val floats: Boolean = false) {
     fun into(): Bundle = Bundle().apply {
         putString("peer", peer)
         putString("name", name)
@@ -27,11 +27,12 @@ data class Running(val peer: String, val name: String, val picture: String, val 
         putBoolean("video", video)
         putLong("since", since)
         putBoolean("rings", rings)
+        putBoolean("floats", floats)
     }
 
     companion object {
         fun from(bundle: Bundle?): Running? = bundle?.getString("peer")?.let {
-            Running(it, bundle.getString("name").orEmpty(), bundle.getString("picture").orEmpty(), bundle.getBoolean("video"), bundle.getLong("since"), bundle.getBoolean("rings"))
+            Running(it, bundle.getString("name").orEmpty(), bundle.getString("picture").orEmpty(), bundle.getBoolean("video"), bundle.getLong("since"), bundle.getBoolean("rings"), bundle.getBoolean("floats"))
         }
     }
 }
@@ -135,5 +136,5 @@ class CallLine(private val context: Context) {
     /** Back to the screen of the call, as its notification does. */
     fun show() = runCatching { context.startActivity(Intent(context, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
-    fun hangUp() = runCatching { context.startService(CallService.ending(context)) }
+    fun hangUp() = runCatching { context.startService(CallService.asks(context, CallService.END)) }
 }

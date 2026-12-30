@@ -1,7 +1,8 @@
 /*
  * From the sample components of Backdrop, https://github.com/Kyant0/AndroidLiquidGlass
  * Copyright Kyant. Licensed under the Apache License, Version 2.0
- * (assets/licenses/Apache-2.0.txt). Changed: the accent colour, and a switch that TalkBack can read and flip.
+ * (assets/licenses/Apache-2.0.txt). Changed: the accent colour, a switch that TalkBack can read and flip, and one that always
+ * knows on which side it is.
  */
 package io.github.ducanhdz208.orbit.ui.glass
 
@@ -14,6 +15,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -66,6 +68,8 @@ fun LiquidToggle(
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val dragWidth = with(density) { 20f.dp.toPx() }
     val animationScope = rememberCoroutineScope()
+    // The animation below is made once and stays. Without this it would go on asking what was true, and telling who listened, back then.
+    val tell by rememberUpdatedState(onSelect)
     var didDrag by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(if (selected()) 1f else 0f) }
     val dampedDragAnimation = remember(animationScope) {
@@ -78,14 +82,10 @@ fun LiquidToggle(
             pressedScale = 1.5f,
             onDragStarted = {},
             onDragStopped = {
-                if (didDrag) {
-                    fraction = if (targetValue >= 0.5f) 1f else 0f
-                    onSelect(fraction == 1f)
-                    didDrag = false
-                } else {
-                    fraction = if (selected()) 0f else 1f
-                    onSelect(fraction == 1f)
-                }
+                // A tap goes to the other side of where it is now, a finger that slid to the nearer one.
+                fraction = if (didDrag) (if (targetValue >= 0.5f) 1f else 0f) else if (fraction >= 0.5f) 0f else 1f
+                didDrag = false
+                tell(fraction == 1f)
             },
             onDrag = { _, dragAmount ->
                 if (!didDrag) {

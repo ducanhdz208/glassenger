@@ -6,11 +6,13 @@ package io.github.ducanhdz208.orbit.call
  * only takes real touches, `question` something lies over it, `deaf` it never takes anything, `silent` nobody answers, `slow` it connects late,
  * `eager` it wants the microphone before anybody has called, `moans` it complains when it is pressed for nothing. Where the
  * page of a call is `deaf` that of the chat can still make one, and with `lost` neither does. `shy` a call works only once the chat was open, which has no button.
+ * A video call has the camera of the phone and somebody made up who moves. The log says how many pictures of each went through, and `blinks` turns the camera off
+ * while the page is out of sight.
  */
 object Stand {
-    fun page(ways: String, incoming: Boolean, chat: Boolean): String {
-        if (chat && !incoming) return chat(page(if ("lost" in ways) ways else ways.replace("deaf", ""), incoming = false, chat = false), late = "late" in ways, shy = "shy" in ways)
-        val script = "var ways='${ways.filter { it.isLetter() || it == ' ' }}';$SCRIPT"
+    fun page(ways: String, incoming: Boolean, chat: Boolean, video: Boolean = false): String {
+        if (chat && !incoming) return chat(page(if ("lost" in ways) ways else ways.replace("deaf", ""), incoming = false, chat = false, video), late = "late" in ways, shy = "shy" in ways)
+        val script = "var ways='${ways.filter { it.isLetter() || it == ' ' }}',film=$video;$SCRIPT"
         val call = "<!DOCTYPE html><html lang=vi><link rel=icon href='data:,'><meta name=viewport content='width=device-width'><body style='background:#222;color:#fff'>$BODY<script>$script</script>"
         if (!incoming) return call
         return "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><button>Accept</button><div id=ring></div><script>var call=atob('${java.util.Base64.getEncoder().encodeToString(call.toByteArray())}');" +
@@ -41,9 +43,12 @@ function has(way) { return ways.split(' ').indexOf(way) >= 0; }
 function ring() {
   console.log('stand: rings ' + ++rung);
   go.setAttribute('aria-disabled', 'true');
-  navigator.mediaDevices.getUserMedia({audio: true}).then(function (mic) {
+  navigator.mediaDevices.getUserMedia({audio: true, video: film}).then(function (mic) {
+    eye = mic.getVideoTracks()[0] || null;
     setTimeout(function () {
-      place.innerHTML = '<div role=button aria-label="End call" id=bye>End</div><div role=button aria-label="Mute mic" id=mute>Mute</div>';
+      place.innerHTML = '<div role=button aria-label="End call" id=bye>End</div><div role=button aria-label="Mute mic" id=mute>Mute</div><div role=button id=see>Camera</div>';
+      name();
+      see.onclick = function () { turn(!eye); };
       document.getElementById('tune').play();
       bye.onclick = function () { console.log('stand: ended by Orbit'); over('Call ended'); };
       mute.onclick = function () { mute.setAttribute('aria-label', /^mute/i.test(mute.getAttribute('aria-label')) ? 'Unmute mic' : 'Mute mic'); };
@@ -52,12 +57,55 @@ function ring() {
     }, has('slow') ? 12000 : 700);
   }, function (e) { console.log('stand: no microphone ' + e.name); go.removeAttribute('aria-disabled'); });
 }
-var a, b;
+var a, b, eye = null, seen = null, sent = 0, got = 0;
+function name() { see.setAttribute('aria-label', eye ? 'Turn off camera' : 'Turn on camera'); }
+function turn(on) {
+  console.log('stand: camera ' + (on ? 'on' : 'off'));
+  if (!on) {
+    if (eye) { eye.enabled = false; eye.stop(); }
+    eye = null;
+    if (seen) seen.replaceTrack(null);
+    return name();
+  }
+  navigator.mediaDevices.getUserMedia({video: true}).then(function (more) { eye = more.getVideoTracks()[0]; if (seen) seen.replaceTrack(eye); name(); }, function (e) { console.log('stand: no camera ' + e.name); });
+}
+document.addEventListener('visibilitychange', function () {
+  console.log('stand: the page is ' + document.visibilityState);
+  if (has('blinks') && a) turn(!document.hidden);
+});
+// Somebody who moves, so that a picture that stands still is seen at once.
+function somebody() {
+  var ground = document.createElement('canvas'), pen = ground.getContext('2d'), n = 0;
+  ground.width = 480; ground.height = 640;
+  setInterval(function () {
+    n++;
+    pen.fillStyle = 'hsl(' + (n * 2 % 360) + ',55%,42%)'; pen.fillRect(0, 0, 480, 640);
+    pen.fillStyle = '#fff'; pen.beginPath(); pen.arc(240 + 90 * Math.sin(n / 12), 250, 90, 0, 7); pen.fill(); pen.fillRect(110 + 90 * Math.sin(n / 12), 380, 260, 260);
+    pen.fillStyle = '#000'; pen.font = '56px sans-serif'; pen.fillText(n, 200, 480);
+  }, 50);
+  return ground.captureStream(20).getVideoTracks()[0];
+}
+function count() {
+  a.getStats().then(function (all) {
+    var out = 0, into = 0;
+    all.forEach(function (one) { if (one.kind === 'video' && one.type === 'outbound-rtp') out += one.framesSent || 0; if (one.kind === 'video' && one.type === 'inbound-rtp') into += one.framesReceived || 0; });
+    console.log('stand: pictures sent ' + (out - sent) + ', got ' + (into - got) + ', ' + document.visibilityState + ', ' + innerWidth + ' x ' + innerHeight);
+    sent = out; got = into;
+  });
+}
 function talk(mic) {
-  a = new RTCPeerConnection(); b = new RTCPeerConnection();
+  // The other end is not one of the page's own connections.
+  a = new RTCPeerConnection(); b = new (Object.getPrototypeOf(RTCPeerConnection).prototype ? Object.getPrototypeOf(RTCPeerConnection) : RTCPeerConnection)();
+  if (film) {
+    seen = a.addTransceiver('video', {direction: 'sendrecv'}).sender;
+    seen.replaceTrack(eye);
+    var them = somebody();
+    b.ontrack = function (e) { if (e.track.kind === 'video') { e.transceiver.direction = 'sendrecv'; e.transceiver.sender.replaceTrack(them); } };
+    setInterval(count, 2000);
+  }
   a.onicecandidate = function (e) { b.addIceCandidate(e.candidate); };
   b.onicecandidate = function (e) { a.addIceCandidate(e.candidate); };
-  mic.getTracks().forEach(function (t) { a.addTrack(t, mic); });
+  mic.getAudioTracks().forEach(function (t) { a.addTrack(t, mic); });
   a.createOffer().then(function (o) { return a.setLocalDescription(o); }).then(function () { return b.setRemoteDescription(a.localDescription); })
     .then(function () { return b.createAnswer(); }).then(function (o) { return b.setLocalDescription(o); }).then(function () { return a.setRemoteDescription(b.localDescription); });
 }

@@ -63,11 +63,11 @@ object CallPage {
         val says: List<String> = emptyList(), val others: List<String> = emptyList(), val tune: Boolean = false,
     )
 
-    /** What the page shows. [known] is whether it said anything, [end] whether it has the button to hang up, and [on] whether a connection stands. */
+    /** What the page shows. [known] is whether it said anything, [end] whether it has the button to hang up, and [on] whether a connection stands. [shape] is how wide the picture is for its height. */
     data class Reading(
         val phase: Phase, val start: Boolean = false, val login: Boolean = false, val muted: Boolean = false, val reason: String? = null, val rings: Boolean = false,
         val camera: Boolean = false, val cameraReady: Boolean = false, val theirs: Boolean = false, val mine: Boolean = false, val sight: Sight = Sight(),
-        val known: Boolean = false, val end: Boolean = false, val on: Boolean = false,
+        val known: Boolean = false, val end: Boolean = false, val on: Boolean = false, val shape: Float = 0f,
     )
 
     private val random = SecureRandom()
@@ -190,6 +190,7 @@ object CallPage {
             start = !on && was == Phase.OPENING && start, login = page.optBoolean("login"), muted = muted, rings = !on && page.optBoolean("rings"),
             camera = page.optBoolean("camera"), cameraReady = page.optBoolean("cameraReady"), theirs = video?.optBoolean("theirs") == true, mine = video?.optBoolean("mine") == true,
             sight = sight(page).copy(says = hints(page.optString("text"))), known = true, end = page.optBoolean("end"), on = page.optBoolean("on"),
+            shape = video?.optDouble("shape", 0.0)?.toFloat()?.takeIf { it.isFinite() && it > 0 } ?: 0f,
         )
     }
 

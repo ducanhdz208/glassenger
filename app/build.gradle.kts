@@ -7,8 +7,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Build output stays out of the project folder.
-layout.buildDirectory = File(System.getProperty("user.home"), "Library/Caches/orbit-build/app")
+// Build output stays out of the project folder. -Porbit.build=/some/where keeps the builds of two copies of the project apart.
+layout.buildDirectory = File(providers.gradleProperty("orbit.build").orNull ?: "${System.getProperty("user.home")}/Library/Caches/orbit-build/app")
 
 // The release key lies outside the repository. Only an app signed with it can be updated.
 val releaseKey = Properties().apply {
@@ -25,8 +25,8 @@ android {
         applicationId = "io.github.ducanhdz208.orbit"
         minSdk = 33 // Liquid Glass bends light with AGSL shaders, which need Android 13.
         targetSdk = 36
-        versionCode = 38
-        versionName = "1.5.4"
+        versionCode = 39
+        versionName = "1.5.5"
         // -PtryVersion=9.9.9 makes a newer one, for trying out an update.
         providers.gradleProperty("tryVersion").orNull?.let { versionName = it; versionCode = 9999 }
         ndk { abiFilters += "arm64-v8a" }

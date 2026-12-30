@@ -17,7 +17,7 @@ Orbit is not made by Meta, and Meta does not support apps like it: an account ma
 
 It reads, sends and receives text and photos in normal and encrypted chats, with replies, mentions, reactions, editing,
 unsending and forwarding. It plays voice messages, wears the themes of Messenger, and shows stickers, who is active and who is typing, and the notes of friends and your own. Groups can be made and managed, and a search finds messages as well. Other kinds of messages appear by name. Calls to one person in an
-encrypted chat run on Facebook's own call page, below a screen of Orbit's; others open the official Messenger app. Muting and the emoji of a chat are shared with Messenger, and its color is taken from there; themes, backgrounds
+encrypted chat run on Facebook's own call page, below a screen of Orbit's, and video calls go on in a small window above other apps; others open the official Messenger app. Muting and the emoji of a chat are shared with Messenger, and its color is taken from there; themes, backgrounds
 and pins are kept on the phone.
 
 Notifications are off until you switch them on. There is no server that could wake the phone, so Orbit then stays connected in

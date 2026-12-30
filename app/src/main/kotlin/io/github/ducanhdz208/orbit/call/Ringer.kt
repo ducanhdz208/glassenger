@@ -283,8 +283,8 @@ class CallService : Service() {
     override fun onBind(intent: Intent?): IBinder = ears.binder
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == END) {
-            CallActivity.current?.hangUp() ?: stopSelf()
+        DEEDS[intent?.action]?.let {
+            CallActivity.current?.act(it) ?: stopSelf()
             return START_NOT_STICKY
         }
         val camera = checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -302,7 +302,12 @@ class CallService : Service() {
     companion object {
         private const val ID = 8
         private const val CHANNEL = "call"
-        private const val END = "end"
+        const val END = "end"
+        const val MUTE = "mute"
+        const val CAMERA = "camera"
+
+        /** The buttons outside the screen of the call: those of its notification and of its small window. */
+        private val DEEDS = mapOf(END to CallDeed.END, MUTE to CallDeed.MUTE, CAMERA to CallDeed.CAMERA)
 
         /** [since] is when the other one came, or 0. */
         fun begin(context: Context, name: String, since: Long) {
@@ -318,7 +323,7 @@ class CallService : Service() {
             context.stopService(Intent(context, CallService::class.java))
         }
 
-        internal fun ending(context: Context): Intent = Intent(context, CallService::class.java).setAction(END)
+        internal fun asks(context: Context, what: String): Intent = Intent(context, CallService::class.java).setAction(what)
 
         fun isBusy(context: Context): Boolean = runCatching { NotificationManagerCompat.from(context).activeNotifications.any { it.id == ID && it.tag == null } }.getOrDefault(false)
 
@@ -327,7 +332,7 @@ class CallService : Service() {
                 NotificationChannel(CHANNEL, "Ongoing call", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null); enableVibration(false); setShowBadge(false) },
             )
             val open = PendingIntent.getActivity(context, 4, Intent(context, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-            val end = PendingIntent.getService(context, 5, ending(context), PendingIntent.FLAG_IMMUTABLE)
+            val end = PendingIntent.getService(context, 5, asks(context, END), PendingIntent.FLAG_IMMUTABLE)
             return NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.bell).setContentTitle(name).setContentText(if (since == 0L) "Calling…" else "Ongoing call")
                 .setStyle(NotificationCompat.CallStyle.forOngoingCall(Person.Builder().setName(name.ifBlank { "Call" }).setImportant(true).build(), end)).setContentIntent(open).setOngoing(true)
                 .setCategory(NotificationCompat.CATEGORY_CALL).setOnlyAlertOnce(true).setShowWhen(since != 0L).setUsesChronometer(since != 0L).apply { if (since != 0L) setWhen(since) }.build()

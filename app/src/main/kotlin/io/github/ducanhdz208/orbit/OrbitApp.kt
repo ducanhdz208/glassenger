@@ -59,6 +59,11 @@ data class Settings(
     val active: Boolean = true, // seen by others as active, and sees them
     val skinTone: SkinTone = SkinTone.LIGHT,
     val pinLater: Set<String> = emptySet(), // the accounts whose reminder in the chat list was put away
+    val recentEmoji: List<String> = emptyList(), // the latest first
+    val quick: List<String> = emptyList(), // the six reactions that are offered first, where they are not the usual ones
+    val lock: Boolean = false, // asks for the fingerprint, the face or the PIN of the phone
+    val lockAfter: Int = 1, // minutes out of sight
+    val receipts: Boolean = true, // others learn that a message was read
 )
 
 data class Wanted(val account: String, val chat: String)

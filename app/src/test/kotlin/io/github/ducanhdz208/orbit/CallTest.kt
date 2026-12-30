@@ -10,6 +10,7 @@ import io.github.ducanhdz208.orbit.call.CallState
 import io.github.ducanhdz208.orbit.call.Callee
 import io.github.ducanhdz208.orbit.call.Errand
 import io.github.ducanhdz208.orbit.call.Errand.Fate
+import io.github.ducanhdz208.orbit.call.Floating
 import io.github.ducanhdz208.orbit.call.CallPage.Door
 import io.github.ducanhdz208.orbit.call.CallPage.Phase
 import io.github.ducanhdz208.orbit.call.CallPage.Sight
@@ -439,6 +440,36 @@ class CallTest {
         val shut = state.copy(over = CallPage.SHUT)
         assertTrue(shut.stays && shut.settings && !shut.again)
         assertTrue(CallPage.SHUT, "phone's settings" in CallPage.SHUT)
+    }
+
+    @Test
+    fun `a call floats above other apps where there is something to see`() {
+        val call = CallState(Callee("1", "10", "20", "Mai", "", video = true))
+        val talking = call.copy(since = 5, now = CallPage.Reading(Phase.TALKING))
+        assertTrue("one's own picture comes in a moment", call.floats)
+        assertTrue(talking.copy(now = talking.now.copy(theirs = true)).floats && talking.copy(now = talking.now.copy(mine = true)).floats)
+        assertFalse("both cameras are off", talking.floats)
+        assertFalse("a voice call has its bar", call.copy(callee = call.callee.copy(video = false)).floats)
+        assertFalse("nobody has answered yet", call.copy(rings = true).floats)
+        assertFalse("it is over", talking.copy(now = talking.now.copy(theirs = true), over = CallPage.OVER).floats)
+    }
+
+    @Test
+    fun `the small window has the shape of the picture, within reason`() {
+        assertEquals("a phone held upright", 75 to 100, Floating.shape(480 / 640f))
+        assertEquals("and on its side", 133 to 100, Floating.shape(640 / 480f))
+        assertEquals("no picture yet", 56 to 100, Floating.shape(0f))
+        assertEquals(56 to 100, Floating.shape(0.2f))
+        assertEquals(178 to 100, Floating.shape(4f))
+        fun shape(video: String) = CallPage.read("""{"end":true,"on":true,"video":{$video}}""", Phase.CALLING).shape
+        assertEquals(listOf(0.75f, 0f, 0f, 0f), listOf(""""theirs":true,"shape":0.75""", """"theirs":true""", """"shape":"x"""", """"shape":-1""").map(::shape))
+    }
+
+    @Test
+    fun `the camera shows what was asked of it until the page agrees`() {
+        val call = CallState(Callee("1", "10", "20", "Mai", "", video = true), now = CallPage.Reading(Phase.TALKING, camera = true))
+        assertTrue(call.filmed)
+        assertFalse(call.copy(cameraPending = false).filmed)
     }
 
     @Test

@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.5.4 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.5.5 (30 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -36,7 +36,7 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 
 The demo APK lands in `~/Library/Caches/orbit-build/app/outputs/apk/demo/`. It needs no login. Empty files in
 `Android/data/io.github.ducanhdz208.orbit.demo/files` switch things on, after the app has run once: `real` the real engine, `ring`
-somebody calls after six seconds, `realcall` Facebook's real call page.
+somebody calls after six seconds (with `video` in it: a video call), `realcall` Facebook's real call page.
 
 ## Release
 
@@ -61,13 +61,33 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Community chats: shown and loaded | real; name of the community, new messages on opening, sending: demo |
 | Notifications with a foreground service | connection stays up on the real phone |
 | Reactions, nicknames, read receipts, cards for links, posting and answering notes | demo |
-| Calls, voice and video, both ways, one person in an encrypted chat (0.11.0) | demo; Facebook's page opens, no real call was made yet |
+| Calls, voice and video, both ways, one person in an encrypted chat (0.11.0) | real, but not to everybody at once (see 1.5.2) |
+| Video calls in a small window (1.5.5) | tests and demo |
 | Sending pictures, up to ten (0.12.0), from a photo panel in the place of the keyboard that pulls up to the whole screen (`PhotoPanel.kt`, 1.0.0) | demo; no upload to Facebook was tried yet |
 | Replies, mentions, editing, unsending, forwarding, themes, swiping through photos (1.2.0) | tests and demo |
 | Groups: creating, renaming, picture, people, admins; writing to somebody new; search that opens the message (1.5.0) | tests and demo |
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.5.5
+
+- **A video call went blind when its screen was left** (reported by the owner). Repeated on the emulator with a page that stands in for Facebook's: as soon as the window is away the
+  browser tells the page that it is hidden, and the camera gives it no more pictures (15 in two seconds before, 0 after), although it stays open. Now:
+  - The call goes on in a **small window** above everything else, Android's picture-in-picture (`Floating.kt`): with Home, with Back, and with the arrow to the chats. Both pictures are in it, its
+    buttons are camera, microphone and hang up. The page keeps its size there and is only drawn smaller (`Stage`), or it would lay itself out anew without the buttons that Orbit presses.
+  - The page of a video call is not told that its window is away (`Sleepless`), so that the other one goes on seeing something even where the phone does not allow small windows.
+  - Whoever closes the small window, or turns the screen off, is not filmed any more: the camera rests and comes back with the screen of the call (`CallActivity.seen`).
+  - A voice call has no small window, only the bar in Orbit and its notification, as before. While the small window is there the bar is not.
+- **Switches on the notification card stuck** (reported by the owner: "New messages" could be turned on, but not off again). `LiquidToggle` makes its animation once, and that kept asking the first
+  `selected` it was given. Where a caller hands over a plain value (`Switch` in `Telling.kt`) a tap therefore always meant the same thing. It now goes by where the knob is, and tells whoever listens now.
+- Dark edges behind the words and buttons of a video call: they could not be seen on a bright picture.
+- A menu that was closing while another screen came does not show the rest of that when one comes back (`Pop`).
+- To try it: `trycall` in the debug app and a video call. The stand-in has the phone's camera and somebody who moves, and its log counts the pictures (`stand: pictures sent …`). `ring` with
+  `video` in it for a call that comes in.
+
+Unit tests, and seen on an emulator with Android 16. **Not seen on the real phone yet**: whether OriginOS opens the window by itself, and how Facebook's own page takes it. The log says
+"goes on in a small window", or "its screen is away, without a small window, allowed: …".
 
 ## New in 1.5.4
 
@@ -84,9 +104,9 @@ Asked for by the owner after trying 1.5.2 side by side with Messenger. Unit test
 
 - **Call screen** (`CallScreen.kt`): no bar around the buttons, which are 50 dp now with icons of 25 dp as before; the face is smaller and higher, the background brighter.
 - **Sound** (`Tones.kt`): one soft chord, struck twice, from the tap until somebody answers. The sound of Facebook's page takes its place where the page has one. **Not known** whether the real
-  page has: look for "the page's own ringing came" in the log. Nobody has judged the new chord by ear yet.
-- **A call stood twice in the chat**: the connection says how it ended (`call:…`, with its length), and Messenger also sends a card without a length. `Talk.once` leaves out the card. Only tested with
-  made-up times: a card may come up to two minutes before the call began or after it ended.
+  page has: look for "the page's own ringing came" in the log. The owner has heard it on the real phone and is content (30 December 2026).
+- **A call stood twice in the chat**: the connection says how it ended (`call:…`, with its length), and Messenger also sends a card without a length. `Talk.once` leaves out the card. The owner
+  confirmed on the real phone that a call stands there once. The limits are a guess: a card may come up to two minutes before the call began or after it ended.
 - **Replies** (`Conversation.kt`: `Replied`, `Quoted`, `tucked`): who answered whom above, a pale bubble of full size, and the answer over its lower edge. Also for notes and stories.
 - **Opening a chat** (`Root.kt`): `AnimatedContent` began with an empty page of no size, so the chat grew out of the corner. It fills the screen from the beginning now, slides in from the right, and
   the list gives way a little.

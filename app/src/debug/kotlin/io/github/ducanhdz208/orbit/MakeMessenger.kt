@@ -54,10 +54,11 @@ import java.io.File
 fun makeMessenger(context: Context, scope: CoroutineScope, account: String): Messenger =
     File(context.getExternalFilesDir(null), "real").let { real ->
         if (!real.exists()) Pretend(context, account, drawPage(context), scope, drawViews(context), File(real.parentFile, "write"), makeThemes(context)).also {
-            // With a file of the name "ring" somebody calls after a while.
-            if (account.isEmpty() && File(real.parentFile, "ring").exists()) scope.launch {
+            // With a file of the name "ring" somebody calls after a while, with the camera if "video" is in it.
+            val ring = File(real.parentFile, "ring")
+            if (account.isEmpty() && ring.exists()) scope.launch {
                 delay(6_000)
-                context.orbit.ringer.heard(account, "100200300", video = false)
+                context.orbit.ringer.heard(account, "100200300", video = "video" in ring.readText())
             }
         }
         // What the file holds is taken for the cookies of a login, for trying out how a wrong one is answered.

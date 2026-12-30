@@ -75,6 +75,7 @@
             android:process=":call"
             android:showOnLockScreen="true"
             android:showWhenLocked="true"
+            android:supportsPictureInPicture="true"
             android:turnScreenOn="true"
             android:taskAffinity=".call" />
         <service

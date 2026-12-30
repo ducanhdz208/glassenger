@@ -45,6 +45,10 @@ interface CallCarrier {
     fun flip()
     /** How much at the top and at the bottom Orbit draws over, in dp. */
     fun edges(top: Int, bottom: Int)
+    /** Only the middle of the page is seen, in a small window that is [part] times as high as wide. 0 is all of it again. */
+    fun part(part: Float) = Unit
+    /** Whether the page is to go on as if it were seen while its screen is away: see [Sleepless]. */
+    fun awake(on: Boolean) = Unit
     fun tap(what: CallPage.Tap)
     /** The page's own sound of a phone that rings, once it is there. */
     fun tune(take: (ByteArray) -> Unit) = Unit
@@ -120,6 +124,21 @@ object Carriers {
 }
 
 /**
+ * A page that can go on as if somebody saw it. The browser tells a page when its window goes away, and from then on the camera gives it no more
+ * pictures and its clocks go slowly: whoever is on the other end sees nothing.
+ */
+private class Sleepless(context: Context) : WebView(context) {
+    var awake = false
+        set(on) {
+            if (field == on) return
+            field = on
+            if (isAttachedToWindow) super.onWindowVisibilityChanged(if (on) VISIBLE else windowVisibility)
+        }
+
+    override fun onWindowVisibilityChanged(visibility: Int) = super.onWindowVisibilityChanged(if (awake) VISIBLE else visibility)
+}
+
+/**
  * The browser that carries one call, in the process of calls only. Nobody sees its page, apart from the pictures of a video
  * call. The login is put into it for the call and taken out again. What else the page keeps stays, because it is a device of
  * its own in encrypted calls, and a new one for each call would soon be refused.
@@ -129,7 +148,7 @@ class CallBrowser private constructor(
     private val context: Context, account: String, private val self: String, private val peer: String, private val incoming: Boolean, private val video: Boolean, private val stand: ((chat: Boolean) -> String)?,
 ) : CallCarrier {
     private val main = Handler(Looper.getMainLooper())
-    private var call: WebView? = null
+    private var call: Sleepless? = null
     private var rang: WebView? = null
     private var ear: WebView? = null
     private var place: ViewGroup? = null
@@ -159,6 +178,8 @@ class CallBrowser private constructor(
     private var told = 0 // how often the log heard what the page looks like
     private val mishaps = HashSet<String>()
     private var camera = false
+    private var awake = false
+    private var part = 0f
     private var since = SystemClock.elapsedRealtime()
     private val opened = since
     private var tapped = 0L // when somebody called or answered
@@ -251,6 +272,16 @@ class CallBrowser private constructor(
     override fun flip() = run("window.orbitVideo&&orbitVideo.flip()")
     override fun edges(top: Int, bottom: Int) = run("window.orbitVideo&&orbitVideo.edges($top,$bottom)")
     override fun tap(what: CallPage.Tap) = run(CallPage.tap(what))
+
+    override fun part(part: Float) {
+        this.part = part
+        run("window.orbitVideo&&orbitVideo.part($part)")
+    }
+
+    override fun awake(on: Boolean) {
+        awake = on
+        call?.awake = on
+    }
 
     private fun run(script: String) {
         call?.evaluateJavascript(script, null)
@@ -427,7 +458,7 @@ class CallBrowser private constructor(
     /** Opens the page of the chat. */
     private fun ringAgain(window: WebView) = if (stand != null) window.loadDataWithBaseURL(CallPage.HOME, stand(true), "text/html", "utf-8", null) else window.loadUrl(CallPage.rings(peer))
 
-    private fun window(): WebView = WebView(context).apply {
+    private fun window() = Sleepless(context).apply {
         isFocusable = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS // Orbit's own screen says it all
         setBackgroundColor(android.graphics.Color.BLACK)
@@ -561,6 +592,7 @@ class CallBrowser private constructor(
     private val look = object : Runnable {
         override fun run() {
             if (closed || failed != null) return
+            call?.awake = awake // the page of a call may have come later
             ear?.evaluateJavascript(CallPage.HEARD) { heard ->
                 val sound = CallPage.handOn(heard)
                 if (closed || ear == null || sound == null) return@evaluateJavascript
@@ -674,7 +706,7 @@ class CallBrowser private constructor(
             val has = there?.toIntOrNull() ?: return@evaluateJavascript
             if (has and 4 == 0 && window === rang) window.evaluateJavascript(CallPage.HEARS, null)
             if (has and 1 == 0) window.evaluateJavascript(eyes, null)
-            if (has and 2 == 0 && window === call) window.evaluateJavascript("$pictures;window.orbitVideo&&orbitVideo.allow($camera)", null)
+            if (has and 2 == 0 && window === call) window.evaluateJavascript("$pictures;window.orbitVideo&&(orbitVideo.allow($camera),orbitVideo.part($part))", null)
         }
     }
 

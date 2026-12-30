@@ -61,14 +61,14 @@
     return found[found.length - 1] || null;
   }
 
-  var ground, theirs, mine, last = null, lastAt = 0, edges = [0, 0], corner = [1, 0], held = null;
+  var ground, frame, theirs, mine, last = null, lastAt = 0, edges = [0, 0], corner = [1, 0], held = null, part = 0;
   var lastTapAt = 0, tapStart = null;
 
   function picture() {
     var one = document.createElement('video');
     one.autoplay = one.muted = one.playsInline = true;
     one.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;backface-visibility:hidden';
-    ground.appendChild(one);
+    frame.appendChild(one);
     return one;
   }
 
@@ -91,6 +91,10 @@
     if (!document.body) return false;
     ground = document.createElement('div');
     ground.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#000;overflow:hidden;display:none;touch-action:none;-webkit-tap-highlight-color:transparent';
+    frame = document.createElement('div');
+    frame.style.cssText = 'position:absolute;left:0;width:100%;overflow:hidden';
+    ground.appendChild(frame);
+    cut();
     theirs = picture();
     mine = picture();
     theirs.addEventListener('resize', fit);
@@ -129,6 +133,12 @@
   }
 
   function small() { return theirs.style.display !== 'none'; }
+  function high() { return part ? innerWidth * part : innerHeight; }
+  function cut() {
+    frame.style.top = part ? (innerHeight - high()) / 2 + 'px' : '0';
+    frame.style.height = part ? high() + 'px' : '100%';
+  }
+  function shape(one) { return one.videoHeight ? one.videoWidth / one.videoHeight : 0; }
   function mirrored() { return side === 'user' ? ' scaleX(-1)' : ''; }
 
   function flipTransform(deg) {
@@ -145,14 +155,14 @@
     style.height = h + 'px';
     style.right = style.bottom = 'auto';
     style.borderRadius = '16px';
-    var left = corner[0] ? innerWidth - w - 16 : 16, top = corner[1] ? innerHeight - edges[1] - h - 16 : edges[0] + 16;
+    var left = corner[0] ? innerWidth - w - 16 : 16, top = corner[1] ? high() - edges[1] - h - 16 : edges[0] + 16;
     // From where it is to where it belongs, without a jump.
     if (moves) {
-      var was = mine.getBoundingClientRect();
+      var was = mine.getBoundingClientRect(), home = frame.getBoundingClientRect();
       style.left = left + 'px';
       style.top = top + 'px';
       style.transition = 'none';
-      style.transform = 'translate(' + (was.left - left) + 'px,' + (was.top - top) + 'px)' + mirrored();
+      style.transform = 'translate(' + (was.left - home.left - left) + 'px,' + (was.top - home.top - top) + 'px)' + mirrored();
       mine.getBoundingClientRect();
       style.transition = 'transform .15s ease-out';
     } else {
@@ -176,7 +186,7 @@
   function fit() {
     if (!theirs.videoWidth) return;
     // A picture of the other shape would lose too much of itself.
-    var wide = theirs.videoWidth / Math.max(1, theirs.videoHeight), screen = innerWidth / innerHeight;
+    var wide = theirs.videoWidth / Math.max(1, theirs.videoHeight), screen = innerWidth / high();
     theirs.style.objectFit = Math.max(wide / screen, screen / wide) > 1.8 ? 'contain' : 'cover';
   }
 
@@ -221,6 +231,15 @@
       if (edges[0] === top && edges[1] === bottom) return;
       edges = [top, bottom];
       if (ground && !held) place(true);
+    },
+    // In a small window the app shows the middle of this page only, so many times as high as it is wide. 0 is the whole page again.
+    part: function (times) {
+      if (part === times) return;
+      part = times;
+      if (!ground) return;
+      cut();
+      fit();
+      if (!held) place(false);
     },
     // To the other camera, with a 3D perspective flip. The first goes off before, since many phones open only one.
     flip: function () {
@@ -276,7 +295,7 @@
       changed = show(mine, own) || changed;
       if (!held && (changed || mine.videoWidth !== mine.orbitWidth)) { mine.orbitWidth = mine.videoWidth; place(false); }
       ground.style.display = small() || own ? 'block' : 'none';
-      return {theirs: small(), mine: !!own};
+      return {theirs: small(), mine: !!own, shape: small() ? shape(theirs) : own ? shape(mine) : 0};
     }
   };
 })();

@@ -63,12 +63,13 @@ import kotlinx.coroutines.delay
 private val TAKE = Color(0xFF2FA84F)
 private val END = Color(0xFFE5342B)
 
-/** Leads back to a call that goes on, wherever one is in Orbit meanwhile. Not there without one. [below] is whether it lies at the bottom of the page. */
+/** Leads back to a call that goes on, wherever one is in Orbit meanwhile. Not there without one, and not while a small window shows the call. [below] is whether it lies at the bottom of the page. */
 @Composable
 fun CallBar(page: Backdrop, modifier: Modifier = Modifier, below: Boolean = false) {
     val line = LocalContext.current.orbit.line
     val running by line.running.collectAsStateWithLifecycle()
-    val shown = remember { MutableTransitionState(running != null) }.apply { targetState = running != null }
+    val there = running?.floats == false
+    val shown = remember { MutableTransitionState(there) }.apply { targetState = there }
     // It leaves with what it said last.
     var last by remember { mutableStateOf(running) }
     running?.let { last = it }
@@ -99,7 +100,7 @@ fun CallBar(page: Backdrop, modifier: Modifier = Modifier, below: Boolean = fals
 @Composable
 fun callRoom(): Dp {
     val running by LocalContext.current.orbit.line.running.collectAsStateWithLifecycle()
-    return animateDpAsState(if (running != null) 64.dp else 0.dp, spring(0.9f, 420f), label = "room").value
+    return animateDpAsState(if (running?.floats == false) 64.dp else 0.dp, spring(0.9f, 420f), label = "room").value
 }
 
 @Composable

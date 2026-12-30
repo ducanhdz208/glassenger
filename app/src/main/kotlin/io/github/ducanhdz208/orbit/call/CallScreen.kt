@@ -1,10 +1,10 @@
 package io.github.ducanhdz208.orbit.call
 
-import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,6 +25,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -65,6 +66,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -89,7 +91,7 @@ private val TAKE = Color(0xFF31CC46)
 
 /** The page of Facebook lies below and is only seen when there is a picture. Everything else is drawn here. */
 @Composable
-fun CallScreen(state: CallState, stage: FrameLayout, act: (CallDeed) -> Unit, onEdges: (Int, Int) -> Unit) {
+fun CallScreen(state: CallState, stage: Stage, act: (CallDeed) -> Unit, onEdges: (Int, Int) -> Unit) {
     val density = LocalDensity.current
     val seen = state.over == null && (state.now.theirs || state.now.mine)
     val chat = remember(state.callee) { Chat(state.callee.peer, state.callee.name, state.callee.picture) }
@@ -98,13 +100,21 @@ fun CallScreen(state: CallState, stage: FrameLayout, act: (CallDeed) -> Unit, on
     val flipSpin by animateFloatAsState(flipTurns * 180f, spring(0.72f, 380f), label = "flip-spin")
     var bottom by remember { mutableIntStateOf(0) }
     val top = WindowInsets.statusBars.getTop(density)
-    LaunchedEffect(seen, bottom, top) { with(density) { onEdges(top.toDp().value.toInt() + 64, bottom.toDp().value.toInt()) } }
+    LaunchedEffect(seen, bottom, top, state.small) { if (state.small) onEdges(0, 0) else with(density) { onEdges(top.toDp().value.toInt() + 64, bottom.toDp().value.toInt()) } }
+    val dressed = remember { Animatable(if (state.small || state.shrinks) 0f else 1f) }
+    LaunchedEffect(state.small || state.shrinks) { if (state.small) dressed.snapTo(0f) else dressed.animateTo(if (state.shrinks) 0f else 1f, tween(if (state.shrinks) 90 else 260)) }
     Box(Modifier.fillMaxSize().background(Color(0xFF0A0B0E))) {
         AndroidView({ stage }, Modifier.fillMaxSize())
         if (cover > 0f) Box(
             Modifier.fillMaxSize().graphicsLayer { alpha = cover }.background(Color(0xFF0A0B0E)).clickable(null, null) {}, // the page below is not to be touched
         ) { Ground(state.callee) }
-        Column(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (state.small) return@Box Small(state, chat, seen)
+        // White words and buttons have to be read on every picture.
+        if (cover < 1f) Box(
+            Modifier.fillMaxSize().graphicsLayer { alpha = (1 - cover) * dressed.value }
+                .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.5f), 0.2f to Color.Transparent, 0.72f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.62f))),
+        )
+        Column(Modifier.fillMaxSize().graphicsLayer { alpha = dressed.value }.statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             // With a picture the name is a small line at the top, without one it stands below the face.
             AnimatedContent(
                 seen, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) }, contentAlignment = Alignment.TopCenter, label = "who",
@@ -148,14 +158,14 @@ fun CallScreen(state: CallState, stage: FrameLayout, act: (CallDeed) -> Unit, on
             }
         }
         AnimatedVisibility(
-            !state.rings && state.over == null, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp), enter = fadeIn() + scaleIn(initialScale = 0.7f), exit = fadeOut() + scaleOut(targetScale = 0.7f),
+            !state.rings && state.over == null, Modifier.align(Alignment.TopStart).graphicsLayer { alpha = dressed.value }.statusBarsPadding().padding(8.dp), enter = fadeIn() + scaleIn(initialScale = 0.7f), exit = fadeOut() + scaleOut(targetScale = 0.7f),
         ) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { act(CallDeed.LEAVE) }.semantics { contentDescription = "Back to the chats, the call goes on" }, Alignment.Center) {
                 Icon(Icons.Back, null, Modifier.graphicsLayer { rotationZ = -90f }, size = 24.dp, color = Color.White)
             }
         }
         AnimatedVisibility(
-            state.now.mine && state.over == null, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp), enter = fadeIn() + scaleIn(initialScale = 0.7f), exit = fadeOut() + scaleOut(targetScale = 0.7f),
+            state.now.mine && state.over == null, Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = dressed.value }.statusBarsPadding().padding(8.dp), enter = fadeIn() + scaleIn(initialScale = 0.7f), exit = fadeOut() + scaleOut(targetScale = 0.7f),
         ) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { flipTurns++; act(CallDeed.FLIP) }.semantics { contentDescription = "Turn the camera around" }, Alignment.Center) {
                 Icon(Icons.Flip, null, Modifier.graphicsLayer { rotationZ = flipSpin }, size = 25.dp, color = Color.White)
@@ -164,8 +174,20 @@ fun CallScreen(state: CallState, stage: FrameLayout, act: (CallDeed) -> Unit, on
     }
 }
 
+/** What the small window shows beside the pictures. Its buttons are Android's. */
 @Composable
-private fun Status(state: CallState) {
+private fun BoxScope.Small(state: CallState, chat: Chat, seen: Boolean) {
+    if (!seen) Column(Modifier.align(Alignment.Center).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Orb(chat, 52.dp)
+        Status(state, Type.caption)
+    }
+    AnimatedVisibility(state.muted && state.over == null, Modifier.align(Alignment.BottomStart).padding(7.dp), enter = fadeIn() + scaleIn(initialScale = 0.6f), exit = fadeOut() + scaleOut(targetScale = 0.6f)) {
+        Box(Modifier.size(22.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), Alignment.Center) { Icon(Icons.MicOff, "Muted", size = 13.dp, color = Color.White) }
+    }
+}
+
+@Composable
+private fun Status(state: CallState, style: TextStyle = Type.body) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(state.since, state.over) {
         while (state.since > 0 && state.over == null) {
@@ -187,7 +209,7 @@ private fun Status(state: CallState) {
         else -> if (long) "Still connecting…" else "Calling…"
     }
     Crossfade(words, Modifier.padding(top = 4.dp), tween(240), "status") {
-        Text(it ?: CallPage.length(now - state.since), Modifier.fillMaxWidth(), Type.body.copy(fontFeatureSettings = "tnum"), Color.White.copy(alpha = 0.78f), TextAlign.Center)
+        Text(it ?: CallPage.length(now - state.since), Modifier.fillMaxWidth(), style.copy(fontFeatureSettings = "tnum"), Color.White.copy(alpha = 0.78f), TextAlign.Center)
     }
 }
 
@@ -236,7 +258,7 @@ private fun Controls(state: CallState, act: (CallDeed) -> Unit) {
     Row(
         Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 30.dp), Arrangement.SpaceBetween, Alignment.CenterVertically,
     ) {
-        val filmed = state.cameraPending ?: (state.now.camera || state.now.mine)
+        val filmed = state.filmed
         val canToggleCamera = filmed || state.now.cameraReady || state.now.phase == CallPage.Phase.TALKING || state.now.phase == CallPage.Phase.CALLING
         Dot(if (filmed) Icons.Video else Icons.VideoOff, if (filmed) "Turn the camera off" else "Turn the camera on", if (filmed) on else off, if (filmed) Color.Black else on, canToggleCamera) { act(CallDeed.CAMERA) }
         Dot(if (state.muted) Icons.MicOff else Icons.Mic, if (state.muted) "Unmute" else "Mute", if (state.muted) on else off, if (state.muted) Color.Black else on) { act(CallDeed.MUTE) }
