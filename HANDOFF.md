@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 1.11.2 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.12.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,13 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.12.0
+
+- **Password managers** can fill in the login (`offered` in `NativeLoginView.kt`): each field says what it is. Tried with a small autofill service on the emulator, not with a real one.
+  A manager doesn't know that this app belongs to facebook.com, so the person may have to look for that login. The app must not claim to be that site.
+  The session of the Facebook app itself can't be taken over: Android shares it only between apps with Meta's key.
+- **Welcome page** (`Welcome.kt`): the icon and what the app is, without the people floating around.
 
 ## New in 1.11.0
 

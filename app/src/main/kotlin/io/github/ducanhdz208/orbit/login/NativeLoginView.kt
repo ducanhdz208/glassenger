@@ -67,7 +67,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -339,6 +341,14 @@ private fun InputRow(
         "captcha_code" -> KeyboardType.Ascii
         else -> KeyboardType.Text
     }
+    // So that a password manager knows what it may offer here. It is the one that keeps the password, and it asks before it does.
+    val offered = when (field.type) {
+        "email", "username" -> ContentType.Username + ContentType.EmailAddress
+        "phone_number" -> ContentType.PhoneNumber
+        "password" -> ContentType.Password
+        "2fa_code" -> ContentType.SmsOtpCode
+        else -> null
+    }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     Row(
@@ -384,7 +394,7 @@ private fun InputRow(
                         inner()
                     }
                 },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { if (offered != null) contentType = offered },
             )
         }
         if (isPassword) {

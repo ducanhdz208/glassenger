@@ -55,6 +55,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -332,10 +333,10 @@ private fun LockPage(shut: Boolean) {
 
 /** The icon of the app, as it stands on the phone's home screen. */
 @Composable
-private fun Sign() {
-    Box(Modifier.size(104.dp).clip(RoundedRectangle(30.dp)), Alignment.Center) {
+internal fun Sign(size: Dp = 104.dp) {
+    Box(Modifier.size(size).clip(RoundedRectangle(size * 0.29f)), Alignment.Center) {
         // An adaptive icon shows the middle two thirds of its layers.
-        Image(painterResource(R.drawable.icon_ground), null, Modifier.requiredSize(156.dp))
-        Image(painterResource(R.drawable.icon_front), null, Modifier.requiredSize(156.dp))
+        Image(painterResource(R.drawable.icon_ground), null, Modifier.requiredSize(size * 1.5f))
+        Image(painterResource(R.drawable.icon_front), null, Modifier.requiredSize(size * 1.5f))
     }
 }
