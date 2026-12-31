@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -100,7 +101,7 @@ fun YouPage(scroll: ScrollState, onBlocked: () -> Unit, onLicences: () -> Unit) 
                 Text("Show when you're active", Modifier.weight(1f))
                 LiquidToggle({ settings.active }, app::setActive, rememberCardBackdrop())
             }
-            Text("Only while you look at Orbit. If you switch it off, you don't see when others are active.", Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp), Type.footnote, palette.secondary)
+            Text("Only while you look at Glassenger. If you switch it off, you don't see when others are active.", Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp), Type.footnote, palette.secondary)
         }
 
         Section("Appearance")
@@ -125,7 +126,7 @@ fun YouPage(scroll: ScrollState, onBlocked: () -> Unit, onLicences: () -> Unit) 
             }
             if (settings.autoUpdate && !mayInstall) {
                 Rule()
-                Action("Allow Orbit to install its updates") {
+                Action("Allow Glassenger to install its updates") {
                     context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
                 }
             }
@@ -174,7 +175,7 @@ fun YouPage(scroll: ScrollState, onBlocked: () -> Unit, onLicences: () -> Unit) 
             Action("Copy technical log", if (copied > 0) "Copied" else "") {
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 scope.launch {
-                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Orbit log", app.technicalLog())))
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Glassenger log", app.technicalLog())))
                     copied++
                 }
             }
@@ -191,7 +192,7 @@ fun YouPage(scroll: ScrollState, onBlocked: () -> Unit, onLicences: () -> Unit) 
         }
         Card { Action("Licenses", tap = onLicences) }
         Text(
-            "Orbit is not made by Meta. It stands on mautrix-meta and is free software under the AGPL.",
+            "Glassenger is not made by Meta. It stands on mautrix-meta and is free software under the AGPL.",
             Modifier.padding(horizontal = 18.dp, vertical = 6.dp), Type.footnote, palette.secondary,
         )
     }
@@ -234,14 +235,17 @@ private fun Fact(name: String, value: String) = Row(
 }
 
 @Composable
-internal fun Action(name: String, value: String = "", tap: () -> Unit) = Action(name, value, Color.Unspecified, tap)
+internal fun Action(name: String, value: String = "", tap: () -> Unit) = Action(name, value, Color.Unspecified, tap = tap)
 
 @Composable
-private fun Action(name: String, value: String = "", color: Color, tap: () -> Unit) = Row(
+internal fun Action(name: String, style: TextStyle, tap: () -> Unit) = Action(name, "", Color.Unspecified, style, tap)
+
+@Composable
+private fun Action(name: String, value: String = "", color: Color, style: TextStyle = Type.body, tap: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = tap).heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 12.dp),
     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
 ) {
-    Text(name, Modifier.weight(1f), color = color)
+    Text(name, Modifier.weight(1f), style, color)
     // A row that does something shows it: in the colour for that, or by the arrow.
     if (value.isNotEmpty()) Text(value, color = LocalPalette.current.control) else Icon(Icons.Forward, null, size = 14.dp, color = LocalPalette.current.faint)
 }

@@ -166,10 +166,10 @@ class AppLock(private val app: OrbitApp) : ActivityCompat.PermissionCompatDelega
     fun check() {
         if (!app.settings.value.lock || secure()) return
         app.settings.update { it.copy(lock = false) }
-        Toast.makeText(app, "Orbit's lock is off, as this phone has no screen lock", Toast.LENGTH_LONG).show()
+        Toast.makeText(app, "Glassenger's lock is off, as this phone has no screen lock", Toast.LENGTH_LONG).show()
     }
 
-    /** Orbit has started something. What the person is expected back from must not lock the app. */
+    /** Glassenger has started something. What the person is expected back from must not lock the app. */
     fun started(intent: Intent, requestCode: Int) {
         val awaited = requestCode >= 0 || intent.action == Intent.ACTION_CHOOSER || intent.action?.startsWith("android.settings.") == true ||
             intent.component?.className == LoginActivity::class.java.name
@@ -289,7 +289,7 @@ private fun LockPage(shut: Boolean) {
     val keyboard = LocalSoftwareKeyboardController.current
     val plain = rememberCardBackdrop(palette.ground)
     var asked by remember { mutableStateOf(false) }
-    fun unlock() = app.lock.ask(activity, "Unlock Orbit") { ok, bySystem ->
+    fun unlock() = app.lock.ask(activity, "Unlock Glassenger") { ok, bySystem ->
         if (ok) app.lock.opened()
         // Android takes the question away when the app is left. Then it comes again with the person.
         else if (bySystem) asked = false
@@ -322,7 +322,7 @@ private fun LockPage(shut: Boolean) {
             Arrangement.Center, Alignment.CenterHorizontally,
         ) {
             Sign()
-            Text("Orbit is locked", Modifier.padding(top = 26.dp).semantics { heading() }, Type.title, align = TextAlign.Center)
+            Text("Glassenger is locked", Modifier.padding(top = 26.dp).semantics { heading() }, Type.title, align = TextAlign.Center)
         }
         LiquidButton(::unlock, plain, Modifier.widthIn(max = 480.dp).fillMaxWidth(), height = 54.dp, floats = false, lit = true) {
             Text("Unlock", style = Type.headline, color = palette.onAccent)
@@ -333,8 +333,9 @@ private fun LockPage(shut: Boolean) {
 /** The icon of the app, as it stands on the phone's home screen. */
 @Composable
 private fun Sign() {
-    Box(Modifier.size(104.dp).clip(RoundedRectangle(30.dp)).background(Color.White), Alignment.Center) {
+    Box(Modifier.size(104.dp).clip(RoundedRectangle(30.dp)), Alignment.Center) {
         // An adaptive icon shows the middle two thirds of its layers.
+        Image(painterResource(R.drawable.icon_ground), null, Modifier.requiredSize(156.dp))
         Image(painterResource(R.drawable.icon_front), null, Modifier.requiredSize(156.dp))
     }
 }

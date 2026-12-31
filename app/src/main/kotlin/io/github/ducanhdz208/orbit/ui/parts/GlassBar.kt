@@ -75,7 +75,7 @@ private class FromWindow(private val page: Backdrop) : Backdrop {
     }
 }
 
-/** Orbit fills the screen, so a place on the screen is the same place in its window. */
+/** Glassenger fills the screen, so a place on the screen is the same place in its window. */
 private class OnScreen(private val real: LayoutCoordinates) : LayoutCoordinates by real {
     override fun localToWindow(relativeToLocal: Offset): Offset = real.localToScreen(relativeToLocal)
     override fun localPositionOf(sourceCoordinates: LayoutCoordinates, relativeToSource: Offset): Offset = error("another window")

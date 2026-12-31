@@ -173,7 +173,7 @@ func TestCatchingUpIsNoHabit(t *testing.T) {
 	}
 }
 
-// The open chat is looked after each time its list entry changes. A thing that Facebook counts and Orbit does not store kept this going.
+// The open chat is looked after each time its list entry changes. A thing that Facebook counts and Glassenger does not store kept this going.
 func TestTheOpenChatIsNotAskedForInALoop(t *testing.T) {
 	e := open(t)
 	e.take(people())

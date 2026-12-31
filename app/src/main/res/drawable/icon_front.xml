@@ -1,11 +1,21 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- A bubble of glass: light falls in at the top left, runs along the rim and comes out again at the bottom right. -->
     <path android:pathData="M37.66,72.41A25.08,24.27 0 1,1 46.21,77.07L40.44,79.47C39.12,80.02 37.66,79.05 37.66,77.62z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="38" android:startY="32" android:endX="70" android:endY="78">
-                <item android:offset="0" android:color="#8B2CF5" />
-                <item android:offset="0.55" android:color="#C63BE0" />
-                <item android:offset="1" android:color="#FF4D9D" />
+            <gradient android:type="linear" android:startX="38" android:startY="30" android:endX="70" android:endY="80">
+                <item android:offset="0" android:color="#8CFFFFFF" />
+                <item android:offset="0.5" android:color="#40FFFFFF" />
+                <item android:offset="1" android:color="#66FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M37.66,72.41A25.08,24.27 0 1,1 46.21,77.07L40.44,79.47C39.12,80.02 37.66,79.05 37.66,77.62z" android:strokeWidth="1.3">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="38" android:startY="30" android:endX="70" android:endY="80">
+                <item android:offset="0" android:color="#FFFFFFFF" />
+                <item android:offset="0.45" android:color="#4DFFFFFF" />
+                <item android:offset="1" android:color="#D9FFFFFF" />
             </gradient>
         </aapt:attr>
     </path>

@@ -146,7 +146,7 @@ func (e *Engine) takeCall(news *events.FBCallEvent) bool {
 		e.heardOf(call, news.Timestamp)
 		e.listener.Changed("ring missed", callWord(chat, call, at))
 	default: // maybe that somebody answered on another device: the library knows of no word for it
-		e.log.Info().Str("kind", kindOfCall(news.EventType)).Msg("News of a call that Orbit does not know")
+		e.log.Info().Str("kind", kindOfCall(news.EventType)).Msg("News of a call that Glassenger does not know")
 		return true
 	}
 	words := callName(video, news.EventType == "missed" && caller != e.store.self.Load())
@@ -182,7 +182,7 @@ func (e *Engine) takeCall(news *events.FBCallEvent) bool {
 	return true
 }
 
-// noteGroupCall writes into a group that somebody has begun a call there. Orbit can't take such a call, and does not ring for it: the line in
+// noteGroupCall writes into a group that somebody has begun a call there. Glassenger can't take such a call, and does not ring for it: the line in
 // the chat is told like any message. Where a group is not to ring, it is left until the call is over.
 func (e *Engine) noteGroupCall(chat, caller int64, call string, video bool, at time.Time) bool {
 	if caller == e.store.self.Load() || e.store.callsMuted(chat) {

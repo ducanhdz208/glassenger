@@ -49,7 +49,7 @@ type piece struct {
 	Height   int64  `json:"height"`
 	Duration int64  `json:"duration"`
 	Gift     bool   `json:"gift"` // the app has no use for the file any more, so it is moved and not copied
-	Once     bool   `json:"once"` // to be looked at one time, which Orbit can't send
+	Once     bool   `json:"once"` // to be looked at one time, which Glassenger can't send
 }
 
 // MostBytes is how large a file may be in this chat.
@@ -178,7 +178,7 @@ func film(mime string) bool { return strings.HasPrefix(mime, "video/") }
 // check completes what the app did not say, and refuses what can't be sent.
 func (p *piece) check(most int64) error {
 	if p.Once { // it must not go out as one that stays
-		return errors.New("Orbit can't send photos and videos to look at once yet")
+		return errors.New("Glassenger can't send photos and videos to look at once yet")
 	}
 	info, err := os.Stat(p.File)
 	if err != nil || info.IsDir() {

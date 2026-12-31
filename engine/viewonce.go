@@ -19,7 +19,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
-// Pictures and videos that may be looked at one time. What opens one is kept apart from all other media, so that nothing else in Orbit
+// Pictures and videos that may be looked at one time. What opens one is kept apart from all other media, so that nothing else in Glassenger
 // can get at it, and is deleted as soon as the file was made. That it was looked at stays, so that neither the backup nor a message that
 // comes a second time brings it back.
 

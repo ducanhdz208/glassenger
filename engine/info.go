@@ -14,15 +14,14 @@ type Member struct {
 	Admin   bool   `json:"admin"`
 }
 
-// Info tells as JSON who is in a chat and which pictures were sent there, the latest first.
+// Info tells as JSON who is in a chat.
 func (e *Engine) Info(chat string) (string, error) {
 	id := number(chat)
 	go e.guard("faces", func() { e.lookIntoGroup(id); e.fetchFaces(id) })
 	info := struct {
-		Name    string    `json:"name"` // of the person, when the chat goes by a nickname
-		Members []Member  `json:"members"`
-		Photos  []Message `json:"photos"`
-		Invite  string    `json:"invite,omitempty"` // the link by which others can join
+		Name    string   `json:"name"` // of the person, when the chat goes by a nickname
+		Members []Member `json:"members"`
+		Invite  string   `json:"invite,omitempty"` // the link by which others can join
 	}{Members: []Member{}}
 	_ = e.store.db.QueryRow(`SELECT invite FROM orbit_chats WHERE id = ?`, id).Scan(&info.Invite)
 	_ = e.store.db.QueryRow(`SELECT name FROM orbit_people WHERE id = ?`, id).Scan(&info.Name)
@@ -52,12 +51,6 @@ func (e *Engine) Info(chat string) (string, error) {
 			_ = e.store.db.QueryRow(`SELECT name, picture FROM orbit_people WHERE id = ?`, person).Scan(&m.Name, &m.Picture)
 			info.Members = append(info.Members, m)
 		}
-	}
-	if info.Photos, err = e.store.said(id, 90, "AND m.kind = '"+kindPhoto+"' AND m.url <> ''"); err != nil {
-		return "", err
-	}
-	for i, j := 0, len(info.Photos)-1; i < j; i, j = i+1, j-1 {
-		info.Photos[i], info.Photos[j] = info.Photos[j], info.Photos[i]
 	}
 	return toJSON(info), rows.Err()
 }

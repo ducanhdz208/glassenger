@@ -60,7 +60,7 @@ class CallAudio(context: Context, private var aloud: Boolean, private val onHeld
 
     private fun work(what: () -> Unit) = worker.post { runCatching(what) }
 
-    /** A call of the phone has its own mode, which Orbit's calls and those of other apps don't use. */
+    /** A call of the phone has its own mode, which Glassenger's calls and those of other apps don't use. */
     private fun phone(mode: Int = manager.mode) {
         val busy = mode == AudioManager.MODE_IN_CALL
         if (busy == held) return

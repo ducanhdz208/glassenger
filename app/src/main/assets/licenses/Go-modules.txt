@@ -1,4 +1,4 @@
-The engine of Orbit is made with these Go modules. Where a license is named instead of printed, its text stands beside this one.
+The engine of Glassenger is made with these Go modules. Where a license is named instead of printed, its text stands beside this one.
 
 
 filippo.io/edwards25519

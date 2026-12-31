@@ -15,7 +15,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
-// How others get into a group. Of a group that is not encrypted, Facebook tells the link and whether an admin has to let people in, but Orbit
+// How others get into a group. Of a group that is not encrypted, Facebook tells the link and whether an admin has to let people in, but Glassenger
 // knows of no way to change either. An encrypted group is kept by the encrypted connection, which can tell who waits to be let in and answer
 // them. It has no link that Messenger would take: what the library makes is a link of WhatsApp.
 
@@ -30,13 +30,13 @@ type Invite struct {
 
 var (
 	errNoGroup    = errors.New("Only a group can have a link")
-	errSecretLink = errors.New("Orbit can't get or change the link of an encrypted group. Do that in Messenger.")
-	errOpenLink   = errors.New("Orbit can't turn the link on or off, or make a new one. Do that in Messenger.")
-	errOpenAsks   = errors.New("Orbit can't change who has to be let in here. Do that in Messenger.")
-	errOpenAskers = errors.New("Orbit can't answer the requests of this group. Do that in Messenger.")
+	errSecretLink = errors.New("Glassenger can't get or change the link of an encrypted group. Do that in Messenger.")
+	errOpenLink   = errors.New("Glassenger can't turn the link on or off, or make a new one. Do that in Messenger.")
+	errOpenAsks   = errors.New("Glassenger can't change who has to be let in here. Do that in Messenger.")
+	errOpenAskers = errors.New("Glassenger can't answer the requests of this group. Do that in Messenger.")
 	errNoLink     = errors.New("This group has no link. An admin can make one in Messenger.")
 	errNotALink   = errors.New("That is not a link to a group")
-	errNoJoining  = errors.New("Orbit can't join a group by its link. Open the link in Messenger, and the group appears here.")
+	errNoJoining  = errors.New("Glassenger can't join a group by its link. Open the link in Messenger, and the group appears here.")
 )
 
 // groupLine is what of the encrypted connection is asked about who gets into a group. Tests put something else in its place.
@@ -199,7 +199,7 @@ func linkCode(link string) string {
 	return code
 }
 
-// Join goes into the group of a link, and tells its ID. Orbit can only do so where the person is in it already.
+// Join goes into the group of a link, and tells its ID. Glassenger can only do so where the person is in it already.
 func (e *Engine) Join(link string) (string, error) {
 	code := linkCode(link)
 	if code == "" {

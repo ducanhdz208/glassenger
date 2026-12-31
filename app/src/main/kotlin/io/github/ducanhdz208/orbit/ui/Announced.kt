@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
 import io.github.ducanhdz208.orbit.ui.parts.LocalUnder
 import androidx.compose.runtime.CompositionLocalProvider
 
-/** What comes in above everything else while Orbit is open: a message from another chat, and once the set-up of notifications. */
+/** What comes in above everything else while Glassenger is open: a message from another chat, and once the set-up of notifications. */
 @Composable
 fun Announced(content: @Composable () -> Unit) {
     val app = LocalContext.current.orbit

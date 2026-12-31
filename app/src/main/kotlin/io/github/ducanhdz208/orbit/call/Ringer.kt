@@ -64,7 +64,7 @@ class Ringer(private val app: OrbitApp) {
     private val hearsay = Hearsay()
     private val lines = ArrayList<Line>() // the last is of the one who rings, those before still tell somebody no
     private var count = 0
-    private var talked = -TALKED // when a call of Orbit was last over
+    private var talked = -TALKED // when a call of Glassenger was last over
 
     /** Whether the process of calls is still needed for somebody who rings. */
     val holds get() = ringing != null || lines.isNotEmpty()
@@ -114,7 +114,7 @@ class Ringer(private val app: OrbitApp) {
         val importance = if (refused) NotificationManager.IMPORTANCE_NONE else NotificationManager.IMPORTANCE_HIGH
         system.createNotificationChannel(
             NotificationChannel(RINGING, "Incoming calls", importance).apply {
-                description = "Orbit rings and vibrates by itself, with the ringtone of the phone"
+                description = "Glassenger rings and vibrates by itself, with the ringtone of the phone"
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -213,7 +213,7 @@ class Ringer(private val app: OrbitApp) {
                 }
                 runCatching { app.startActivity(screen()) }
             }
-            // Somebody who allows no notifications still sees who calls while Orbit is open.
+            // Somebody who allows no notifications still sees who calls while Glassenger is open.
             if (!Bell.allowed(app)) return@launch if (app.inView) app.startActivity(screen()) else Unit
             show(callee, null, plan)
             val face = app.bell.picture(callee.picture) ?: return@launch // can take seconds

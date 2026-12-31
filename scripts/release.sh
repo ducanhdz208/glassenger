@@ -5,7 +5,7 @@
 # Set versionCode and versionName in app/build.gradle.kts first. Needs gh, JAVA_HOME, a running emulator (EMULATOR, emulator-5590
 # by default), the signing key, and ~/.android/orbit-private-words: one regular expression with what must never be public.
 set -euo pipefail
-V=$1; OLD=$2; NOTES=${3:A}; SAY=$4; APP=io.github.ducanhdz208.orbit; REPO=ducanhdz208/orbit
+V=$1; OLD=$2; NOTES=${3:A}; SAY=$4; APP=io.github.ducanhdz208.orbit; REPO=ducanhdz208/glassenger
 SDK=~/Library/Android/sdk; A=($SDK/platform-tools/adb -s ${EMULATOR:-emulator-5590}); WORDS=~/.android/orbit-private-words
 CERT=6934ae875993cfa7fdab8ba637316ab4d7c6b41bc12f78671419f361b153dd81
 stop() { echo "$1"; exit 1 }
@@ -27,18 +27,18 @@ FOUND=0; git grep --cached -naiE "$(cat $WORDS)" -- . ':!app/src/main/assets/lic
 
 (cd engine && go vet . && go test -race . && ./build.sh)
 ./gradlew -q :app:testDebugUnitTest :app:assembleRelease
-cp ~/Library/Caches/orbit-build/app/outputs/apk/release/app-release.apk $T/Orbit-$V.apk
-gh release download v$OLD --repo $REPO --pattern "Orbit-$OLD.apk" --dir $T
+cp ~/Library/Caches/orbit-build/app/outputs/apk/release/app-release.apk $T/Glassenger-$V.apk
+gh release download v$OLD --repo $REPO --pattern "*-$OLD.apk" --output $T/Glassenger-$OLD.apk
 for one in $V $OLD; do
-  $SDK/build-tools/36.0.0/apksigner verify --print-certs $T/Orbit-$one.apk > $T/certs
-  grep -q "SHA-256 digest: $CERT" $T/certs || stop "Orbit $one is not signed with the right key"
+  $SDK/build-tools/36.0.0/apksigner verify --print-certs $T/Glassenger-$one.apk > $T/certs
+  grep -q "SHA-256 digest: $CERT" $T/certs || stop "Glassenger $one is not signed with the right key"
 done
-mkdir $T/open; unzip -q $T/Orbit-$V.apk -d $T/open
+mkdir $T/open; unzip -q $T/Glassenger-$V.apk -d $T/open
 if grep -raqF "$HOME" $T/open; then stop "The app says where it was built"; fi
 
 $A uninstall $APP >/dev/null 2>&1 || true
-$A install $T/Orbit-$OLD.apk >/dev/null; $A shell am start -n $APP/$APP.MainActivity >/dev/null; sleep 2
-$A install -r $T/Orbit-$V.apk >/dev/null; $A logcat -c; $A shell am start -n $APP/$APP.MainActivity >/dev/null; sleep 3
+$A install $T/Glassenger-$OLD.apk >/dev/null; $A shell am start -n $APP/$APP.MainActivity >/dev/null; sleep 2
+$A install -r $T/Glassenger-$V.apk >/dev/null; $A logcat -c; $A shell am start -n $APP/$APP.MainActivity >/dev/null; sleep 3
 [ -n "$($A shell pidof $APP || true)" ] || stop "$V does not stay open"
 $A logcat -d > $T/log
 if grep -q 'FATAL EXC' $T/log; then stop "$V crashes"; fi
@@ -46,4 +46,4 @@ $A uninstall $APP >/dev/null
 echo "update $OLD -> $V fine"
 [ -z "${DRY:-}" ] || stop "Stopped before the commit, as asked"
 git commit -q -m "$SAY"; git push -q origin main
-gh release create v$V $T/Orbit-$V.apk --repo $REPO --target main --title "Orbit $V" --notes-file $NOTES
+gh release create v$V $T/Glassenger-$V.apk --repo $REPO --target main --title "Glassenger $V" --notes-file $NOTES

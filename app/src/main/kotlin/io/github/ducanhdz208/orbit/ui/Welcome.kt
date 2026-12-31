@@ -53,7 +53,7 @@ fun Welcome() {
                 Modifier.fillMaxWidth().padding(top = 10.dp), Type.body, palette.secondary,
             )
             Text(
-                "Orbit isn't made by Meta, and Meta doesn't support apps like it. It may ask you to confirm your account. Turn on two-factor login first.",
+                "Glassenger isn't made by Meta, and Meta doesn't support apps like it. It may ask you to confirm your account. Turn on two-factor login first.",
                 Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 20.dp), Type.subhead, palette.secondary,
             )
         }

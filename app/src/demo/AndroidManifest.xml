@@ -1,3 +1,3 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application xmlns:tools="http://schemas.android.com/tools" android:networkSecurityConfig="@xml/demo_network" android:label="Orbit demo" tools:replace="android:label" />
+    <application xmlns:tools="http://schemas.android.com/tools" android:networkSecurityConfig="@xml/demo_network" android:label="Glassenger demo" tools:replace="android:label" />
 </manifest>

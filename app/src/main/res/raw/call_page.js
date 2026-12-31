@@ -55,9 +55,9 @@
     };
   }
 
-  // Orbit rings with a sound of its own, where the call is heard. The page's files are silent, the other person never is.
+  // Glassenger rings with a sound of its own, where the call is heard. The page's files are silent, the other person never is.
   var heard = [], play = HTMLMediaElement.prototype.play;
-  // The one that goes on and on is what Messenger plays while it rings over there. Orbit plays it itself, where the call is heard.
+  // The one that goes on and on is what Messenger plays while it rings over there. Glassenger plays it itself, where the call is heard.
   var tune = '', asked = '';
   function sung(one) {
     var from = one.currentSrc || one.src;

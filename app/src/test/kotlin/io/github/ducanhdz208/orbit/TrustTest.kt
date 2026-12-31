@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** What Orbit takes from outside. Getting the first two wrong would end updates on every installed phone, so they are tried both ways. */
+/** What Glassenger takes from outside. Getting the first two wrong would end updates on every installed phone, so they are tried both ways. */
 class TrustTest {
     private val github = "https://api.github.com"
     private val trial = "http://127.0.0.1:8765"
@@ -55,7 +55,7 @@ class TrustTest {
     private fun refusal(next: Stamp, now: Stamp = installed) = Trust.refusal(now, next)
 
     @Test
-    fun `a newer Orbit of the same key goes in`() {
+    fun `a newer Glassenger of the same key goes in`() {
         assertNull(refusal(Stamp(name, 50, setOf("ours"), setOf("ours"))))
         assertNull(refusal(Stamp(name, 9999, setOf("ours"))))
         // A key that was changed the way Android allows: the new one vouches for the old one.

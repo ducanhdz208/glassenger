@@ -47,7 +47,7 @@ class Looks(private val context: Context, scope: CoroutineScope) {
             change(key) { it.copy(scene = Scene.PHOTO, photo = file.path) }
             if (!before.isNullOrEmpty()) File(before).delete()
         } catch (e: Exception) { // there are many ways for a picture to be unreadable
-            Log.w("Orbit", "Could not use that picture", e)
+            Log.w("Glassenger", "Could not use that picture", e)
         }
     }
 

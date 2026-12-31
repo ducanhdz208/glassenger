@@ -51,7 +51,7 @@ class JsonStore<T>(
         null // the first start: there is no file yet
     } catch (e: SerializationException) {
         // Not the error itself: it quotes the file, which may hold what somebody has typed.
-        Log.w("Orbit", "Unreadable ${file.baseFile.name}, starting over: ${e.javaClass.simpleName}")
+        Log.w("Glassenger", "Unreadable ${file.baseFile.name}, starting over: ${e.javaClass.simpleName}")
         null
     }
 
@@ -62,7 +62,7 @@ class JsonStore<T>(
             file.finishWrite(out)
         } catch (e: IOException) {
             file.failWrite(out)
-            Log.w("Orbit", "Could not save ${file.baseFile.name}", e)
+            Log.w("Glassenger", "Could not save ${file.baseFile.name}", e)
         }
     }
 }

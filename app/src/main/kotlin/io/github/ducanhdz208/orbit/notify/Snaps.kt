@@ -36,7 +36,7 @@ object Snaps {
     suspend fun of(context: Context, messenger: Messenger, account: String, chat: String, message: Message): Uri? = runCatching {
         val file = File(folder(context, account), "${"$chat/${message.key}".hashCode().toUInt()}.jpg")
         if (!file.exists()) {
-            // What the engine fetched is a file of Orbit's own. Any other address came from outside and may only lead there.
+            // What the engine fetched is a file of Glassenger's own. Any other address came from outside and may only lead there.
             val address = if (message.isSecret) "file://${messenger.media(chat, message.id) ?: return null}" else message.url.takeIf { Trust.mayShow(it, madeUp) } ?: return null
             val request = ImageRequest.Builder(context).data(address).size(SIDE).allowHardware(false).build()
             val whole = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap() ?: return null

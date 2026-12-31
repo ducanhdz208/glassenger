@@ -20,7 +20,7 @@ data class Reactor(val id: String, val name: String = "", val picture: String = 
 @Serializable
 data class Invite(val link: String = "", val on: Boolean = false, val asks: Boolean = false, val mayChange: Boolean = false, val problem: String = "")
 
-/** What Orbit needs on the phone, in bytes: the messages, and the pictures and files that can be fetched again. */
+/** What Glassenger needs on the phone, in bytes: the messages, and the pictures and files that can be fetched again. */
 @Immutable
 @Serializable
 data class Room(val messages: Long = 0, val files: Long = 0)

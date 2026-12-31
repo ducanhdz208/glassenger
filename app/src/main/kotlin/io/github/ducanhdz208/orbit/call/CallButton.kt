@@ -45,13 +45,13 @@ import io.github.ducanhdz208.orbit.ui.parts.pane
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** For a call that Orbit can't make: says why, before Messenger opens. */
+/** For a call that Glassenger can't make: says why, before Messenger opens. */
 fun callElsewhere(context: Context, chat: Chat) {
-    Toast.makeText(context, "Orbit can only call one person in an encrypted chat. Opening Messenger…", Toast.LENGTH_SHORT).show()
+    Toast.makeText(context, "Glassenger can only call one person in an encrypted chat. Opening Messenger…", Toast.LENGTH_SHORT).show()
     openInMessenger(context, chat)
 }
 
-/** Calls from the top of a chat. What Orbit can't do itself goes to Messenger. */
+/** Calls from the top of a chat. What Glassenger can't do itself goes to Messenger. */
 @Composable
 fun CallButton(chat: Chat, page: Backdrop) {
     val context = LocalContext.current

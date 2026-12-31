@@ -92,8 +92,8 @@ private fun LockRows() {
         }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Text("Lock Orbit", Modifier.weight(1f))
-        LiquidToggle({ asking ?: settings.lock }, ::turn, rememberCardBackdrop(), Modifier.semantics { contentDescription = "Lock Orbit" })
+        Text("Lock Glassenger", Modifier.weight(1f))
+        LiquidToggle({ asking ?: settings.lock }, ::turn, rememberCardBackdrop(), Modifier.semantics { contentDescription = "Lock Glassenger" })
     }
     Text(
         "Your fingerprint, face or screen lock opens the app. Calls still ring and can be answered.",

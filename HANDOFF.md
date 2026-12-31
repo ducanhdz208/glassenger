@@ -1,6 +1,6 @@
-# Orbit: state of the work, for whoever goes on with it
+# Glassenger: state of the work, for whoever goes on with it
 
-As of 1.10.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.11.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,16 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.11.0
+
+- **Orbit is called Glassenger now.** Only what people see has changed, and the address of the repository. The package stays `io.github.ducanhdz208.orbit`, as do the key, the tables, `OrbitApp` and `Theme.Orbit`:
+  with another package Android would take it for another app, without updates and without the login. Below, "Orbit" is the same app.
+- **Up to 1.10.1 installed apps ask at the old address** (`/repos/ducanhdz208/orbit/`), and GitHub sends them on. So nobody may ever make a new repository called `orbit` in that account: it would end their updates.
+- **A kind of message carries the name** (`kindOther`) and stands in the database, so `tidyOnce` renames it there once.
+- **Chat info** is set smaller (`Type.subhead` for its rows, `LARGE_ORB` 96 dp). Its photos are gone, also from `Info` in the engine, which read up to 90 of them each time a chat was opened.
+- **Restricting somebody** is not offered: no request for it is known. `asideRestricted` only shows who was restricted in Messenger.
+- **Icon**: the bubble is glass on the colours that were in it before (`icon_front.xml`, `icon_ground.xml`).
 
 ## New in 1.10.1
 

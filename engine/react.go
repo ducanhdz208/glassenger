@@ -35,7 +35,7 @@ type Reaction struct {
 // normalizeEmoji writes an emoji in the one full form, with which it shows in colour and counts as the same however it came. Messenger's
 // own heart, for one, comes without the invisible sign that asks for colour.
 func normalizeEmoji(emoji string) string {
-	if emoji == "\u2665" || emoji == "\u2665\uFE0F" { // the other heart, which Orbit has always counted with the red one
+	if emoji == "\u2665" || emoji == "\u2665\uFE0F" { // the other heart, which Glassenger has always counted with the red one
 		emoji = "\u2764"
 	}
 	return variationselector.FullyQualify(emoji)

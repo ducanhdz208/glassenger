@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// How much of the phone Orbit takes, and giving back what can be had again.
+// How much of the phone Glassenger takes, and giving back what can be had again.
 
 // Space is what is stored, in bytes: the messages, and the pictures and files that can be fetched again.
 type Space struct {

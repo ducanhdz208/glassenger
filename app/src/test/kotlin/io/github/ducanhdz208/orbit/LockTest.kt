@@ -41,7 +41,7 @@ class LockTest {
     }
 
     @Test
-    fun `what Orbit opened itself does not lock it, but not for more than ten minutes`() {
+    fun `what Glassenger opened itself does not lock it, but not for more than ten minutes`() {
         assertFalse(open().apply { errand() }.away(9 * minute, 0))
         assertTrue(open().apply { errand() }.away(10 * minute, 0))
         // Somebody who chose an hour does not get less for having taken a picture.

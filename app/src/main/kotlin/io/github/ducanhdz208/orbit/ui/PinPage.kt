@@ -122,7 +122,7 @@ fun PinPage(shown: Boolean, onClose: () -> Unit) {
         ) {
             Text("Unlock old messages", style = Type.largeTitle)
             Text(
-                "Enter the 6-digit PIN you chose in Messenger for your encrypted chats. Orbit uses it once and doesn't keep it.",
+                "Enter the 6-digit PIN you chose in Messenger for your encrypted chats. Glassenger uses it once and doesn't keep it.",
                 style = Type.body, color = palette.secondary,
             )
             Spacer(Modifier.height(12.dp))

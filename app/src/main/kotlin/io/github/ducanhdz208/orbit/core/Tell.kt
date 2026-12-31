@@ -10,8 +10,8 @@ data class Tell(
     val words: Boolean = true, // or only who has written
     val reactions: Boolean = true,
     val mentions: Boolean = true, // in groups that are muted
-    val soft: Boolean = true, // a quiet sound while Orbit itself is open
-    val own: Boolean = false, // Orbit plays the sound where the phone does not
+    val soft: Boolean = true, // a quiet sound while Glassenger itself is open
+    val own: Boolean = false, // Glassenger plays the sound where the phone does not
     val asked: Boolean = false, // the set-up was shown once by itself
     val looked: Set<Step> = emptySet(), // pages of the phone that were opened, for what no app can read
     val bubbles: Boolean = true, // a chat can float above other apps, where the phone offers that
@@ -90,7 +90,7 @@ enum class Step { ALLOWED, STAYING, SEEN, AUTOSTART, CALLS, OVERLAY }
 /** How the phone stands to notifications, as far as an app can read it. */
 data class Phone(
     val maker: Maker = Maker.OTHER,
-    val on: Boolean = false, // in Orbit
+    val on: Boolean = false, // in Glassenger
     val allowed: Boolean = false,
     val stays: Boolean = false, // while the phone sleeps
     val pops: Boolean = true,
@@ -149,7 +149,7 @@ object Sound {
     }
 
     /**
-     * Whether Orbit steps in for the phone. Only if the person wants it, if the category is meant to be heard, and if the phone was
+     * Whether Glassenger steps in for the phone. Only if the person wants it, if the category is meant to be heard, and if the phone was
      * listened to and stayed silent: two sounds at once would be worse than none.
      */
     fun own(tell: Tell, phone: Phone, heard: Boolean, quiet: Quiet): Noise = if (!tell.own || heard || !phone.sounds) Noise.NOTHING else fit(quiet)

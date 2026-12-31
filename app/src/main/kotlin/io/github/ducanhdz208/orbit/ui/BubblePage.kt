@@ -80,8 +80,8 @@ private fun Alone(seat: Seat, id: String, onFull: () -> Unit) {
     val showGallery = remember(gallery) { gallery::open }
     Crossfade(if (loggedIn == false) false else chats?.let { true }, Modifier.fillMaxSize(), tween(200), "bubble") { known ->
         when (known) {
-            null -> Unit // a moment, after Android had ended Orbit
-            false -> Elsewhere("You are signed out.", "Open Orbit", onFull)
+            null -> Unit // a moment, after Android had ended Glassenger
+            false -> Elsewhere("You are signed out.", "Open Glassenger", onFull)
             true -> {
                 val chat = chats?.firstOrNull { it.id == id } ?: friends.firstOrNull { it.id == id }?.let(Crowd::asChat) ?: away ?: Chat(id)
                 CompositionLocalProvider(LocalUnlock provides onFull, LocalNotes provides { _ -> onFull() }, LocalGallery provides showGallery, LocalOpenPhotoKey provides gallery.hiddenKey) {

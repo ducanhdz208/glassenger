@@ -63,4 +63,4 @@ fun Travelling(hero: Hero, chat: Chat) {
     )
 }
 
-val LARGE_ORB = 112.dp
+val LARGE_ORB = 96.dp

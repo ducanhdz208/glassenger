@@ -24,7 +24,7 @@ const changes = `CREATE TABLE IF NOT EXISTS orbit_changes (chat INTEGER NOT NULL
 // errNotTheirs is no trouble with the storage: the message was not from the one who wanted to change it.
 var errNotTheirs = errors.New("the message is from somebody else")
 
-// reserved tells whether an ID is of a form that only Facebook and Orbit give out. The ID of an encrypted message is a number that its
+// reserved tells whether an ID is of a form that only Facebook and Glassenger give out. The ID of an encrypted message is a number that its
 // sender chooses. With one of these forms it could take the place of a message of the normal chat (mid.), of one on its way (local:), of a
 // call (call:), of a note about a key (key:), or of what belongs to another message (#).
 func reserved(id string) bool {

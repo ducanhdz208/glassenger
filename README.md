@@ -1,10 +1,10 @@
-# Orbit
+# Glassenger
 
-A native Android app for your Facebook Messenger chats. The chat list is laid out as you know it, and a second
-page lets your people float around you, whoever wrote last the closest.
+A native Android app for your Facebook Messenger chats. The chat list is laid out as you know it, and everything
+is made of liquid glass. Until version 1.10.1 it was called Orbit.
 Android 13 or newer, 64-bit ARM.
 
-Orbit is not made by Meta, and Meta does not support apps like it: an account may be locked until its owner passes a check.
+Glassenger is not made by Meta, and Meta does not support apps like it: an account may be locked until its owner passes a check.
 
 ## How it works
 
@@ -12,19 +12,19 @@ Orbit is not made by Meta, and Meta does not support apps like it: an account ma
   [whatsmeow](https://github.com/tulir/whatsmeow), and keeps chats, messages and keys in a database on the phone.
 - `app/` (Kotlin, Compose) shows what the engine has stored. The glass is
   [Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) by Kyant.
-- You log in on Facebook's own page, once. Orbit keeps the session, encrypted with a key of the phone, and never sees the password.
-- There is no server of Orbit's own.
+- You log in on Facebook's own page, once. Glassenger keeps the session, encrypted with a key of the phone, and never sees the password.
+- There is no server of Glassenger's own.
 
 It reads, sends and receives text and photos in normal and encrypted chats, with replies, mentions, reactions, editing,
 unsending and forwarding. It plays voice messages, wears the themes of Messenger, and shows who is active and who is typing, and the notes of friends and your own. Stickers, GIFs, polls and pinned messages are there too, photos can be edited before they are sent, and an app lock keeps others out. Groups can be made and managed, and a search finds messages as well. Other kinds of messages appear by name. Calls to one person in an
-encrypted chat run on Facebook's own call page, below a screen of Orbit's, and video calls go on in a small window above other apps; others open the official Messenger app. Muting and the emoji of a chat are shared with Messenger, and its color is taken from there; themes, backgrounds
+encrypted chat run on Facebook's own call page, below a screen of Glassenger's, and video calls go on in a small window above other apps; others open the official Messenger app. Muting and the emoji of a chat are shared with Messenger, and its color is taken from there; themes, backgrounds
 and pins are kept on the phone.
 
-Notifications are off until you switch them on. There is no server that could wake the phone, so Orbit then stays connected in
+Notifications are off until you switch them on. There is no server that could wake the phone, so Glassenger then stays connected in
 the background, without showing you as active.
 
 Old encrypted messages come from Messenger's own backup. It is locked with the PIN of six digits that you chose in Messenger;
-Orbit uses the PIN once and does not store it. Several accounts can be used side by side, each with its own chats, keys and login.
+Glassenger uses the PIN once and does not store it. Several accounts can be used side by side, each with its own chats, keys and login.
 
 ## Build
 

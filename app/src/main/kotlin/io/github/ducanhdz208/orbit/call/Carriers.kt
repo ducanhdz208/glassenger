@@ -20,7 +20,7 @@ interface CallCarrier {
     fun refuse(done: () -> Unit)
     fun camera(allowed: Boolean)
     fun flip()
-    /** How much at the top and at the bottom Orbit draws over, in dp. */
+    /** How much at the top and at the bottom Glassenger draws over, in dp. */
     fun edges(top: Int, bottom: Int)
     /** Only the middle of the page is seen, in a small window that is [part] times as high as wide. 0 is all of it again. */
     fun part(part: Float) = Unit

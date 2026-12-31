@@ -100,7 +100,7 @@ class LineSound(context: Context) {
         worker.execute { if (!sing()) sound(true, Tones.samples(Tones.RINGBACK, Tones.RINGING)) }
     }
 
-    /** The page's own ringing, as Messenger has it. It takes the place of Orbit's at once, and comes first from the next call on. */
+    /** The page's own ringing, as Messenger has it. It takes the place of Glassenger's at once, and comes first from the next call on. */
     fun learn(sound: ByteArray) {
         if (!ended) worker.execute {
             val new = runCatching { tune.length() != sound.size.toLong() || !tune.readBytes().contentEquals(sound) }.getOrDefault(true)
@@ -137,7 +137,7 @@ class LineSound(context: Context) {
 
     private var waited = false
 
-    /** Nothing of Orbit's own is played into a call of the phone, and what rang over there is heard again after it. */
+    /** Nothing of Glassenger's own is played into a call of the phone, and what rang over there is heard again after it. */
     fun hold(on: Boolean) {
         if (on) {
             waited = rings

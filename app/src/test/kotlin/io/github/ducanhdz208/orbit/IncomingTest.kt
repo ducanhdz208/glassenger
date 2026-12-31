@@ -11,7 +11,7 @@ class IncomingTest {
     private val own = "io.github.ducanhdz208.orbit"
 
     @Test
-    fun `takes only content of others, never paths or anything of Orbit's own`() {
+    fun `takes only content of others, never paths or anything of Glassenger's own`() {
         assertTrue(mayTake("content", "media", own))
         assertTrue(mayTake("content", "com.example.files", own))
         assertTrue(mayTake("content", "10@media", own))

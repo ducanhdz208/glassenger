@@ -149,13 +149,13 @@ fun NotificationCard() {
             // Only there once a test has shown that it is needed, or it would ring twice on every other phone.
             if (tell.own) {
                 Rule()
-                Switch("Orbit plays the sound itself", true) { change { it.copy(own = false) } }
+                Switch("Glassenger plays the sound itself", true) { change { it.copy(own = false) } }
             }
         }
         Rule()
-        Switch("Soft sound while Orbit is open", tell.soft) { on -> change { it.copy(soft = on) } }
+        Switch("Soft sound while Glassenger is open", tell.soft) { on -> change { it.copy(soft = on) } }
         Text(
-            if (settings.notify) "Orbit stays connected for this and uses a little more battery. Others don't see you as active meanwhile." else "Orbit would stay connected for this and use a little more battery.",
+            if (settings.notify) "Glassenger stays connected for this and uses a little more battery. Others don't see you as active meanwhile." else "Glassenger would stay connected for this and use a little more battery.",
             Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp, top = 2.dp), Type.footnote, palette.secondary,
         )
     }
@@ -217,7 +217,7 @@ private fun Floating(on: Boolean, change: (Boolean) -> Unit) {
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text("Allow bubbles on this phone")
-                        Text(if (missing) "Your phone may not offer bubbles." else "They are switched off for Orbit.", Modifier.padding(top = 1.dp), Type.footnote, palette.secondary)
+                        Text(if (missing) "Your phone may not offer bubbles." else "They are switched off for Glassenger.", Modifier.padding(top = 1.dp), Type.footnote, palette.secondary)
                     }
                     Icon(Icons.Forward, null, size = 14.dp, color = palette.faint)
                 }
@@ -300,7 +300,7 @@ private fun Preview() {
         }.shadow(16.dp, RoundedRectangle(24.dp)).clip(RoundedRectangle(24.dp)).background(if (palette.dark) palette.pressed else palette.ground).padding(horizontal = 14.dp, vertical = 12.dp).clearAndSetSemantics {},
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
-        Orb(remember { Chat("204", "Orbit") }, 40.dp)
+        Orb(remember { Chat("204", "Glassenger") }, 40.dp)
         Column(Modifier.weight(1f)) {
             Text("Somebody you like", style = Type.subheadStrong, maxLines = 1)
             Text("are you up?", style = Type.subhead, color = palette.secondary, maxLines = 1)
@@ -340,21 +340,21 @@ private fun saysOf(step: Step, mark: Mark, phone: Phone): Pair<String, String> {
     val hidden = if (mark == Mark.LOOKED) "You have looked at this. $maker doesn't tell apps whether it is on." else "$maker doesn't tell apps whether this is on."
     val off = Setup.off(phone)
     return when (step) {
-        Step.ALLOWED -> if (mark == Mark.DONE) "Notifications are on" to "Orbit may show new messages." else "Turn on notifications" to "Android asks once whether Orbit may show them."
-        Step.STAYING -> "Stay connected" to if (mark == Mark.DONE) "Orbit keeps its connection while the phone sleeps." else "No server can wake Orbit, so Android has to let it stay awake."
+        Step.ALLOWED -> if (mark == Mark.DONE) "Notifications are on" to "Glassenger may show new messages." else "Turn on notifications" to "Android asks once whether Glassenger may show them."
+        Step.STAYING -> "Stay connected" to if (mark == Mark.DONE) "Glassenger keeps its connection while the phone sleeps." else "No server can wake Glassenger, so Android has to let it stay awake."
         Step.SEEN -> when {
             off.isNotEmpty() -> "Banner, sound and lock screen" to "Android has ${list(off)} switched off for messages."
             mark == Mark.DONE -> "Banner, sound and lock screen" to "Messages pop up, sound, vibrate and show on the locked screen."
             else -> "Banner, sound and lock screen" to "Turn on ${phone.maker.switches}, there and under Messages. $hidden"
         }
-        Step.AUTOSTART -> if (phone.maker.switches.isEmpty()) "Don't put Orbit to sleep" to "Add Orbit to the apps that never sleep. $hidden"
-        else "Start by itself" to "Find Orbit in the list and let it start in the background, or it may be closed. $hidden"
+        Step.AUTOSTART -> if (phone.maker.switches.isEmpty()) "Don't put Glassenger to sleep" to "Add Glassenger to the apps that never sleep. $hidden"
+        else "Start by itself" to "Find Glassenger in the list and let it start in the background, or it may be closed. $hidden"
         // A place for whatever else a call needs to ring.
         Step.CALLS -> "Calls on the locked screen" to if (mark == Mark.DONE) {
             if (phone.maker.switches.isEmpty()) "A call may light up the screen."
             else "Android allows full screen calls. On $maker, also turn on Display on lock screen & Background pop-up in App permissions if calls don't appear."
         } else "Allow full screen notifications, or a call only shows as a banner."
-        Step.OVERLAY -> "Display over other apps" to if (mark == Mark.DONE) "Incoming calls can appear over other apps and the lock screen." else if (phone.maker == io.github.ducanhdz208.orbit.core.Maker.VIVO) "Find Orbit and turn on Display over other apps (vivo may label this Floating window) so incoming calls appear over other apps and the lock screen." else "Allow this so incoming calls show immediately even when the screen is locked or another app is open."
+        Step.OVERLAY -> "Display over other apps" to if (mark == Mark.DONE) "Incoming calls can appear over other apps and the lock screen." else if (phone.maker == io.github.ducanhdz208.orbit.core.Maker.VIVO) "Find Glassenger and turn on Display over other apps (vivo may label this Floating window) so incoming calls appear over other apps and the lock screen." else "Allow this so incoming calls show immediately even when the screen is locked or another app is open."
     }
 }
 
@@ -375,7 +375,7 @@ private fun Trial(tell: Tell) {
         result = null
         silent = false
         left = WAIT
-        // The test goes on when the sheet does not: the person is to leave Orbit now.
+        // The test goes on when the sheet does not: the person is to leave Glassenger now.
         val done = app.scope.launch {
             delay(WAIT * 1000L)
             val heard = app.bell.test()
@@ -402,7 +402,7 @@ private fun Trial(tell: Tell) {
             Modifier.fillMaxWidth().clip(RoundedRectangle(22.dp)).background(palette.fill).heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Let Orbit play the sound itself")
+                Text("Let Glassenger play the sound itself")
                 Text("Only when the phone stays silent. It keeps to silent mode, Do Not Disturb and calls.", style = Type.footnote, color = palette.secondary)
             }
             LiquidToggle({ tell.own }, { on -> app.settings.update { it.copy(tell = it.tell.copy(own = on)) } }, rememberCardBackdrop())

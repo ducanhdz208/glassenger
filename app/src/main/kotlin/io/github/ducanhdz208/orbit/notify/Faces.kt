@@ -34,7 +34,7 @@ object Faces {
         return Bitmap.createScaledBitmap(Bitmap.createBitmap(whole, (whole.width - side) / 2, (whole.height - side) / 2, side, side), SIZE, SIZE, true)
     }
 
-    /** Round, as people are everywhere in Orbit. */
+    /** Round, as people are everywhere in Glassenger. */
     fun round(square: Bitmap): Bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888).also { round ->
         val middle = SIZE / 2f
         Canvas(round).drawCircle(middle, middle, middle, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = BitmapShader(square, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) })

@@ -275,7 +275,7 @@ fun PhotoPanelView(
             val list = photos
             val may = wanted.any(context::has)
             if (list?.isEmpty() == true) Text(
-                if (may) "No photos here" else "Orbit may not see your photos. You can still choose them with the buttons above.",
+                if (may) "No photos here" else "Glassenger may not see your photos. You can still choose them with the buttons above.",
                 Modifier.fillMaxWidth().padding(28.dp), Type.subhead, palette.secondary, TextAlign.Center,
             )
             LazyVerticalGrid(
@@ -364,7 +364,7 @@ private val thumbnails = object : LruCache<Uri, Bitmap>(24 * 1024) {
 /** A photo of the phone, or with [millis] a video of that length. */
 private data class Shot(val uri: Uri, val millis: Long? = null)
 
-/** The photos and videos of the phone that Orbit may see, the newest first. */
+/** The photos and videos of the phone that Glassenger may see, the newest first. */
 private fun latest(context: Context): List<Shot> {
     val images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     val videos = MediaStore.Video.Media.EXTERNAL_CONTENT_URI

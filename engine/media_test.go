@@ -88,7 +88,7 @@ func TestSeveralPhotosInOneMessage(t *testing.T) {
 	}
 }
 
-func TestInfoShowsPeopleAndPhotos(t *testing.T) {
+func TestInfoShowsPeople(t *testing.T) {
 	e := open(t)
 	e.take(people())
 	e.take(&table.LSTable{
@@ -103,16 +103,12 @@ func TestInfoShowsPeopleAndPhotos(t *testing.T) {
 	text, err := e.Info("900")
 	var info struct {
 		Members []Member
-		Photos  []Message
 	}
 	if err != nil || json.Unmarshal([]byte(text), &info) != nil {
 		t.Fatal(text, err)
 	}
 	if len(info.Members) != 3 || !info.Members[0].Me || info.Members[2].Nick != "Captain" && info.Members[1].Nick != "Captain" {
 		t.Errorf("%+v", info.Members)
-	}
-	if len(info.Photos) != 2 || info.Photos[0].ID != "3" {
-		t.Errorf("the latest photo comes first: %+v", info.Photos)
 	}
 	if c := chats(t, e); c[0].Emoji != "🚌" {
 		t.Errorf("%+v", c)

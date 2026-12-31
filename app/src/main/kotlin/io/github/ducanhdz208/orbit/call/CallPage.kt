@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.security.SecureRandom
 
 /**
- * Facebook's own call page, which carries a call behind Orbit's screen: its address, the scripts that read it and work its
+ * Facebook's own call page, which carries a call behind Glassenger's screen: its address, the scripts that read it and work its
  * buttons, and what a reading means. The page sets up, encrypts and ends the call. It is asked for in English, because its
  * buttons are known by their labels only.
  *
@@ -381,7 +381,7 @@ object CallPage {
         return MISHAPS.firstOrNull { message.contains(it, ignoreCase = true) }
     }
 
-    /** Why a call is over, where Orbit makes a difference between them. */
+    /** Why a call is over, where Glassenger makes a difference between them. */
     const val OVER = "Call ended"
     const val UNHEARD = "No answer"
     const val DECLINED = "Call declined"
@@ -391,7 +391,7 @@ object CallPage {
     const val UNSTARTED = "The call could not be started"
     const val CHECK = "Facebook wants you to log in again"
     const val REFUSED = "Facebook did not start the call"
-    const val DEAF = "Orbit needs the microphone for calls"
+    const val DEAF = "Glassenger needs the microphone for calls"
     const val SHUT = "$DEAF. You can allow it in the phone's settings"
 
     /** How a call ended, in words, and whether the screen goes at once: there is nothing to read or to decide. */

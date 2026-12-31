@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
-// Nothing in Orbit is suddenly there or suddenly gone: it grows out of what was touched and goes back into it.
+// Nothing in Glassenger is suddenly there or suddenly gone: it grows out of what was touched and goes back into it.
 
 /** Something small beside what was touched. It stays until it has gone back, and a tap can turn it around at any moment. */
 @Composable

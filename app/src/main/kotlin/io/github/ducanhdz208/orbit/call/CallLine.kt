@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * A call that goes on, as the rest of Orbit knows it. [since] is when the other one came, or 0, and [floats] whether a small window shows it.
+ * A call that goes on, as the rest of Glassenger knows it. [since] is when the other one came, or 0, and [floats] whether a small window shows it.
  * [asked] is when somebody called or answered here.
  */
 data class Running(

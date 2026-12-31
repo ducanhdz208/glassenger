@@ -319,9 +319,9 @@ fun Trouble(modifier: Modifier = Modifier) {
     val (title, text, action) = when (link.state) {
         Link.LOGIN -> Triple("Facebook signed you out", "Log in again to go on. Your chats stay on this phone.", "Log in")
         Link.CHECK -> Triple(
-            "Facebook wants to check that it's you", "Open Facebook, answer its questions, then come back. Orbit waits and doesn't try again by itself.", "Open Facebook",
+            "Facebook wants to check that it's you", "Open Facebook, answer its questions, then come back. Glassenger waits and doesn't try again by itself.", "Open Facebook",
         )
-        Link.ERROR -> Triple("Orbit can't connect", link.detail.ifEmpty { "Facebook gave an answer that Orbit doesn't understand." }, "Try again")
+        Link.ERROR -> Triple("Glassenger can't connect", link.detail.ifEmpty { "Facebook gave an answer that Glassenger doesn't understand." }, "Try again")
         else -> return
     }
     Card(modifier) {

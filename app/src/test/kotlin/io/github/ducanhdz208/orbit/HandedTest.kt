@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
 
-/** What Orbit can hand to other apps: these folders of its cache, and never the whole of it. A new one has to be named here as well. */
+/** What Glassenger can hand to other apps: these folders of its cache, and never the whole of it. A new one has to be named here as well. */
 class HandedTest {
     @Test
     fun `only folders of their own are handed out`() {

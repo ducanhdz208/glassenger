@@ -15,7 +15,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
-// Whatever Messenger shows as a card: posts, reels, places, calls. Orbit shows its words, its picture and where it leads.
+// Whatever Messenger shows as a card: posts, reels, places, calls. Glassenger shows its words, its picture and where it leads.
 
 const unknownCard = "Shared something"
 

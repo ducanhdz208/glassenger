@@ -22,7 +22,7 @@ class SightTest {
         assertEquals(Tells.NOTHING, bubble.tells(DAD))
         assertEquals("there is no page for a banner", Tells.NOTIFICATION, bubble.tells(MAI))
         assertEquals("the same chat of another account is another chat", Tells.NOTIFICATION, bubble.tells(DAD_OF_THE_OTHER_ACCOUNT))
-        // Orbit may lie beneath with a chat of its own. A banner there would be hidden by the bubble.
+        // Glassenger may lie beneath with a chat of its own. A banner there would be hidden by the bubble.
         val both = Sight(pages = true, page = MAI, bubbles = setOf(DAD))
         assertEquals(Tells.NOTHING, both.tells(MAI))
         assertEquals(Tells.NOTHING, both.tells(DAD))
@@ -49,7 +49,7 @@ class SightTest {
         val left = there.left()
         assertEquals(Tells.NOTIFICATION, left.sight(MAI).tells(DAD))
         assertEquals("nobody reads the chat that was open", Tells.NOTIFICATION, left.sight(MAI).tells(MAI))
-        // From one page of Orbit to another the second may come before the first has gone, or after it.
+        // From one page of Glassenger to another the second may come before the first has gone, or after it.
         assertTrue(there.came().left().sight(null).there)
         assertTrue(there.left().came().sight(null).there)
         assertFalse("never less than none", Front().left().left().came().left().sight(null).there)

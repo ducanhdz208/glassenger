@@ -47,7 +47,7 @@ object Floating {
 
 /**
  * Holds the page of a call. In the small window the page keeps the size that it had and is only drawn smaller: a page as wide as a thumb would lay
- * itself out anew, without the buttons that Orbit presses. The window shows the middle of it, as Android does while the window moves, so that nothing
+ * itself out anew, without the buttons that Glassenger presses. The window shows the middle of it, as Android does while the window moves, so that nothing
  * jumps. [onPart] hears how high the window is for its width, or 0 for the whole screen, for the page to fit its pictures into that.
  */
 @SuppressLint("ViewConstructor")

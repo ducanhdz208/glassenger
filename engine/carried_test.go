@@ -96,7 +96,7 @@ func TestLoudness(t *testing.T) {
 	}
 }
 
-// What goes into an encrypted chat has to be understood by those who read it as Orbit does.
+// What goes into an encrypted chat has to be understood by those who read it as Glassenger does.
 func TestWhatIsSentEncryptedCanBeOpened(t *testing.T) {
 	up := whatsmeow.UploadResponse{DirectPath: "/v/a", ObjectID: "9", MediaKey: []byte{1}, FileSHA256: []byte{2}, FileEncSHA256: []byte{3}, StreamingSidecar: []byte{4}}
 	poster := whatsmeow.UploadResponse{DirectPath: "/v/p", ObjectID: "8", MediaKey: []byte{5}, FileSHA256: []byte{6}, FileEncSHA256: []byte{7}}

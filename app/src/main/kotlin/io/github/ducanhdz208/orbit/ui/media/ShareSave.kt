@@ -29,9 +29,9 @@ suspend fun saveMediaToDevice(context: Context, address: String, mime: String, d
         runCatching {
             val resolver = context.contentResolver
             val (collection, relPath) = when {
-                cleanMime.startsWith("image/") -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_PICTURES}/Orbit"
-                cleanMime.startsWith("video/") -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_MOVIES}/Orbit"
-                else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_DOWNLOADS}/Orbit"
+                cleanMime.startsWith("image/") -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_PICTURES}/Glassenger"
+                cleanMime.startsWith("video/") -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_MOVIES}/Glassenger"
+                else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI to "${Environment.DIRECTORY_DOWNLOADS}/Glassenger"
             }
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -77,7 +77,7 @@ suspend fun shareMedia(context: Context, address: String, mime: String, displayN
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            // A name that Orbit made up has no say in it.
+            // A name that Glassenger made up has no say in it.
             type = Measure.type(if (displayName.isBlank()) "" else file.name, cleanMime, MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -91,7 +91,7 @@ suspend fun shareMedia(context: Context, address: String, mime: String, displayN
 }
 
 /**
- * What is saved or shared: a file that Orbit keeps of pictures and files, see [Reach.mayRead], or one from the web by https. A content:// address
+ * What is saved or shared: a file that Glassenger keeps of pictures and files, see [Reach.mayRead], or one from the web by https. A content:// address
  * is only read where somebody has [chosen] that picture on this phone and it is in no chat yet: a message has no business naming one.
  */
 private fun openAddressStream(context: Context, address: String, chosen: Boolean): InputStream? = when {

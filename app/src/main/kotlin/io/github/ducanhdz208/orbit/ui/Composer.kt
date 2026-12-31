@@ -158,7 +158,7 @@ internal fun Composer(
     }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    // Orbit's own camera, see CameraSheet. It films when its button is held.
+    // Glassenger's own camera, see CameraSheet. It films when its button is held.
     fun openCamera() {
         if (pictures.size >= MOST_PICTURES) {
             Toast.makeText(context, "You can attach up to $MOST_PICTURES photos", Toast.LENGTH_SHORT).show()
@@ -344,7 +344,7 @@ internal fun Composer(
                                     // Stickers, GIFs and pictures of the keyboard, or what was copied.
                                     if (editing != null) given else given.consume { item ->
                                         val uri = item.uri ?: return@consume false
-                                        // What was copied may name a file that Orbit hands out itself, which only another app could have put there.
+                                        // What was copied may name a file that Glassenger hands out itself, which only another app could have put there.
                                         if (!mayTake(context, uri)) return@consume false
                                         val kind = context.contentResolver.getType(uri).orEmpty()
                                         if (!kind.startsWith("image/")) return@consume false

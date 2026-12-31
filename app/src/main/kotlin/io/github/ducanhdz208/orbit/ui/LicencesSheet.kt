@@ -48,7 +48,7 @@ import kotlinx.coroutines.withContext
 
 /** The licence texts that lie in assets/licenses, and what stands under each. */
 private enum class Licence(val file: String, val title: String, val covers: String) {
-    AGPL("AGPL-3.0.txt", "GNU Affero General Public License 3.0", "Orbit itself, and mautrix-meta on which it stands"),
+    AGPL("AGPL-3.0.txt", "GNU Affero General Public License 3.0", "Glassenger itself, and mautrix-meta on which it stands"),
     GO("Go-modules.txt", "Go modules", "Everything the engine is made with, one after the other"),
     MPL("MPL-2.0.txt", "Mozilla Public License 2.0", "whatsmeow and mautrix"),
     GPL("GPL-3.0.txt", "GNU General Public License 3.0", "libsignal, the encryption"),
@@ -56,7 +56,7 @@ private enum class Licence(val file: String, val title: String, val covers: Stri
     INTER("Inter-OFL.txt", "SIL Open Font License 1.1", "The Inter typeface"),
 }
 
-/** What Orbit is made of, and on which terms. */
+/** What Glassenger is made of, and on which terms. */
 @Composable
 internal fun LicencesSheet(shown: Boolean, onClose: () -> Unit) = SheetOver(shown, onClose, stretches = true) {
     val context = LocalContext.current

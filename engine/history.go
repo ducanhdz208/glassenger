@@ -546,7 +546,7 @@ func (e *Engine) NoPicture(chat, why string) {
 	})
 }
 
-// Pin keeps a chat at the top of the list, in Orbit only.
+// Pin keeps a chat at the top of the list, in Glassenger only.
 func (e *Engine) Pin(chat string, on bool) error {
 	if err := e.store.pin(number(chat), on); err != nil {
 		return err

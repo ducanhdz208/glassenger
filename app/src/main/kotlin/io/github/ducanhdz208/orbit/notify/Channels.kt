@@ -12,7 +12,7 @@ import io.github.ducanhdz208.orbit.core.Maker
 import io.github.ducanhdz208.orbit.core.Phone
 
 /**
- * The categories that Android shows for Orbit. Once a category is there, only the person can change how it sounds and where it
+ * The categories that Android shows for Glassenger. Once a category is there, only the person can change how it sounds and where it
  * appears. So one that was made differently needs another name.
  */
 object Channels {
@@ -42,7 +42,7 @@ object Channels {
         )
         system.createNotificationChannel(
             NotificationChannel(CONNECTION, "Connection", NotificationManager.IMPORTANCE_MIN).apply {
-                description = "Android shows this while Orbit waits for messages. It can be hidden here."
+                description = "Android shows this while Glassenger waits for messages. It can be hidden here."
                 setShowBadge(false)
             },
         )

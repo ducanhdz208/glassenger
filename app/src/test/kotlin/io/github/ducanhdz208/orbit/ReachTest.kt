@@ -23,7 +23,7 @@ class ReachTest {
     private fun may(file: File, more: File? = null) = Reach.mayRead(file, engines, cache, more)
 
     @Test
-    fun `only the engine's pictures and what Orbit made leave the phone`() {
+    fun `only the engine's pictures and what Glassenger made leave the phone`() {
         assertTrue(may(file("no_backup/engine/pictures/abc.whole")))
         assertTrue(may(file("no_backup/engine-2/pictures/face-1")))
         assertTrue(may(file("cache/outgoing-edit-1.jpg")))

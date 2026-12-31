@@ -5,7 +5,7 @@ import java.net.URL
 /** An installed app, or a file that wants to take its place. [signers] sign it now, [history] has those of before as well. */
 data class Stamp(val name: String, val code: Long, val signers: Set<String> = emptySet(), val history: Set<String> = emptySet())
 
-/** What Orbit takes from outside: where a new version may come from, which file may replace it, and what may be opened as a picture. */
+/** What Glassenger takes from outside: where a new version may come from, which file may replace it, and what may be opened as a picture. */
 object Trust {
 
     private val HOST = Regex("[a-z0-9.-]+")
@@ -13,7 +13,7 @@ object Trust {
     /**
      * Whether a new version may be fetched from [address], or from where that sends on to. GitHub keeps its downloads on hosts of its
      * own under githubusercontent.com and has moved them before, so any of those will do: a list of today's would leave every
-     * installed Orbit without updates on the day it changes. [server] is where releases are looked for, which the trial build has on
+     * installed Glassenger without updates on the day it changes. [server] is where releases are looked for, which the trial build has on
      * the computer.
      */
     fun mayLoad(address: String, server: String): Boolean {

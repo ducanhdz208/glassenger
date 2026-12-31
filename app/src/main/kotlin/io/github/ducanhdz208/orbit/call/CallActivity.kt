@@ -116,7 +116,7 @@ class CallActivity : ComponentActivity() {
         last?.release() // still on its way out
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setShowWhenLocked(true)
-        setRecentsScreenshotEnabled(!orbit.settings.value.lock) // as the rest of Orbit does with the app lock on
+        setRecentsScreenshotEnabled(!orbit.settings.value.lock) // as the rest of Glassenger does with the app lock on
         val incoming = intent.getBooleanExtra(INCOMING, false)
         setTurnScreenOn(incoming)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -213,7 +213,7 @@ class CallActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         state = state?.copy(small = isInPictureInPictureMode, shrinks = false)
         if (isInPictureInPictureMode) CallReceiver.note(this, "goes on in a small window")
-        // While it grows it is still seen above the rest of Orbit, which needs no other way back meanwhile.
+        // While it grows it is still seen above the rest of Glassenger, which needs no other way back meanwhile.
         if (isInPictureInPictureMode || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) tell() else lifecycleScope.launch {
             delay(GROWING)
             tell()
@@ -397,7 +397,7 @@ class CallActivity : ComponentActivity() {
         if (state?.incoming == true || line?.reached == true) over(ending(if (missed) CallPage.DECLINED else null))
     }
 
-    /** The rest of Orbit shows a way back to the call. */
+    /** The rest of Glassenger shows a way back to the call. */
     private fun tell() {
         val now = state
         CallService.tell(now?.takeIf { !it.rings && it.over == null }?.run {
@@ -491,7 +491,7 @@ class CallActivity : ComponentActivity() {
         }
     }
 
-    /** The call is over for the rest of Orbit and for the phone, whatever the screen still says: somebody else can ring. */
+    /** The call is over for the rest of Glassenger and for the phone, whatever the screen still says: somebody else can ring. */
     private fun rest(sounding: Long) {
         tell()
         CallService.end(this)
@@ -560,7 +560,7 @@ class CallActivity : ComponentActivity() {
 
         fun second(context: Context, name: String): Intent = Intent(SECOND).setPackage(context.packageName).putExtra("name", name).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
 
-        /** Whether Orbit itself can call: one person, in an encrypted chat. */
+        /** Whether Glassenger itself can call: one person, in an encrypted chat. */
         fun canCall(context: Context, chat: Chat): Boolean = !chat.group && chat.encrypted && chat.id != context.orbit.messenger.me.value.id
 
         fun callee(context: Context, chat: Chat, video: Boolean): Callee =

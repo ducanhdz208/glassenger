@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Orbit</string>
+    <string name="app_name">Glassenger</string>
     <color name="ground">#F9F4FB</color>
     <color name="call">#FF0A0B0E</color>
     <style name="Theme.Orbit" parent="android:Theme.Material.Light.NoActionBar">

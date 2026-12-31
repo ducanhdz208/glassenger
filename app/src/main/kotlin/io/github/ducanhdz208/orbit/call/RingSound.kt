@@ -52,7 +52,7 @@ class RingSound(private val context: Context) {
         }
     }
 
-    /** [alone] is whether it is only Orbit's own last call for which the phone may still be set. */
+    /** [alone] is whether it is only Glassenger's own last call for which the phone may still be set. */
     fun plan(alone: Boolean = false): Ringing = Ringing.of(
         audio.ringerMode, context.getSystemService(NotificationManager::class.java).currentInterruptionFilter,
         talking = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION && !alone,

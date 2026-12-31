@@ -30,10 +30,10 @@ class Secret(context: Context, name: String) {
     } catch (_: IOException) {
         null
     } catch (e: IllegalArgumentException) { // too short to be one
-        Log.w("Orbit", "The saved login is damaged", e)
+        Log.w("Glassenger", "The saved login is damaged", e)
         null
     } catch (e: GeneralSecurityException) {
-        Log.w("Orbit", "The saved login can no longer be read", e)
+        Log.w("Glassenger", "The saved login can no longer be read", e)
         null
     }
 

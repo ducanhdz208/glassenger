@@ -99,7 +99,7 @@ func secretMarks(news *events.FBMessage, at int64) marks {
 // ---- Messages that disappear ----
 
 // Only encrypted chats have them. Whoever sends a message says with it how long it lasts, counted from when it was sent or from when it
-// was seen. Nobody deletes it but the phones themselves, so Orbit has to do it as well.
+// was seen. Nobody deletes it but the phones themselves, so Glassenger has to do it as well.
 
 // longestTimer is what Messenger allows. Anything above is no time at all, and deletes nothing.
 const longestTimer = 90 * 24 * 60 * 60
@@ -254,7 +254,7 @@ func (e *Engine) SetTimer(chat string, seconds int64) error {
 
 var (
 	errNoTimer    = errors.New("Messages only disappear in encrypted chats between two people")
-	errGroupTimer = errors.New("Orbit can't set disappearing messages for a group yet. You can do that in Messenger itself.")
+	errGroupTimer = errors.New("Glassenger can't set disappearing messages for a group yet. You can do that in Messenger itself.")
 )
 
 func (e *Engine) sendTimer(chat int64, kind table.ThreadType, set *waMsgApplication.MessageApplication_Metadata_ChatEphemeralSetting) error {

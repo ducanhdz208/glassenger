@@ -110,7 +110,7 @@ object Measure {
         return (own.ifEmpty { mime.substringAfter('/', "").substringBefore(';').substringAfterLast('.').removePrefix("x-") }).takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }?.uppercase(Locale.ROOT).orEmpty()
     }
 
-    /** What Orbit does not open by itself, because it could do anything: apps and what runs like one, also pages of the web with scripts in them. */
+    /** What Glassenger does not open by itself, because it could do anything: apps and what runs like one, also pages of the web with scripts in them. */
     fun runs(name: String, mime: String): Boolean = suffix(name) in RUNNING_ENDINGS || bare(mime) in RUNNING_KINDS
 
     /** What a file is handed on as. It goes by the ending, which other apps go by too, and only then by what the sender said. */

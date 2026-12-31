@@ -66,7 +66,7 @@ class Chime(private val context: Context) {
         }
     }
 
-    /** For somebody who is looking at Orbit already. */
+    /** For somebody who is looking at Glassenger already. */
     fun soft() {
         val fit = Sound.fit(quiet())
         if (fit == Noise.NOTHING) return

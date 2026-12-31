@@ -402,7 +402,7 @@ func (e *Engine) ownRead(news *events.Receipt) {
 	e.readThere(chat, upTo)
 }
 
-// readElsewhere takes the note that the person's other devices leave for each other. Orbit only needs to know what was read.
+// readElsewhere takes the note that the person's other devices leave for each other. Glassenger only needs to know what was read.
 func (e *Engine) readElsewhere(info waTypes.MessageInfo, notes *waArmadilloApplication.Armadillo_ApplicationData_MetadataSyncNotification) bool {
 	if number(info.Sender.User) != e.store.self.Load() {
 		return true

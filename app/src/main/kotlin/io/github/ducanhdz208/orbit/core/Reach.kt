@@ -6,10 +6,10 @@ import java.io.OutputStream
 import java.net.URL
 import java.security.MessageDigest
 
-/** From where Orbit reads what it saves or shares, and where it puts what it hands to other apps. */
+/** From where Glassenger reads what it saves or shares, and where it puts what it hands to other apps. */
 object Reach {
     /**
-     * Whether a file may leave Orbit. An address of a message can name any file, so only what Orbit keeps of pictures and files may: the engine's,
+     * Whether a file may leave Glassenger. An address of a message can name any file, so only what Glassenger keeps of pictures and files may: the engine's,
      * in [engines]/engine…/pictures, and what lies right in the [cache] or among the camera's there. [more] is where the made-up people keep theirs.
      * The logins, the messages and the drafts lie elsewhere.
      */

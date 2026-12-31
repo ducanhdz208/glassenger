@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 /**
  * What the person was told about. [since] is when notifications were switched on: nothing older is ever announced, however
  * late it arrives. [told] has the time of the latest message that was announced or seen, by account and chat. [ears] tells for
- * each account up to when Orbit could hear anything at all.
+ * each account up to when Glassenger could hear anything at all.
  */
 @Serializable
 data class Told(val since: Long = 0, val told: Map<String, Long> = emptyMap(), val ears: Map<String, Ear> = emptyMap()) {
@@ -20,7 +20,7 @@ data class Told(val since: Long = 0, val told: Map<String, Long> = emptyMap(), v
 
 /**
  * Whether a message is late because the phone could not be reached, or because it is old and only now comes out of the backup.
- * [at] is when Orbit last heard anything with a working connection. After a silence it is caught up with, until [until], whatever
+ * [at] is when Glassenger last heard anything with a working connection. After a silence it is caught up with, until [until], whatever
  * was said since [from].
  */
 @Serializable

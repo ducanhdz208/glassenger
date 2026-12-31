@@ -14,7 +14,7 @@ import (
 )
 
 // Polls. In a normal group Messenger keeps the votes, tells them to everybody, and takes new ones. In an encrypted chat a vote is sealed
-// for the apps of Messenger: Orbit shows there what is asked and what can be chosen, and no more.
+// for the apps of Messenger: Glassenger shows there what is asked and what can be chosen, and no more.
 
 // Option is one answer of a poll.
 type Option struct {

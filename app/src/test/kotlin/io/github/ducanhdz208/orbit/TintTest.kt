@@ -65,7 +65,7 @@ class TintTest {
     }
 
     @Test
-    fun `a chat without a colour in Messenger keeps the one of Orbit`() {
+    fun `a chat without a colour in Messenger keeps the one of Glassenger`() {
         for (none in listOf(0L, 0xFF000000, 0xFF0084FF, 0xFF0A7CFF)) assertNull(Mixed.of(none))
         assertEquals("the sign does not matter", Mixed.of(0xFFD696BB), Mixed.of(0xFFD696BB.toInt().toLong()))
     }

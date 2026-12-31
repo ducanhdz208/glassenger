@@ -18,7 +18,7 @@ import (
 )
 
 // Stickers and GIFs to choose from. The packs of stickers are asked for by the library, the two searches are those of Facebook's own page
-// (how they look was learned from Pigeon, github.com/DavidScann/pigeon). If their numbers change there is nothing to find until Orbit is
+// (how they look was learned from Pigeon, github.com/DavidScann/pigeon). If their numbers change there is nothing to find until Glassenger is
 // updated, and everything else goes on.
 
 const (
@@ -398,7 +398,7 @@ func (e *Engine) sendFilm(chat, gif, replyToID string) (bool, error) {
 func firstPicture(data []byte) ([]byte, error) {
 	shape, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || shape.Width > 2048 || shape.Height > 2048 { // its maker chooses how much memory it takes
-		return nil, errors.New("not a picture that Orbit opens")
+		return nil, errors.New("not a picture that Glassenger opens")
 	}
 	first, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {

@@ -7,7 +7,7 @@ out=../app/src/main/assets/licenses
 own=$(GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -m)
 modules=$(GOOS=android GOARCH=arm64 CGO_ENABLED=1 go list -deps -f '{{with .Module}}{{.Path}}|{{.Dir}}{{end}}' . | sort -u)
 {
-  echo "The engine of Orbit is made with these Go modules. Where a license is named instead of printed, its text stands beside this one."
+  echo "The engine of Glassenger is made with these Go modules. Where a license is named instead of printed, its text stands beside this one."
   while IFS='|' read -r path dir; do
     [ -z "$path" ] || [ "$path" = "$own" ] && continue
     text=$(find "$dir" -maxdepth 1 -type f \( -iname 'licen[cs]e*' -o -iname 'copying*' \) | sort | head -1)

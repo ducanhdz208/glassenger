@@ -131,7 +131,7 @@ private fun Sharing(shared: Incoming, shown: Boolean) {
     val keyboard = LocalSoftwareKeyboardController.current
     val book by app.accounts.book.collectAsStateWithLifecycle()
     val seat by app.accounts.seat.collectAsStateWithLifecycle()
-    // From which account it goes. Choosing another one here leaves the rest of Orbit as it is.
+    // From which account it goes. Choosing another one here leaves the rest of Glassenger as it is.
     val accounts = book.list.filter { it.me.id.isNotEmpty() }
     var other by rememberSaveable { mutableStateOf<String?>(null) }
     val account = other?.takeIf { key -> accounts.any { it.key == key } } ?: seat.key

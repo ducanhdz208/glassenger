@@ -1,4 +1,4 @@
-// Package engine is Orbit's connection to Messenger. It keeps everything in a database of its own and
+// Package engine is Glassenger's connection to Messenger. It keeps everything in a database of its own and
 // tells the app when something changed; the app then reads what it wants to show.
 //
 // Copyright (C) 2026 Duc Anh Truong. Licensed under the GNU AGPL, version 3 or later.

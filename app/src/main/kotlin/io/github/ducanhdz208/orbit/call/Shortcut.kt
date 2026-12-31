@@ -47,7 +47,7 @@ class Shortcut {
 
         private const val TRIES = 3
 
-        /** Whether the room is tried at all. [luck] is 1 once it worked with this version of Orbit, and counts downwards for every time that it did not. */
+        /** Whether the room is tried at all. [luck] is 1 once it worked with this version of Glassenger, and counts downwards for every time that it did not. */
         fun worth(luck: Int): Boolean = luck > -TRIES
 
         /** [luck] after one more call. Where it has worked before, a single failure only takes that away. */

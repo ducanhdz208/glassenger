@@ -63,7 +63,7 @@ fun Window.swift() {
     if (Build.VERSION.SDK_INT >= 35) setFrameRatePowerSavingsBalanced(false)
 }
 
-/** For the technical log: how fast the screen is, and how many of the pictures of Orbit came too late for it. */
+/** For the technical log: how fast the screen is, and how many of the pictures of Glassenger came too late for it. */
 object Frames {
     private val worker by lazy { Handler(HandlerThread("frames").apply { start() }.looper) }
     private val all = AtomicInteger()

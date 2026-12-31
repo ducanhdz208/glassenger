@@ -1269,10 +1269,10 @@ private fun Photo(
     }
 }
 
-/** Calls back as the button at the top does, which goes to Messenger where Orbit can't call. */
+/** Calls back as the button at the top does, which goes to Messenger where Glassenger can't call. */
 private fun callBack(context: Context, chat: Chat, video: Boolean) = if (CallActivity.canCall(context, chat)) CallActivity.call(context, chat, video) else callElsewhere(context, chat)
 
-/** What Orbit can't do, such as calls, the official app can. */
+/** What Glassenger can't do, such as calls, the official app can. */
 fun openInMessenger(context: Context, chat: Chat) {
     val there = Intent(Intent.ACTION_VIEW, Uri.parse("fb-messenger://${if (chat.group) "groupthreadfbid" else "user-thread"}/${chat.id}")).setPackage(MESSENGER)
     val start = context.packageManager.getLaunchIntentForPackage(MESSENGER)

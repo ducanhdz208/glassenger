@@ -21,7 +21,7 @@ object Stand {
         val call = "<!DOCTYPE html><html lang=vi><link rel=icon href='data:,'><meta name=viewport content='width=device-width'><body style='background:#222;color:#fff'>$BODY<script>$script</script>"
         if (!incoming || room) return call
         return "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><button>Accept</button><div id=ring></div><script>new BroadcastChannel('stand').onmessage=function(){console.log('stand: the ring is answered');ring.innerHTML=''};var call=atob('${java.util.Base64.getEncoder().encodeToString(call.toByteArray())}');" +
-            "setTimeout(function(){ring.innerHTML='<div role=dialog><div role=button aria-label=Decline onclick=\"console.log(&quot;stand: Orbit declined&quot;);ring.innerHTML=&quot;&quot;\">x</div><div role=button aria-label=Accept id=yes>v</div></div>';" +
+            "setTimeout(function(){ring.innerHTML='<div role=dialog><div role=button aria-label=Decline onclick=\"console.log(&quot;stand: Glassenger declined&quot;);ring.innerHTML=&quot;&quot;\">x</div><div role=button aria-label=Accept id=yes>v</div></div>';" +
             "setTimeout(function(){yes.__reactFiber={};yes.onclick=function(){ring.innerHTML='';var w=window.open('');w.document.write(call);w.document.close()}},${if ("late" in ways) 4_000 else 0})${if ("lapses" in ways) ";setTimeout(function(){ring.innerHTML=''},3000)" else ""}},2500)</script>"
     }
 
@@ -30,7 +30,7 @@ object Stand {
         "<div role=button aria-label='Start a video call' id=film>v</div><button>Audio call</button><script>console.log('stand: the chat is there');var call=atob('${java.util.Base64.getEncoder().encodeToString(call.toByteArray())}');" +
         "setTimeout(function(){[dial,film].forEach(function(b){b.__reactFiber={};b.onclick=function(){console.log('stand: the chat calls');var w=window.open('');w.document.write(call);w.document.close()}})},${if (late) 4_000 else 300})</script>"
 
-    /** A low tone, unlike Orbit's own. */
+    /** A low tone, unlike Glassenger's own. */
     private fun wav(): ByteArray {
         val length = 12_000
         val head = java.nio.ByteBuffer.allocate(44 + length).order(java.nio.ByteOrder.LITTLE_ENDIAN)
@@ -56,7 +56,7 @@ function ring() {
       name();
       see.onclick = function () { turn(!eye); };
       document.getElementById('tune').play();
-      bye.onclick = function () { console.log('stand: ended by Orbit'); over('Call ended'); };
+      bye.onclick = function () { console.log('stand: ended by Glassenger'); over('Call ended'); };
       mute.onclick = function () {
         var on = /^mute/i.test(mute.getAttribute('aria-label'));
         console.log('stand: microphone ' + (on ? 'off' : 'on'));

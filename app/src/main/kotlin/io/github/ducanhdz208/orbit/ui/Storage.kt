@@ -26,7 +26,7 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** What Orbit needs on the phone, and the way to take off what can be fetched again. */
+/** What Glassenger needs on the phone, and the way to take off what can be fetched again. */
 @Composable
 internal fun StorageCard() {
     val context = LocalContext.current

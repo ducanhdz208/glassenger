@@ -147,7 +147,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * Orbit's own camera over the whole screen: a tap takes a photo and holding films, with the lenses of the phone, a timer, a light for the front
+ * Glassenger's own camera over the whole screen: a tap takes a photo and holding films, with the lenses of the phone, a timer, a light for the front
  * camera, and what was taken can be changed before it goes out. The camera app of the phone is one button away, and steps in where this one fails.
  */
 @Composable
@@ -241,7 +241,7 @@ private fun CameraContent(
     }
 
     // The camera app of the phone, for a photo or, held, for a video.
-    // Kept over Orbit being ended while that app is in front.
+    // Kept over Glassenger being ended while that app is in front.
     var systemFile by rememberSaveable { mutableStateOf<String?>(null) }
     fun back(ok: Boolean) {
         val file = systemFile?.let { File(cameraFolder(context), it) }
@@ -261,7 +261,7 @@ private fun CameraContent(
             Toast.makeText(context, "No camera app found", Toast.LENGTH_SHORT).show()
         }
     }
-    // Once by itself, where Orbit's own camera does not open.
+    // Once by itself, where Glassenger's own camera does not open.
     LaunchedEffect(failed) { if (failed) useSystem(film = false) }
 
     val previewView = remember {
@@ -576,7 +576,7 @@ private fun CameraContent(
                     }
 
                     if (failed) Column(Modifier.align(Alignment.Center).padding(horizontal = 40.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-                        Text("Orbit's camera could not be opened", style = Type.subhead, color = Color.White)
+                        Text("Glassenger's camera could not be opened", style = Type.subhead, color = Color.White)
                         Pill("Use the phone's camera") { useSystem(film = false) }
                     }
 

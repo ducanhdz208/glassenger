@@ -200,7 +200,7 @@ private fun Pages(account: String) {
     }
     // There may be no chat yet with somebody from the row of people.
     fun known(id: String) = chats?.firstOrNull { it.id == id } ?: friends.firstOrNull { it.id == id }?.let(Crowd::asChat) ?: met?.takeIf { it.id == id }
-    // Nor is one that was put away in a list, and once Android has ended Orbit nobody was met any more.
+    // Nor is one that was put away in a list, and once Android has ended Glassenger nobody was met any more.
     val lost = open?.takeIf { chats != null && known(it) == null }
     val away by produceState<Chat?>(null, lost) { value = lost?.let { id -> app.messenger.aside().firstOrNull { it.id == id } } }
     fun chatOf(id: String) = known(id) ?: away?.takeIf { it.id == id } ?: Chat(id)

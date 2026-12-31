@@ -16,13 +16,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-/** A version of Orbit that is out. */
+/** A version of Glassenger that is out. */
 data class Release(val version: String, val apk: String, val size: Long, val sha256: String, val notes: String)
 
-/** Orbit's public releases on GitHub. They are read without an account, a key or a token. */
+/** Glassenger's public releases on GitHub. They are read without an account, a key or a token. */
 object Releases {
 
-    private const val LATEST = "/repos/ducanhdz208/orbit/releases/latest"
+    private const val LATEST = "/repos/ducanhdz208/glassenger/releases/latest"
     private const val LARGEST = 100_000_000L
     private const val HOPS = 5
     private val json = Json { ignoreUnknownKeys = true }
@@ -107,7 +107,7 @@ object Releases {
         connectTimeout = 10_000
         readTimeout = 20_000
         // Android would put the model of the phone here.
-        setRequestProperty("User-Agent", "Orbit")
+        setRequestProperty("User-Agent", "Glassenger")
     }
 
     @Serializable

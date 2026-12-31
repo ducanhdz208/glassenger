@@ -117,8 +117,8 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             runCatching { Engine.open(folder.path, this@EngineMessenger) }
                 .onSuccess { engine.complete(it) }
                 .onFailure {
-                    Log.e("Orbit", "The engine did not start", it)
-                    link.value = Link(Link.ERROR, "Orbit could not open its storage.")
+                    Log.e("Glassenger", "The engine did not start", it)
+                    link.value = Link(Link.ERROR, "Glassenger could not open its storage.")
                 }
             loggedIn.value = login.exists()
             if (engine.isCompleted) learnMe()
@@ -440,14 +440,14 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override suspend fun file(chat: String, message: String): Fetched = withContext(slow) {
         runCatching { Fetched(engine.await().file(chat, message)) }.getOrElse {
-            Log.w("Orbit", "No file: ${Scrub.words(it.message)}")
+            Log.w("Glassenger", "No file: ${Scrub.words(it.message)}")
             Fetched(problem = it.message.orEmpty().ifEmpty { "That did not work" })
         }
     }
 
     override suspend fun openOnce(chat: String, message: String): Fetched = withContext(slow) {
         runCatching { Fetched(engine.await().openOnce(chat, message)) }.getOrElse {
-            Log.w("Orbit", "Not opened: ${Scrub.words(it.message)}")
+            Log.w("Glassenger", "Not opened: ${Scrub.words(it.message)}")
             Fetched(problem = it.message.orEmpty().ifEmpty { "That did not work" })
         }
     }
@@ -493,7 +493,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override suspend fun seen(chat: String) = quietly { engine.await().seen(chat) }
 
     override suspend fun media(chat: String, message: String): String? = withContext(slow) {
-        runCatching { engine.await().media(chat, message) }.onFailure { Log.w("Orbit", "No picture: ${Scrub.words(it.message)}") }.getOrNull()
+        runCatching { engine.await().media(chat, message) }.onFailure { Log.w("Glassenger", "No picture: ${Scrub.words(it.message)}") }.getOrNull()
     }
 
     override suspend fun unlock(pin: String): Unlocked = withContext(Dispatchers.IO) {
@@ -689,7 +689,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override val themes = MutableStateFlow<Map<String, MessengerTheme>>(emptyMap())
 
     private fun readThemes() {
-        scope.launch(Dispatchers.IO) { runCatching { themes.value = json.decodeFromString<List<MessengerTheme>>(engine.await().themes()).associateBy { it.id } }.onFailure { Log.w("Orbit", "Unreadable themes: ${it.javaClass.simpleName}") } }
+        scope.launch(Dispatchers.IO) { runCatching { themes.value = json.decodeFromString<List<MessengerTheme>>(engine.await().themes()).associateBy { it.id } }.onFailure { Log.w("Glassenger", "Unreadable themes: ${it.javaClass.simpleName}") } }
     }
 
     override suspend fun lookForThemes(): String? = withContext(Dispatchers.IO) {
@@ -699,7 +699,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override suspend fun lookAtTheme(chat: String) = quietly { engine.await().lookAtTheme(chat) }
 
     override suspend fun themePicture(theme: String, night: Boolean): String? = withContext(slow) {
-        runCatching { engine.await().themePicture(theme, night) }.onFailure { Log.w("Orbit", "No picture of a theme: ${Scrub.words(it.message)}") }.getOrNull()
+        runCatching { engine.await().themePicture(theme, night) }.onFailure { Log.w("Glassenger", "No picture of a theme: ${Scrub.words(it.message)}") }.getOrNull()
     }
 
     override suspend fun setTheme(chat: String, theme: String): String? = withContext(Dispatchers.IO) {
@@ -746,14 +746,14 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     /** As [quietly], and the person is told what the engine said: a message that is too long, for one, does not go out. */
     private suspend fun saying(work: suspend () -> Unit) = withContext(Dispatchers.IO) {
         runCatching { work() }.onFailure {
-            Log.w("Orbit", "The engine refused: ${Scrub.words(it.message)}")
+            Log.w("Glassenger", "The engine refused: ${Scrub.words(it.message)}")
             withContext(Dispatchers.Main) { Toast.makeText(context.applicationContext, it.message ?: "That did not work", Toast.LENGTH_LONG).show() }
         }
         Unit
     }
 
     private suspend fun quietly(work: suspend () -> Unit) = withContext(Dispatchers.IO) {
-        runCatching { work() }.onFailure { Log.w("Orbit", "The engine refused: ${Scrub.words(it.message)}") }
+        runCatching { work() }.onFailure { Log.w("Glassenger", "The engine refused: ${Scrub.words(it.message)}") }
         Unit
     }
 

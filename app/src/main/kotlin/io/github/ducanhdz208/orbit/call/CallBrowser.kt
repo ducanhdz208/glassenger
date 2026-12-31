@@ -463,7 +463,7 @@ class CallBrowser private constructor(
         window.destroy()
     }
 
-    /** Remembers whether the room led into the call, for the next ones. A new version of Orbit tries anew. */
+    /** Remembers whether the room led into the call, for the next ones. A new version of Glassenger tries anew. */
     private fun lucky(worked: Boolean) = ways.edit().putInt(ROOMS, Shortcut.next(ways.getInt(ROOMS, 0), worked)).commit()
 
     /** Somebody has got in by the room, so what stood by is no longer needed. */
@@ -586,7 +586,7 @@ class CallBrowser private constructor(
     /** [opens] is whether it may open the page of a call in a window of its own. */
     private fun window(opens: Boolean = chat) = Sleepless(context).apply {
         isFocusable = false
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS // Orbit's own screen says it all
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS // Glassenger's own screen says it all
         setBackgroundColor(android.graphics.Color.BLACK)
         settings.run {
             javaScriptEnabled = true
@@ -624,7 +624,7 @@ class CallBrowser private constructor(
         }
         if (given.isEmpty()) request.deny() else request.grant(given.toTypedArray())
         val asked = request.resources.map { if (it == PermissionRequest.RESOURCE_AUDIO_CAPTURE) "the microphone" else if (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE) "the camera" else "something else" }
-        note("the page wants ${asked.joinToString(" and ")}, given: ${given.size} of ${asked.size}, asked from ${CallPage.place(from.host.orEmpty())}" + if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "" else ", Orbit itself has no microphone")
+        note("the page wants ${asked.joinToString(" and ")}, given: ${given.size} of ${asked.size}, asked from ${CallPage.place(from.host.orEmpty())}" + if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "" else ", Glassenger itself has no microphone")
     }
 
     private inner class Chrome(private val window: WebView) : WebChromeClient() {

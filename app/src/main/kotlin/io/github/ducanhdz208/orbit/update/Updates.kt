@@ -47,7 +47,7 @@ sealed interface UpdateState {
 data class UpdateMemory(val checkedAt: Long = 0)
 
 /**
- * Keeps Orbit up to date from its releases on GitHub. Android puts a new version in only if it is signed with the
+ * Keeps Glassenger up to date from its releases on GitHub. Android puts a new version in only if it is signed with the
  * same key as this one, and leaves the chats and the login where they are.
  */
 class Updates(private val context: Context, private val scope: CoroutineScope) {
@@ -121,7 +121,7 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
             current.value = before // or it would say "Checking" for ever
             throw e
         } catch (e: IOException) {
-            Log.w("Orbit", "Could not look for a new version", e)
+            Log.w("Glassenger", "Could not look for a new version", e)
             current.value = UpdateState.Failed(UpdateState.Step.LOOKING)
             return null
         } finally {
@@ -146,7 +146,7 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
             current.value = UpdateState.Available(release)
             throw e
         } catch (e: Exception) { // Android has many ways to refuse, and none of them may stop the app
-            Log.w("Orbit", "Could not install the new version", e)
+            Log.w("Glassenger", "Could not install the new version", e)
             val loading = current.value is UpdateState.Downloading
             current.value = UpdateState.Failed(if (loading) UpdateState.Step.LOADING else UpdateState.Step.INSTALLING)
         } finally {
@@ -209,7 +209,7 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
             // Shown when the app is open again.
             PackageInstaller.STATUS_PENDING_USER_ACTION -> asked.value = news.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
             else -> {
-                Log.w("Orbit", "Not installed: $status ${news.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+                Log.w("Glassenger", "Not installed: $status ${news.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
                 questionShown()
                 val release = (current.value as? UpdateState.Installing)?.release ?: return
                 val byPerson = status == PackageInstaller.STATUS_FAILURE_ABORTED

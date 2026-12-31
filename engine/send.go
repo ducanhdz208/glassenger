@@ -35,7 +35,7 @@ func (e *Engine) SendWith(chat, text, replyToID, mentionsJSON string) error {
 }
 
 // SendEmoji sends an emoji that was held for a while, from 1 to 3 in size. In an encrypted chat there is no way to say how large it is,
-// so there only Orbit shows it like that.
+// so there only Glassenger shows it like that.
 func (e *Engine) SendEmoji(chat, emoji string, size int, replyToID string) error {
 	return e.say(chat, emoji, replyToID, "", marks{Big: min(max(size, 0), 3)})
 }

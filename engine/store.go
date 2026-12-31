@@ -21,7 +21,7 @@ import (
 )
 
 // archive keeps chats, people and messages. Encrypted messages are delivered only once,
-// so this is the only copy that Orbit will ever have of them.
+// so this is the only copy that Glassenger will ever have of them.
 //
 // There are two ways in. Through db a change is in the file at once, but the phone's memory may still hold it for a moment: that outlives
 // the app, and only a battery that is pulled out can lose it. sure waits until everything up to then lies on the storage, which takes a
@@ -125,7 +125,7 @@ func openStore(dir string) (*archive, error) {
 	return &archive{db: db, sure: sure}, nil
 }
 
-// keepPrivate lets nobody but Orbit read the database: the keys of the encrypted chats lie in it. SQLite gives the two files beside it the
+// keepPrivate lets nobody but Glassenger read the database: the keys of the encrypted chats lie in it. SQLite gives the two files beside it the
 // rights of the first one, so that one is made here. Those of an earlier version are changed.
 func keepPrivate(dir, file string) error {
 	if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
@@ -149,7 +149,7 @@ func keepPrivate(dir, file string) error {
 var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_chats", "muted", "INTEGER NOT NULL DEFAULT 0"},      // until when, -1 for ever
 	{"orbit_chats", "emoji", "TEXT NOT NULL DEFAULT ''"},        // the one that the people in it have chosen
-	{"orbit_chats", "pinned", "INTEGER NOT NULL DEFAULT 0"},     // when it was pinned, in Orbit only
+	{"orbit_chats", "pinned", "INTEGER NOT NULL DEFAULT 0"},     // when it was pinned, in Glassenger only
 	{"orbit_chats", "open_id", "INTEGER NOT NULL DEFAULT 0"},    // the chat before it was encrypted
 	{"orbit_chats", "archive_to", "INTEGER NOT NULL DEFAULT 0"}, // how far back the locked history was read
 	{"orbit_chats", "archive_end", "INTEGER NOT NULL DEFAULT 0"},
@@ -250,6 +250,14 @@ DELETE FROM orbit_messages WHERE instr(id, '#') > 0 AND url LIKE 'http%' AND EXI
 UPDATE orbit_messages SET kind = 'Text', text = '👍', url = '' WHERE kind = 'Sticker' AND (url LIKE '%39178562_1505197616293642%' OR url LIKE '%369239%');`
 
 func (s *archive) tidyOnce() error {
+	// Up to 1.10.1 the app was called Orbit, and this kind of message stands in the database by its name.
+	if s.note("renamed") == "" {
+		if _, err := s.db.Exec(`UPDATE orbit_messages SET kind = ? WHERE kind = ?`, kindOther, "Message Orbit can't show yet"); err != nil {
+			return err
+		} else if err = s.setNote("renamed", "1"); err != nil {
+			return err
+		}
+	}
 	if s.note("tidied") != "" {
 		return nil
 	}
@@ -647,7 +655,7 @@ type Message struct {
 }
 
 // A chat between two people that was moved to encryption keeps its number. Facebook does not always send the encrypted one, neither
-// to its own web page nor to Orbit, so the old one becomes it. moved does that.
+// to its own web page nor to Glassenger, so the old one becomes it. moved does that.
 const moved = `UPDATE orbit_chats SET type = 15, open_id = id, fb_key = 0, folder = 'inbox', theme_by = min(theme_by, 1) WHERE type = 1 AND folder = 'e2ee_cutover'`
 
 // The groups of a community stand among the other chats, as in the app.
@@ -914,7 +922,7 @@ func firstOf(words ...string) string {
 	return ""
 }
 
-// tables are all that hold something of the account: Orbit's own, and those of the encrypted connection with its keys. The one that tells how
+// tables are all that hold something of the account: Glassenger's own, and those of the encrypted connection with its keys. The one that tells how
 // far the latter were brought up to date stays, or they would be made a second time.
 func (s *archive) tables() (names []string, err error) {
 	rows, err := s.db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'orbit\_%' ESCAPE '\' OR name LIKE 'whatsmeow\_%' ESCAPE '\')

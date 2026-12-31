@@ -17,7 +17,7 @@ class Lock {
         leftAt = null
     }
 
-    /** Orbit has opened something that it waits for: the camera, a picker, a question of the phone, the share sheet, the login page. */
+    /** Glassenger has opened something that it waits for: the camera, a picker, a question of the phone, the share sheet, the login page. */
     @Synchronized
     fun errand() {
         errand = true
@@ -29,13 +29,13 @@ class Lock {
         errand = false
     }
 
-    /** Nothing of Orbit is in sight any more. */
+    /** Nothing of Glassenger is in sight any more. */
     @Synchronized
     fun left(now: Long) {
         if (!shut) leftAt = now
     }
 
-    /** Orbit is in sight again. [after] is how many minutes it may be away. An errand may take longer than that, but not for ever. */
+    /** Glassenger is in sight again. [after] is how many minutes it may be away. An errand may take longer than that, but not for ever. */
     @Synchronized
     fun back(now: Long, after: Int) {
         if (leftAt == null) return
@@ -45,7 +45,7 @@ class Lock {
 
     /**
      * In how many milliseconds the lock is shut. 0 when it is, also when nobody has come back to find it so: notifications have to
-     * know before that. Null while Orbit is in sight, where nothing runs out.
+     * know before that. Null while Glassenger is in sight, where nothing runs out.
      */
     @Synchronized
     fun due(now: Long, after: Int): Long? {

@@ -39,7 +39,7 @@ data class Dress(
     val ownInk: Color,
     val theirs: List<Color>,
     val theirInk: Color,
-    /** The theme of Messenger that gives the colours of one's own bubbles, null for a colour of Orbit's. */
+    /** The theme of Messenger that gives the colours of one's own bubbles, null for a colour of Glassenger's. */
     val colored: ThemeSide? = null,
     /** The theme of Messenger that lies behind everything, and its half for the light that the app is in. */
     val theme: MessengerTheme? = null,

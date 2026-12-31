@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     // Every start of another page passes here, also those of the pickers, so that the app lock knows what is waited for.
     @Deprecated("Deprecated in Java")
     override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
-        // Orbit takes nothing of its own, so it is no place to share to from here.
+        // Glassenger takes nothing of its own, so it is no place to share to from here.
         if (intent.action == Intent.ACTION_CHOOSER) intent.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(componentName))
         @Suppress("DEPRECATION") super.startActivityForResult(intent, requestCode, options)
         orbit.lock.started(intent, requestCode)
@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
 
     /** [shortcut] names the chat that was tapped in the share sheet of the phone, as "account/chat". */
     private fun receive(shared: Incoming, shortcut: String?) {
-        if (shared.empty) return Toast.makeText(this, "Orbit can't share that", Toast.LENGTH_SHORT).show()
+        if (shared.empty) return Toast.makeText(this, "Glassenger can't share that", Toast.LENGTH_SHORT).show()
         val account = shortcut?.substringBefore('/')
         val there = account != null && '/' in shortcut && orbit.accounts.book.value.list.any { it.key == account }
         // Any app can start this. The account that it names is only shown behind the lock, see Root.

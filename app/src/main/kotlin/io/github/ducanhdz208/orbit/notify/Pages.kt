@@ -41,7 +41,7 @@ object Pages {
                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, about),
             ) else listOf(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, about))
         }
-        // The pages of the makers may be missing or closed to other apps. The page about Orbit is always there.
+        // The pages of the makers may be missing or closed to other apps. The page about Glassenger is always there.
         val opened = (ways + Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, about)).indexOfFirst { way -> runCatching { context.startActivity(way) }.isSuccess }
         context.orbit.note("Setting up: $step opened page $opened of ${ways.size}")
     }

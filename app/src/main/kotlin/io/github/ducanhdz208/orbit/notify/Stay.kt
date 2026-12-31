@@ -42,7 +42,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import android.app.AlarmManager
 
 /**
- * Keeps the process alive so that messages can come in. There is no server that could wake the phone, so Orbit has to stay
+ * Keeps the process alive so that messages can come in. There is no server that could wake the phone, so Glassenger has to stay
  * connected by itself, and Android wants that to be seen.
  */
 class Stay : Service() {
@@ -66,7 +66,7 @@ class Stay : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Android starts it again by itself, and at some moments does not allow what it asks for.
         runCatching { ServiceCompat.startForeground(this, ID, sign(words), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) }.onFailure {
-            orbit.note("Android did not let Orbit stay: ${it.javaClass.simpleName}")
+            orbit.note("Android did not let Glassenger stay: ${it.javaClass.simpleName}")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -118,10 +118,10 @@ class Stay : Service() {
         orbit.accounts.messenger(key)
     }.distinctUntilChanged().flatMapLatest { it.link }.map { link ->
         when (link.state) {
-            Link.LOGIN -> "Signed out. Open Orbit to log in again."
-            Link.CHECK -> "Facebook wants to check something. Open Orbit."
+            Link.LOGIN -> "Signed out. Open Glassenger to log in again."
+            Link.CHECK -> "Facebook wants to check something. Open Glassenger."
             Link.OFFLINE -> "Reconnecting for messages…"
-            Link.ERROR -> "Not connected. Open Orbit to see why."
+            Link.ERROR -> "Not connected. Open Glassenger to see why."
             else -> "Waiting for messages"
         }
     }.distinctUntilChanged().collect {
@@ -178,13 +178,13 @@ class Stay : Service() {
         fun follow(context: Context, on: Boolean) {
             val service = Intent(context, Stay::class.java)
             runCatching { if (on) context.startForegroundService(service) else context.stopService(service) }.onFailure {
-                Log.w("Orbit", "Could not stay", it)
-                context.orbit.note("Android did not let Orbit stay in the background: ${it.javaClass.simpleName}")
+                Log.w("Glassenger", "Could not stay", it)
+                context.orbit.note("Android did not let Glassenger stay in the background: ${it.javaClass.simpleName}")
             }
             Watchman.follow(context, on)
         }
 
-        /** Whether Android lets Orbit keep its connection while the phone sleeps. */
+        /** Whether Android lets Glassenger keep its connection while the phone sleeps. */
         fun mayStay(context: Context): Boolean = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
     }
 }
@@ -214,7 +214,7 @@ class Alarm : BroadcastReceiver() {
     }
 }
 
-/** Looks from time to time whether Orbit is still there: some phones close everything that runs for long. */
+/** Looks from time to time whether Glassenger is still there: some phones close everything that runs for long. */
 class Watchman : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         if (orbit.accounts.staying) Stay.follow(this, true)
@@ -251,7 +251,7 @@ class Watchman : JobService() {
     }
 }
 
-/** The phone was switched on, or Orbit was updated. */
+/** The phone was switched on, or Glassenger was updated. */
 class WakeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return

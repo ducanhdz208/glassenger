@@ -126,6 +126,6 @@ internal fun openLink(context: Context, link: String) {
 }
 
 private fun openOutside(context: Context, link: String) {
-    if (!Links.mayOpen(link)) return Toast.makeText(context, "Orbit does not open links like this", Toast.LENGTH_SHORT).show()
+    if (!Links.mayOpen(link)) return Toast.makeText(context, "Glassenger does not open links like this", Toast.LENGTH_SHORT).show()
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link).normalizeScheme())) }.onFailure { Toast.makeText(context, "Nothing on this phone opens that", Toast.LENGTH_SHORT).show() }
 }

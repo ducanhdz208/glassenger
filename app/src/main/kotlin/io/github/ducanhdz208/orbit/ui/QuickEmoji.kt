@@ -149,14 +149,14 @@ fun QuickEmojiRow(chosen: String, onChoose: (String) -> Unit) {
             Modifier.weight(1f).height(48.dp).selectable(sameEmoji(emoji, chosen), null, null, role = Role.RadioButton) { onChoose(emoji) }.semantics { contentDescription = emoji }, Alignment.Center,
         ) {
             val ground by animateColorAsState(if (sameEmoji(emoji, chosen)) palette.fill else Color.Transparent, spring(stiffness = 500f), label = "chosen")
-            Box(Modifier.size(44.dp).clip(CircleShape).background(ground), Alignment.Center) {
-                Text(colorEmoji(emoji), style = Type.body.copy(fontSize = 27.sp, lineHeight = 34.sp))
+            Box(Modifier.size(40.dp).clip(CircleShape).background(ground), Alignment.Center) {
+                Text(colorEmoji(emoji), style = Type.body.copy(fontSize = 24.sp, lineHeight = 30.sp))
             }
         }
         Box(
             Modifier.weight(1f).height(48.dp).clickable(null, null, role = Role.Button) { all = true }.semantics { contentDescription = "All emoji" }, Alignment.Center,
         ) {
-            Box(Modifier.size(38.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(Icons.Plus, null, size = 18.dp, color = palette.control) }
+            Box(Modifier.size(34.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(Icons.Plus, null, size = 18.dp, color = palette.control) }
         }
     }
     OverEverything(all) { up -> EmojiSheet(up, { all = false }, "Quick emoji", chosen, onChoose) }

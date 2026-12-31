@@ -22,7 +22,7 @@ import (
 // The row of people above the chats, with their notes. Facebook's own page asks the same way: one request for the people and
 // the number of the "bucket" in which their notes and stories lie, and then a few buckets at a time. Loading a bucket does not
 // mark anything as seen. How the requests look was learned from Pigeon (github.com/DavidScann/pigeon, AGPL), which read them
-// from the page. The numbers of the documents change from time to time; then there are no notes until Orbit is updated.
+// from the page. The numbers of the documents change from time to time; then there are no notes until Glassenger is updated.
 
 const (
 	docTray       = "CometHomeContactsContainerQuery"

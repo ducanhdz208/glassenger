@@ -317,7 +317,7 @@ suspend fun openDownloadedFile(context: android.content.Context, message: Messag
     val type = Measure.type(name, message.mime, MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
     // The name as it came and the name of the copy, what the sender said and what the file is opened as.
     if (Measure.runs(message.name, message.mime) || Measure.runs(name, type)) {
-        Toast.makeText(context, "Orbit does not open files that could run code. You can still save it.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "Glassenger does not open files that could run code. You can still save it.", Toast.LENGTH_LONG).show()
         return
     }
     val copy = withContext(Dispatchers.IO) { runCatching { file.copyTo(Reach.place(context.cacheDir, path, name), overwrite = true) }.getOrNull() } ?: return

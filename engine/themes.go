@@ -33,7 +33,7 @@ import (
 // fbchat-v2 (github.com/m008v/fbchat-v2) and ws3-fca (github.com/nethgraves/ws3-fca); the single theme from Hermes
 // (github.com/gklka/Hermes, LibHermes/themes.go) and, for its number, from what meta-doc-id (github.com/TonyRL/meta-doc-id) reads out of
 // Facebook's own scripts; the task that sets one, number 43, from the first three. The numbers of the documents change from time to
-// time; then the themes that are known stay, and there are no new ones until Orbit is updated.
+// time; then the themes that are known stay, and there are no new ones until Glassenger is updated.
 
 const (
 	docThemes = "MWPThreadThemeQuery_AllThemesQuery"
@@ -447,7 +447,7 @@ func (e *Engine) LookAtTheme(chat string) {
 		return
 	}
 	// Facebook often names a chat without describing it, above all an encrypted one. Its page asks for the description when somebody
-	// opens the chat, and so does Orbit, once a day at most.
+	// opens the chat, and so does Glassenger, once a day at most.
 	now := time.Now().UnixMilli()
 	if task := e.themeQuestion(id); task != nil && now-asked > themesEvery {
 		_, _ = e.store.db.Exec(`UPDATE orbit_chats SET theme_asked = ? WHERE id = ?`, now, id)

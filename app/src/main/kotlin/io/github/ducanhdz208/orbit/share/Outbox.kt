@@ -55,7 +55,7 @@ fun describe(context: Context, uri: Uri): Carried {
     return Carried(uri, mime, name.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "File" }, size)
 }
 
-/** A copy of one shared file. It is Orbit's own, and stays when the leave to read that of the other app has ended. */
+/** A copy of one shared file. It is Glassenger's own, and stays when the leave to read that of the other app has ended. */
 class Held(val file: File, val name: String, val mime: String, val picture: Boolean, val video: Boolean)
 
 /**

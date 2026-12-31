@@ -6,7 +6,7 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
-// The kinds of messages that Orbit tells apart. Those it can't show yet appear by their name.
+// The kinds of messages that Glassenger tells apart. Those it can't show yet appear by their name.
 const (
 	kindText    = "Text"
 	kindPhoto   = "Photo"
@@ -25,7 +25,7 @@ const (
 	kindPoll    = "Poll"
 	kindInfo    = "Info" // "Mai named the group", not said by anybody
 	kindUnsent  = "Unsent message"
-	kindOther   = "Message Orbit can't show yet"
+	kindOther   = "Message Glassenger can't show yet"
 	kindLocked  = "Message that could not be decrypted"
 )
 

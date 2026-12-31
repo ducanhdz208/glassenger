@@ -278,7 +278,7 @@ private class Pretend(
         }
     }
 
-    /** With a file of the name "write" some people write while Orbit is open. */
+    /** With a file of the name "write" some people write while Glassenger is open. */
     override fun wake() {
         if (account.isNotEmpty() || writes?.isActive == true || !write.exists()) return
         writes = scope.launch {
@@ -594,7 +594,7 @@ private class Pretend(
     override fun info(chat: String): Flow<ChatInfo> = combine(said, nicks, crowds) { all, nick, crowd ->
         // Between two people there is only a list once one has a name for oneself there.
         val inside = crowd[chat] ?: if (me.value.id in nick && !named(chat).group) listOf(Member(me.value.id, me.value.name, me = true)) else emptyList()
-        ChatInfo("Mai Phạm Thu", inside.map { it.copy(nick = nick[it.id].orEmpty()) }, all[chat].orEmpty().filter { it.kind == Message.PHOTO }, if (named(chat).let { it.group && !it.encrypted }) "https://m.me/j/Example123/" else "")
+        ChatInfo("Mai Phạm Thu", inside.map { it.copy(nick = nick[it.id].orEmpty()) }, if (named(chat).let { it.group && !it.encrypted }) "https://m.me/j/Example123/" else "")
     }
 
     /** On Messenger, but in no list of this phone. */

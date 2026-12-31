@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Orbit"
+rootProject.name = "Glassenger"
 include(":app")

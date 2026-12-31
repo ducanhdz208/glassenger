@@ -34,6 +34,7 @@ private fun display(size: Int, leading: Int, weight: Int = 700) =
 object Type {
     val largeTitle = display(34, 41)
     val title = display(28, 34)
+    val title2 = display(22, 28)
     val title3 = display(20, 25, 600)
     val headline = text(17, 22, 600)
     val body = text(17, 22)
@@ -43,6 +44,7 @@ object Type {
     val footnote = text(13, 18, tracking = -0.004)
     val footnoteStrong = text(13, 18, 600, tracking = -0.004)
     val caption = text(12, 16, tracking = 0.0)
+    val captionStrong = text(12, 16, 600, tracking = 0.0)
     val note = text(11, 13, tracking = 0.0).copy(fontSize = 10.5.sp) // above somebody's head, where as much as possible has to fit
     val tab = text(11, 13, 600, tracking = 0.0)
     val timer = display(64, 70, 600).copy(fontFeatureSettings = "tnum")

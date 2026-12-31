@@ -1,10 +1,10 @@
 package io.github.ducanhdz208.orbit.core
 
-/** How somebody hears of a message that has come in while Orbit runs. */
+/** How somebody hears of a message that has come in while Glassenger runs. */
 enum class Tells { NOTHING, BANNER, NOTIFICATION }
 
 /**
- * What of Orbit is on the screen: its own pages, and the chats of the bubbles that are expanded. A chat is named by account and chat.
+ * What of Glassenger is on the screen: its own pages, and the chats of the bubbles that are expanded. A chat is named by account and chat.
  * [page] is the chat that is open in the pages.
  */
 data class Sight(val pages: Boolean = false, val page: String? = null, val bubbles: Set<String> = emptySet()) {
@@ -17,14 +17,14 @@ data class Sight(val pages: Boolean = false, val page: String? = null, val bubbl
 
     fun tells(chat: String): Tells = when {
         reads(chat) -> Tells.NOTHING
-        // A banner stands on the pages of Orbit. An expanded bubble lies above them, and alone it has no place for one.
+        // A banner stands on the pages of Glassenger. An expanded bubble lies above them, and alone it has no place for one.
         pages && bubbles.isEmpty() -> Tells.BANNER
         else -> Tells.NOTIFICATION
     }
 }
 
 /**
- * What of Orbit is in front of the person, counted as Android tells it: a page is left at once, and out of sight only a second or so later.
+ * What of Glassenger is in front of the person, counted as Android tells it: a page is left at once, and out of sight only a second or so later.
  * What comes in between is seen by nobody, so it goes by the first. [bubbles] are the chats of the bubbles that are in front.
  */
 data class Front(val pages: Int = 0, val bubbles: List<String> = emptyList()) {

@@ -326,7 +326,7 @@ func TestNoMoreOfAFileGoesToTheStorageThanIsAllowed(t *testing.T) {
 	if size, err := load(1 << 20); err != nil || size != 1<<20 {
 		t.Fatal(size, err)
 	}
-	if size, err := load(8 << 20); !errors.Is(err, errTooLarge) || size > 2<<20 || whyNot(err) != "It is too large for Orbit" {
+	if size, err := load(8 << 20); !errors.Is(err, errTooLarge) || size > 2<<20 || whyNot(err) != "It is too large for Glassenger" {
 		t.Error(size, err)
 	}
 	to, _ := os.Create(filepath.Join(t.TempDir(), "y"))

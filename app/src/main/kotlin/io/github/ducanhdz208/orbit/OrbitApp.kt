@@ -57,7 +57,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 
-/** Whether Orbit is light or dark, or goes with the phone. */
+/** Whether Glassenger is light or dark, or goes with the phone. */
 @Serializable
 enum class Light { PHONE, LIGHT, DARK }
 
@@ -90,7 +90,7 @@ class OrbitApp : Application() {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e ->
         // One thing that went wrong in the background is no reason to close the whole app.
-        android.util.Log.e("Orbit", "Something in the background failed", e)
+        android.util.Log.e("Glassenger", "Something in the background failed", e)
         note("Something in the background failed: ${e.javaClass.simpleName} at ${e.stackTrace.firstOrNull { "orbit" in it.className }?.run { "$fileName:$lineNumber" }}")
     })
     val accounts by lazy { Accounts(this, scope) }
@@ -107,7 +107,7 @@ class OrbitApp : Application() {
     val lock by lazy { AppLock(this) }
     val settings by lazy { JsonStore(File(filesDir, "settings.json"), Settings.serializer(), Settings(), scope) }
 
-    /** Orbit changes at once. Android needs a while and draws everything anew, so it is told by [tellLight] when nothing moves any more. */
+    /** Glassenger changes at once. Android needs a while and draws everything anew, so it is told by [tellLight] when nothing moves any more. */
     fun setLight(light: Light) = settings.update { it.copy(light = light) }
 
     /** Android keeps this and starts the app with it, so that nothing flashes in the wrong colour. */
@@ -196,7 +196,7 @@ class OrbitApp : Application() {
         scope.launch(Dispatchers.Main) { messenger.nickname(chat, person, name)?.let { Toast.makeText(this@OrbitApp, it, Toast.LENGTH_SHORT).show() } }
     }
 
-    /** Why Android ended Orbit the last times. */
+    /** Why Android ended Glassenger the last times. */
     private fun endings(): String = getSystemService(ActivityManager::class.java)?.getHistoricalProcessExitReasons(null, 0, 5).orEmpty().joinToString("; ") {
         val at = Instant.ofEpochMilli(it.timestamp).atZone(ZoneId.systemDefault())
         "${at.toLocalDate().dayOfMonth}. ${at.toLocalTime().withNano(0)} reason ${it.reason}.${it.status} importance ${it.importance}"
@@ -224,11 +224,11 @@ class OrbitApp : Application() {
     fun note(line: String) = synchronized(notes) {
         notes += "${LocalTime.now().withNano(0)} $line"
         while (notes.size > 60) notes.removeFirst()
-        if (BuildConfig.DEBUG || BuildConfig.APPLICATION_ID.endsWith(".demo")) android.util.Log.i("Orbit", line)
+        if (BuildConfig.DEBUG || BuildConfig.APPLICATION_ID.endsWith(".demo")) android.util.Log.i("Glassenger", line)
     }
 
     fun technicalLog(): String {
-        val app = "Orbit ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER}, Android ${Build.VERSION.RELEASE}, accounts: ${accounts.book.value.list.size}"
+        val app = "Glassenger ${BuildConfig.VERSION_NAME}, ${Build.MANUFACTURER}, Android ${Build.VERSION.RELEASE}, accounts: ${accounts.book.value.list.size}"
         val link = messenger.link.value
         val state = "${link.state} ${link.detail}, notifications ${settings.value.notify} ${Bell.allowed(this)} ${Stay.mayStay(this)} (${Stay.report()}; ${bell.report()}), active ${settings.value.active}, encrypted ${link.encrypted} ${link.trouble}, history ${link.history}"
         return listOf(app, state, Frames.report(), "ended: ${endings()}", synchronized(notes) { notes.joinToString("\n") }, messenger.journal()).filter { it.isNotBlank() }.joinToString("\n")

@@ -53,7 +53,7 @@ func (a *applier) run(query string, args ...any) {
 }
 
 // chat finds the chat behind one of Facebook's thread keys. An encrypted chat has two: a key in
-// Facebook's own list and the address that encrypted messages use. Orbit goes by the address.
+// Facebook's own list and the address that encrypted messages use. Glassenger goes by the address.
 func (a *applier) chat(key int64) int64 {
 	id := key
 	if a.err == nil {

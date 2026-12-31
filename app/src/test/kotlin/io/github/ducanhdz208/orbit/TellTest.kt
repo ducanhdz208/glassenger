@@ -35,7 +35,7 @@ class EarTest {
         assertTrue("said just now", now - 2_000 >= ear.floor(now))
         assertTrue("a few minutes late", now - 8 * MINUTE >= ear.floor(now))
         assertFalse("yesterday", now - 24 * HOUR >= ear.floor(now))
-        assertFalse("before Orbit began to listen", start - 11 * MINUTE >= Ear().hears(start).floor(start))
+        assertFalse("before Glassenger began to listen", start - 11 * MINUTE >= Ear().hears(start).floor(start))
     }
 
     @Test
@@ -192,7 +192,7 @@ class SoundTest {
     private val own = Tell(own = true)
 
     @Test
-    fun `Orbit only sounds where it was asked to and the phone was silent`() {
+    fun `Glassenger only sounds where it was asked to and the phone was silent`() {
         assertEquals(Noise.RING, Sound.own(own, phone, heard = false, Quiet()))
         assertEquals("never twice", Noise.NOTHING, Sound.own(own, phone, heard = true, Quiet()))
         assertEquals("not without being asked", Noise.NOTHING, Sound.own(Tell(), phone, heard = false, Quiet()))

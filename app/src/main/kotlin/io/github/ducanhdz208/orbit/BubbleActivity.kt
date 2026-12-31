@@ -52,14 +52,14 @@ class BubbleActivity : ComponentActivity() {
 
     private fun known(chat: Wanted) = orbit.accounts.book.value.list.any { it.key == chat.account }
 
-    /** Orbit shows one account at a time, and a bubble of another one borrows that place, see [Accounts.lend]. */
+    /** Glassenger shows one account at a time, and a bubble of another one borrows that place, see [Accounts.lend]. */
     private fun show() {
         chat?.takeIf { known(it) }?.let { orbit.accounts.lend(it.account) }
     }
 
     override fun onStop() {
         super.onStop()
-        // With pages of Orbit on the screen, they get their account back now. Otherwise the next of them that comes does.
+        // With pages of Glassenger on the screen, they get their account back now. Otherwise the next of them that comes does.
         if (!isChangingConfigurations && orbit.paged.value) orbit.accounts.giveBack()
     }
 

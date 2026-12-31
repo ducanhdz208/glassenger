@@ -58,7 +58,7 @@ import java.io.File
 import java.time.LocalTime
 import java.util.concurrent.ConcurrentHashMap
 
-/** Something that came in while Orbit is open, for the banner at the top. */
+/** Something that came in while Glassenger is open, for the banner at the top. */
 data class Fresh(val account: String, val chat: Chat, val words: String, val at: Long)
 
 /**
@@ -86,7 +86,7 @@ class Bell(private val app: OrbitApp) {
     @Volatile
     private var lookedAt = System.currentTimeMillis()
 
-    /** What of Orbit the person sees at this moment. A page that was just left is seen by nobody, and neither is one below the app lock. */
+    /** What of Glassenger the person sees at this moment. A page that was just left is seen by nobody, and neither is one below the app lock. */
     private fun sight(): Sight = app.front.value.sight(open.value?.let { tag(it.account, it.chat) }, app.lock.veils())
 
     init {
@@ -107,7 +107,7 @@ class Bell(private val app: OrbitApp) {
     /** Whether the messages of this account are told by notifications. */
     private fun announces(account: String) = app.settings.value.of(account).notify
 
-    /** Runs as long as Orbit does, for every account. */
+    /** Runs as long as Glassenger does, for every account. */
     suspend fun run() {
         if (memory.value.since == 0L) begin()
         for (shown in ours()) if (shown.id == SUM) manager.cancel(shown.tag, SUM)
@@ -277,7 +277,7 @@ class Bell(private val app: OrbitApp) {
 
     /** All that a notification says while the app lock is shut. A tap still leads to the chat, once the lock is open. */
     private fun bare(account: String, chat: String, words: String, count: Int, at: Long, from: Long, sign: Int, loud: Boolean): Notification =
-        NotificationCompat.Builder(app, Channels.MESSAGES).setSmallIcon(R.drawable.bell).setContentTitle("Orbit").setContentText(words).setNumber(count).setWhen(at).setShowWhen(true)
+        NotificationCompat.Builder(app, Channels.MESSAGES).setSmallIcon(R.drawable.bell).setContentTitle("Glassenger").setContentText(words).setNumber(count).setWhen(at).setShowWhen(true)
             .setContentIntent(PendingIntent.getActivity(app, 0, way(account, chat), FLAGS)).setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE).setPriority(NotificationCompat.PRIORITY_HIGH).setOnlyAlertOnce(!loud).setSilent(!loud || hushed())
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(plain(words, at))
@@ -332,7 +332,7 @@ class Bell(private val app: OrbitApp) {
 
     /** What a locked screen shows of it when it is not to show any words. No name either: the person has asked the phone for that. */
     private fun plain(words: String, at: Long): Notification =
-        NotificationCompat.Builder(app, Channels.MESSAGES).setSmallIcon(R.drawable.bell).setContentTitle("Orbit").setContentText(words).setWhen(at).setShowWhen(true).build()
+        NotificationCompat.Builder(app, Channels.MESSAGES).setSmallIcon(R.drawable.bell).setContentTitle("Glassenger").setContentText(words).setWhen(at).setShowWhen(true).build()
 
     /** Answering, and the chat's own emoji, which a locked phone asks to be unlocked for. */
     private fun NotificationCompat.Builder.deeds(account: String, chat: Chat): NotificationCompat.Builder {
@@ -378,13 +378,13 @@ class Bell(private val app: OrbitApp) {
     }
 
     /**
-     * Opens a chat as a bubble because the person has asked for it. Android lets it open by itself only while Orbit is in front.
+     * Opens a chat as a bubble because the person has asked for it. Android lets it open by itself only while Glassenger is in front.
      * Null when it is on its way, otherwise what to tell the person.
      */
     fun float(account: String, chat: Chat): String? {
-        if (!permitted() || !allowed(app)) return "Allow notifications for Orbit first"
+        if (!permitted() || !allowed(app)) return "Allow notifications for Glassenger first"
         if (!app.settings.value.tell.bubbles) return "Chat bubbles are off in the notification settings"
-        if (!Bubbles.allowed(app)) return "Your phone has bubbles switched off for Orbit"
+        if (!Bubbles.allowed(app)) return "Your phone has bubbles switched off for Glassenger"
         app.scope.launch { hide(account, app.accounts.messenger(account), chat, open = true) }
         return null
     }
@@ -440,7 +440,7 @@ class Bell(private val app: OrbitApp) {
         true
     }
 
-    /** Orbit's own sound, where the phone was listened to and stayed silent. Another app that plays one at this moment counts as well. */
+    /** Glassenger's own sound, where the phone was listened to and stayed silent. Another app that plays one at this moment counts as well. */
     private suspend fun step(listening: Chime.Listening, conversation: String) =
         chime.ring(Sound.own(app.settings.value.tell, Channels.phone(app, true, conversation), listening.end(), chime.quiet()), conversation)
 
@@ -529,7 +529,7 @@ class Bell(private val app: OrbitApp) {
         if (!send(tag, MISSED, notice, loud = false)) postBare()
     }
 
-    // ---- While Orbit is open ----
+    // ---- While Glassenger is open ----
 
     private fun said(chat: Chat, message: Message): String {
         val words = if (app.settings.value.tell.words) News.words(message) else News.hidden(1)
@@ -546,7 +546,7 @@ class Bell(private val app: OrbitApp) {
     /** Shows how a message will arrive. Tells whether the phone made a sound for it, or null if it is set to make none. */
     suspend fun test(): Boolean? = awake {
         if (!permitted()) return@awake null
-        val person = Person.Builder().setName("Orbit").setIcon(IconCompat.createWithBitmap(Faces.round(Faces.ball("orbit", "Orbit")))).build()
+        val person = Person.Builder().setName("Glassenger").setIcon(IconCompat.createWithBitmap(Faces.round(Faces.ball("orbit", "Glassenger")))).build()
         val style = NotificationCompat.MessagingStyle(Person.Builder().setName("You").build()).addMessage("It works. This is how a message will reach you.", System.currentTimeMillis(), person)
         val notice = NotificationCompat.Builder(app, Channels.MESSAGES).setSmallIcon(R.drawable.bell).setStyle(style).setAutoCancel(true).setTimeoutAfter(10 * 60_000).setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH).setContentIntent(PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), FLAGS)).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -616,7 +616,7 @@ class Bell(private val app: OrbitApp) {
         if (!send(tag, UNSENT, notice, loud = true)) postBare()
     }
 
-    /** Round, as people are everywhere in Orbit. */
+    /** Round, as people are everywhere in Glassenger. */
     suspend fun picture(address: String): Bitmap? = Faces.of(app, address, 4_000)?.let(Faces::round)
 
     companion object {
@@ -629,7 +629,7 @@ class Bell(private val app: OrbitApp) {
         private const val ID = 2
         private const val LOVED = 3
         /**
-         * Up to 1.6.3 Orbit put one line above several chats. When that went with the last message that was read, Android took away everything
+         * Up to 1.6.3 Glassenger put one line above several chats. When that went with the last message that was read, Android took away everything
          * below it, and with that the bubbles, also the one that had just been opened. Android puts several together by itself.
          */
         private const val SUM = 4

@@ -127,7 +127,7 @@ func whyNot(err error) string {
 	var refused statusError
 	switch {
 	case errors.Is(err, errTooLarge):
-		return "It is too large for Orbit"
+		return "It is too large for Glassenger"
 	case errors.Is(err, syscall.ENOSPC):
 		return "There is no room left on this phone"
 	case errors.Is(err, errNotConnected):
