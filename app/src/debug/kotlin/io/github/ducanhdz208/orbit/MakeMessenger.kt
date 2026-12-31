@@ -166,7 +166,20 @@ private class Pretend(
             Message("${chat.id}-poll", "Linh", "Linh!", "", false, chat.activity - 5 * minute, Message.POLL, "Where do we meet?", poll = "70", ballot = Ballot(listOf(
                 Option("1", "The library", 2, who = listOf("Linh", "Kiên"), faces = listOf(page, "")), Option("2", "The café around the corner, the one with the green door", 1, who = listOf("Tuấn"), faces = listOf("")), Option("3", "At mine"),
             ))) +
+            films(chat) +
             Message("${chat.id}-l", "Kiên", "Kiên!", "", false, chat.activity, text = chat.snippet)
+    }
+
+    /** Videos that somebody has put into the files folder: film-1.mp4, film-2.mp4 and so on. */
+    private fun films(chat: Chat): List<Message> = (1..3).mapNotNull { number ->
+        val film = File(write.parentFile, "film-$number.mp4").takeIf { it.exists() } ?: return@mapNotNull null
+        android.media.MediaMetadataRetriever().use { asked ->
+            asked.setDataSource(film.path)
+            val still = asked.getFrameAtTime(0) ?: return@mapNotNull null
+            val picture = File(context.cacheDir, "film-$number.jpg").also { file -> file.outputStream().use { still.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
+            val length = asked.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+            Message("${chat.id}-film$number", "Linh", "Linh!", "", false, chat.activity - 4 * minute + number, Message.VIDEO, url = "file://${picture.path}", width = still.width, height = still.height, duration = length, mime = "video/mp4", name = film.name)
+        }
     }
 
     override val friends = MutableStateFlow(
@@ -363,6 +376,7 @@ private class Pretend(
 
     private fun make(message: Message): File? = when {
         message.kind == Message.VOICE -> MakeMedia.voice(context, "voice-${message.duration}", (message.duration / 1000).toInt(), 3.0 + message.duration % 5000 / 1000.0)
+        message.kind == Message.VIDEO -> File(write.parentFile, message.name).takeIf { it.exists() }
         message.url.startsWith("file://") -> File(message.url.removePrefix("file://"))
         else -> null
     }

@@ -44,6 +44,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -157,10 +158,10 @@ internal fun SharedSheet(chat: Chat, shown: Boolean, onClose: () -> Unit, onGo: 
                         val address = rememberAddress(chat, one)
                         val at = address.value
                         var bounds by remember { mutableStateOf(Rect.Zero) }
+                        val open = LocalOpenPhotoKey.current == one.key
                         Box(
-                            Modifier.aspectRatio(1f).clip(RoundedRectangle(8.dp)).background(palette.fill).onGloballyPositioned { bounds = it.boundsInRoot() }.clickable(role = Role.Image) {
-                                // Photos are looked at here, and a video plays in its chat.
-                                if (one.kind != Message.PHOTO) go(one) else if (!at.isNullOrEmpty()) showGallery(galleryOf(chat.id, list, one, at, { bounds }, originCornerDp = 8f)) else if (at != null) address.again()
+                            Modifier.aspectRatio(1f).clip(RoundedRectangle(8.dp)).background(palette.fill).onGloballyPositioned { bounds = it.boundsInRoot() }.graphicsLayer { alpha = if (open) 0f else 1f }.clickable(role = Role.Image) {
+                                if (one.kind != Message.PHOTO && one.kind != Message.VIDEO) go(one) else if (!at.isNullOrEmpty() || one.kind == Message.VIDEO) showGallery(galleryOf(chat.id, list, one, at.orEmpty(), { bounds }, originCornerDp = 8f)) else if (at != null) address.again()
                             }, Alignment.Center,
                         ) {
                             if (!at.isNullOrEmpty()) AsyncImage(rememberPicture(at), one.kind, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

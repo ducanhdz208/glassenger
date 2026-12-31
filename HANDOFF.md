@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.6.6 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.7.0 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,18 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.7.0
+
+Asked for by the owner. Kotlin tests, and seen in the debug app on an emulator. **Not tried with a real account or on the real phone yet.**
+
+- **One viewer for photos and videos** (`Viewer.kt`, `media/Film.kt`; `VideoPlayer.kt` is gone). Both lie in the same pager, so zoom, swiping away and the flight back into the bubble are the same code. One tap hides or shows the
+  controls, also for photos, which it used to close.
+- `Film` plays with `MediaPlayer` on a `TextureView`. The `VideoView` of before was drawn by the phone itself: it could not be zoomed, fade or fly, and glass could not look at it. HDR videos may look flatter that way.
+- `Reel.Offered`: a video that is not on the phone waits for a tap when one swipes to it. The one that was tapped in the chat is fetched at once, in the viewer and not in its bubble any more.
+- `Carry.places` knows where the videos of a chat stand, for the flight. Whoever closes on another page than the first gets a fade, as before.
+- **Media, files and links** never opened a photo: `InfoSheets` in `Root.kt` had no `LocalGallery`.
+- To try it (debug): put `film-1.mp4` to `film-3.mp4` into the files folder, and they stand in the group chats. A file `hush` keeps the banners away.
 
 ## New in 1.6.6
 

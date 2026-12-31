@@ -34,11 +34,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -195,12 +200,14 @@ private fun LoopingGifVideo(path: String, modifier: Modifier) {
     )
 }
 
-/** A video message in the chat: poster thumbnail, duration pill, download progress, and tap-to-play. */
+/** A video message in the chat: poster thumbnail, duration pill, download progress, and tap to open it in the viewer. */
 @Composable
 fun VideoBubble(
     chat: Chat,
     message: Message,
     shape: Shape,
+    hidden: Boolean,
+    onBounds: (Rect) -> Unit,
     onMenu: () -> Unit,
     onPlay: () -> Unit,
 ) {
@@ -215,6 +222,8 @@ fun VideoBubble(
     Box(
         Modifier.width(wide)
             .aspectRatio(ratio)
+            .onGloballyPositioned { onBounds(Rect(it.positionInRoot(), it.size.toSize())) } // all of it, also what is beyond the screen
+            .graphicsLayer { alpha = if (hidden) 0f else 1f }
             .clip(shape)
             .background(palette.fill)
             .border(0.7.dp, palette.rule, shape)

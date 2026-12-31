@@ -297,7 +297,7 @@ private fun Pages(account: String) {
             leave, rememberCardBackdrop(ground),
             Modifier.statusBarsPadding().padding(start = 12.dp, top = 6.dp).graphicsLayer { alpha = (hero.share * 5f).coerceAtMost(1f) }.semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp,
         ) { Icon(Icons.Back, null) }
-        CompositionLocalProvider(LocalUnder provides page) {
+        CompositionLocalProvider(LocalUnder provides page, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey) {
             InfoSheets(chat, info, sheet, { sheet = it }, leave, { naming = it }) { person ->
                 met = person
                 info = false

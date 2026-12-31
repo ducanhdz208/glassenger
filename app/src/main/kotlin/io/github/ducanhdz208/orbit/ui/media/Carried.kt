@@ -3,6 +3,7 @@ package io.github.ducanhdz208.orbit.ui.media
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Shape
 import io.github.ducanhdz208.orbit.OrbitApp
 import io.github.ducanhdz208.orbit.core.Carrier
@@ -20,7 +21,9 @@ class Carry(
     private val app: OrbitApp,
     private val chat: Chat,
     private val messages: () -> List<Message>,
-    private val onPlayVideo: (Message, String) -> Unit = { _, _ -> },
+    /** Where the videos of this chat stand on the screen, by the key of the message: they open out of there, and go back. */
+    val places: MutableMap<String, Rect> = HashMap(),
+    private val onPlayVideo: (Message) -> Unit = {},
     private val onPoll: (PollDeed) -> Unit = {},
 ) {
     fun poll(deed: PollDeed) = onPoll(deed)
@@ -61,7 +64,9 @@ class Carry(
         if (message.isGif) return
         when (message.kind) {
             Message.VOICE -> app.voices.toggle(chat.id, message) { voiceAfter(messages(), it) }
-            Message.VIDEO, Message.FILE -> openCarried(message)
+            // The viewer fetches it. One that is still on its way out can only be stopped.
+            Message.VIDEO -> if (message.state == Message.SENDING && message.id in app.messenger.progress.value) app.messenger.cancel(chat.id, message.id) else onPlayVideo(message)
+            Message.FILE -> openCarried(message)
         }
     }
 
@@ -81,19 +86,18 @@ class Carry(
                     return@withContext
                 }
                 if (left || !app.inView) return@withContext
-                if (message.kind == Message.VIDEO) onPlayVideo(message, path)
-                else openDownloadedFile(app, message, path)
+                openDownloadedFile(app, message, path)
             }
         }
     }
 }
 
 @Composable
-fun Carried(carry: Carry, chat: Chat, message: Message, shape: Shape, onMenu: () -> Unit) {
+fun Carried(carry: Carry, chat: Chat, message: Message, shape: Shape, hidden: Boolean = false, onBounds: (Rect) -> Unit = {}, onMenu: () -> Unit) {
     when {
         message.isGif -> GifBubble(chat, message, shape, onMenu) { carry.tap(message) }
         message.kind == Message.VOICE -> VoiceBubble(message, shape, onMenu) { carry.tap(message) }
-        message.kind == Message.VIDEO -> VideoBubble(chat, message, shape, onMenu) { carry.tap(message) }
+        message.kind == Message.VIDEO -> VideoBubble(chat, message, shape, hidden, onBounds, onMenu) { carry.tap(message) }
         message.kind == Message.FILE -> FileBubble(chat, message, shape, onMenu) { carry.tap(message) }
     }
 }

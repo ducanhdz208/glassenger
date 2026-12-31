@@ -157,8 +157,6 @@ import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.media.Carried
 import io.github.ducanhdz208.orbit.ui.media.Carry
-import io.github.ducanhdz208.orbit.ui.media.VideoPlayerOverlay
-import io.github.ducanhdz208.orbit.ui.media.VideoSource
 import io.github.ducanhdz208.orbit.ui.parts.GlassBar
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
@@ -263,7 +261,6 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
     var bottom by remember { mutableIntStateOf(0) }
     val showGallery = LocalGallery.current
     var cameraOpen by remember { mutableStateOf(false) }
-    var playingVideo by rememberSaveable(stateSaver = VideoSource.Saver) { mutableStateOf<VideoSource?>(null) }
     var menuTarget by remember { mutableStateOf<HeldMessage?>(null) }
     val lifted = remember { Lift() }
     var forwarding by remember { mutableStateOf<Message?>(null) }
@@ -357,10 +354,11 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
 
     val now by rememberUpdatedState(messages.orEmpty())
     val read by rememberUpdatedState(readers)
-    val carry = remember(still) { Carry(app, still, { now }, { msg, path ->
-        keyboard?.hide() // it would lie over the video
-        focus.clearFocus()
-        playingVideo = VideoSource(path, msg.mime.ifBlank { "video/mp4" }, msg.name)
+    val places = remember(chat.id) { HashMap<String, Rect>() }
+    val carry = remember(still) { Carry(app, still, { now }, places, { msg ->
+        var last = Rect.Zero // it may leave the list while it is looked at
+        // Its still opens by itself in the viewer where it is encrypted.
+        showGallery(galleryOf(chat.id, now, msg, msg.url.takeUnless { msg.isSecret }.orEmpty(), { places[msg.key]?.also { last = it } ?: last }))
     }) { focus.clearFocus(); deed = it } }
     DisposableEffect(carry) { onDispose { carry.left = true } }
     DisposableEffect(chat.id) {
@@ -584,7 +582,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
         PhotoPanelView(
             panel,
             pictures,
-            { showGallery(Gallery(listOf(PhotoItem(it.toString())), 0)) },
+            { showGallery(Gallery(listOf(GalleryItem(Message("", kind = Message.PHOTO, url = it.toString()), "", it.toString())))) },
             { send("") },
             { uri ->
                 val replyId = replying?.id.orEmpty()
@@ -667,7 +665,6 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
             onSendNow = { uri -> sendPictures(app, chat.id, listOf(uri), "", replying?.id.orEmpty()); replying = null },
             onClose = { cameraOpen = false },
         )
-        VideoPlayerOverlay(playingVideo) { playingVideo = null }
         PhotoEditorOver(photoEditing, pictures)
     } }
 }
@@ -899,6 +896,7 @@ private fun Said(
     var bubbleBounds by remember(message.key) { mutableStateOf(Rect.Zero) }
     var photoBounds by remember(message.key) { mutableStateOf(Rect.Zero) }
     val heroHidden = LocalOpenPhotoKey.current == message.key
+    if (message.kind == Message.VIDEO) DisposableEffect(message.key, carry) { onDispose { carry.places -= message.key } }
     val address = rememberAddress(chat, message)
     val shape = remember(message.mine, line.first, line.last) { bubble(message.mine, line.first, line.last) }
 
@@ -1067,7 +1065,7 @@ private fun Said(
                                     MessageBubbleContent(
                                         chat, message, shape, address.value, carry,
                                         photoHidden = heroHidden,
-                                        onPhotoBounds = { photoBounds = it },
+                                        onPhotoBounds = { if (message.kind == Message.VIDEO) carry.places[message.key] = it else photoBounds = it },
                                     ) { onMenu(held()) }
                                 }
                             }
@@ -1129,7 +1127,7 @@ private fun MessageBubbleContent(
     if (message.about.isNotEmpty()) Answered(chat, message)
     if (message.ballot != null && message.kind == Message.POLL) PollCard(message, shape, carry, onMenu)
     else if (message.kind == Message.LINK || message.kind == Message.CALL || message.kind == Message.PLACE || message.kind == Message.CONTACT) Shared(message, address, shape) else {
-        if (message.carries) Carried(carry, chat, message, shape, onMenu)
+        if (message.carries) Carried(carry, chat, message, shape, photoHidden, onPhotoBounds, onMenu)
         else if (message.url.isNotEmpty()) Photo(message, address, shape, photoHidden, onPhotoBounds)
         if (message.text.isNotEmpty() && !((message.kind == Message.FILE || message.isGif) && message.text == message.name)) Words(message, shape, onMenu)
         else if (message.url.isEmpty() && !message.carries) Text(
