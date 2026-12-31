@@ -1,5 +1,10 @@
 package io.github.ducanhdz208.orbit.ui
 
+import io.github.ducanhdz208.orbit.ui.parts.Icon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.setValue
 import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import android.content.Context
 import android.graphics.Bitmap
@@ -146,7 +151,7 @@ fun InfoSheets(chat: Chat, shown: Boolean, sheet: InfoSheet?, onShow: (InfoSheet
                     InfoSheet.Mute -> Choose("Mute ${chat.title}?", "", MUTES, null) { minutes ->
                         close()
                         app.tell(null) { if (minutes < 0) it.mute(chat.id, true) else it.muteFor(chat.id, minutes) }
-                    }
+                    }.also { Quiet(chat) }
                     InfoSheet.Timer -> Choose(
                         "Disappearing messages",
                         if (chat.group) "New messages go from every phone after this time. Everybody in the group is told about it." else "New messages go from both phones after this time. ${chat.short} is told about it.",
@@ -226,6 +231,45 @@ private fun Rename(chat: Chat, shown: Boolean, onSave: (String) -> Unit) {
     Box(Modifier.fillMaxWidth().clip(RoundedRectangle(20.dp)).background(palette.fill).padding(horizontal = 16.dp)) { OneLine(words, "Name", Modifier.focusRequester(focus), GROUP_NAME, onDone = save) }
     Text("Everybody in this group sees it, in Messenger too.", style = Type.footnote, color = palette.secondary, align = TextAlign.Center)
     Row(Modifier.fillMaxWidth(), Arrangement.End) { LiquidButton(save, card, height = 48.dp, floats = false, lit = true) { Text("Save", style = Type.subheadStrong, color = palette.onAccent) } }
+}
+
+/** What else of a chat keeps quiet: its calls, being named there while it is muted, and how it sounds. */
+@Composable
+private fun Quiet(chat: Chat) {
+    val app = LocalContext.current.orbit
+    val palette = LocalPalette.current
+    fun ask(refused: () -> Unit, deed: suspend Messenger.() -> String?) {
+        val messenger = app.messenger
+        app.scope.launch(Dispatchers.Main) {
+            messenger.deed()?.let {
+                Toast.makeText(app, it, Toast.LENGTH_SHORT).show()
+                refused()
+            }
+        }
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedRectangle(24.dp)).background(palette.fill)) {
+        // Stays where the finger put it while Messenger is asked.
+        var silent by remember(chat.id, chat.callsMuted) { mutableStateOf(chat.callsMuted) }
+        SwitchRow("Mute only calls", { silent }, ground = palette.sheet) { on ->
+            silent = on
+            ask({ silent = !on }) { muteCalls(chat.id, on) }
+        }
+        if (chat.group) {
+            Rule()
+            var told by remember(chat.id, chat.namesMuted) { mutableStateOf(!chat.namesMuted) }
+            SwitchRow("Mentions while muted", { told }, ground = palette.sheet) { on ->
+                told = on
+                ask({ told = !on }) { muteNames(chat.id, !on) }
+            }
+        }
+        Rule()
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { app.bell.openTonesOf(chat) }.heightIn(min = 54.dp).padding(horizontal = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        ) {
+            Text("Sound and vibration", Modifier.weight(1f))
+            Icon(Icons.Forward, null, size = 14.dp, color = palette.secondary)
+        }
+    }
 }
 
 /** Says beside somebody's name that they manage the group. */

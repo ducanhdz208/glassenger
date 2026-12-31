@@ -13,7 +13,7 @@ itself from the GitHub releases of this repository. Licence AGPL-3.0, because of
 |---|---|
 | `engine/` | Go, on mautrix-meta (normal chats) and whatsmeow (encrypted chats), stores everything in SQLite |
 | `engine/build.sh` | builds `app/libs/engine.aar` with gomobile; run it after every change in `engine/` |
-| `app/src/main/…/core` | plain Kotlin without Android, tested: models, lines of a chat, places on the Orbit page |
+| `app/src/main/…/core` | plain Kotlin without Android, tested: models, lines of a chat |
 | `app/src/main/…/data` | `EngineMessenger` is the bridge to Go, `Accounts` for several logins, `Secret` for encrypted cookies |
 | `app/src/main/…/ui` | pages (`Root` navigates, `Home` holds the tabs), `ui/parts` pieces and motion, `ui/theme` themes, `ui/glass` Liquid Glass |
 | `app/src/main/…/call` | calls, in a process of their own |
@@ -70,6 +70,18 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.10.1
+
+What daily use has shown. Seen on the emulator, filmed frame by frame; how smooth it is can only be judged on a phone.
+
+- **The Orbit page is gone.** Its tab holds the calls (`CallsPage.kt`), and the button for them above the chats went with it. Of `core/Field.kt` only `direction` is left, for the colours.
+- **Searching**: the bar of the tabs turns into the field in its place (`Home.kt`). `rememberLift` takes what stands at the bottom to where the keyboard *will* end, so a keyboard that arrives in one step or grows by a row is no jerk.
+  Nothing flies (`LocalFlight`) while there is a search: shared elements are drawn above everything and covered the field.
+- **The field of a chat**: whom to mention lies over the messages and takes no room, camera and microphone come back without swinging.
+- **The edge above a chat** is lighter (`TopEdge` in `Conversation.kt`): less blur, less tint, and it ends beside the header.
+- **Chat info**: the emoji stands above the nicknames, the headings in line with the words on the cards. What was under "Notifications" is in the sheet of "Mute" (`Quiet` in `GroupSheets.kt`), which opens only while the chat is not muted.
+- **Photos**: with access to only some of them, the button asks once for all (`photosAsked`). Android always shows its own question; no app can choose "Allow all".
 
 ## New in 1.10.0
 

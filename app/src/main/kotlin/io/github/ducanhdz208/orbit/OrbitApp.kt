@@ -71,6 +71,7 @@ data class Settings(
     val active: Boolean = true, // seen by others as active, and sees them
     val skinTone: SkinTone = SkinTone.LIGHT,
     val pinLater: Set<String> = emptySet(), // the accounts whose reminder in the chat list was put away
+    val photosAsked: Boolean = false, // once more for all of them, after only some were chosen
     val recentEmoji: List<String> = emptyList(), // the latest first
     val quick: List<String> = emptyList(), // the six reactions that are offered first, where they are not the usual ones
     val lock: Boolean = false, // asks for the fingerprint, the face or the PIN of the phone

@@ -135,14 +135,14 @@ fun rememberCardBackdrop(color: Color = LocalPalette.current.cardSolid): Backdro
 
 /** Blurs and fades what scrolls up under the status bar and the floating buttons. */
 @Composable
-fun TopEdge(backdrop: Backdrop, modifier: Modifier = Modifier, below: Int = 14, full: Float = 0.35f, tint: Float = 0.72f) {
+fun TopEdge(backdrop: Backdrop, modifier: Modifier = Modifier, below: Int = 14, full: Float = 0.35f, tint: Float = 0.72f, blur: Float = 6f) {
     val palette = LocalPalette.current
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(
         modifier.fillMaxWidth().height(status + below.dp).drawPlainBackdrop(
             backdrop, { RectangleShape },
             effects = {
-                blur(6.dp.toPx())
+                blur(blur.dp.toPx())
                 runtimeShaderEffect("EdgeFade", EDGE_FADE, "content") {
                     setFloatUniform("size", size.width, size.height)
                     setColorUniform("tint", palette.sky)

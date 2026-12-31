@@ -109,7 +109,7 @@ fun ThemePicker(chat: Chat) {
         when (state) {
             READY -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 for (group in groups) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (groups.size > 1) Text(if (group[0].pictured) "With a picture" else "Colors and gradients", Modifier.padding(horizontal = 20.dp), Type.footnote, palette.secondary)
+                    if (groups.size > 1) Text(if (group[0].pictured) "With a picture" else "Colors and gradients", Modifier.padding(horizontal = 34.dp), Type.footnote, palette.secondary)
                     LazyRow(Modifier.selectableGroup(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(group, { it.id }) { theme -> Tile(theme, theme.id == worn) { chosen = theme } }
                     }

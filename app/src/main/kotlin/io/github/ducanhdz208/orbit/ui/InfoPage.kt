@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
@@ -42,7 +43,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -86,7 +86,6 @@ import io.github.ducanhdz208.orbit.core.ChatLook
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Messenger
-import io.github.ducanhdz208.orbit.core.Signs
 import io.github.ducanhdz208.orbit.core.Rights
 import io.github.ducanhdz208.orbit.core.Scene
 import io.github.ducanhdz208.orbit.core.Talk
@@ -108,8 +107,6 @@ import io.github.ducanhdz208.orbit.ui.theme.Tint
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.dressOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.time.ZoneId
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** Everything about one chat: who is in it, how it looks, and what pictures were sent. What opens above it, see [InfoSheets]. */
@@ -154,7 +151,8 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
                         Icon(Icons.Lock, null, size = 11.dp, color = palette.secondary)
                         Text("End-to-end encrypted", style = Type.footnote, color = palette.secondary)
                     }
-                    Row(Modifier.padding(top = 16.dp), Arrangement.spacedBy(10.dp)) {
+                    // All of them are as wide as each other, however many there are and however narrow the phone is.
+                    Row(Modifier.widthIn(max = 460.dp).fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                         val own = CallActivity.canCall(context, chat)
                         Deed(Icons.Call, "Call") { if (own) CallActivity.call(context, chat, video = false) else callElsewhere(context, chat) }
                         if (own) Deed(Icons.Video, "Video") { CallActivity.call(context, chat, video = true) }
@@ -174,11 +172,24 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
                     if (chat.group && !chat.encrypted && !chat.left) Way(Icons.LinkSign, "Invite with a link") { onSheet(InfoSheet.Invite) }
                 }
             }
+            item("emoji") {
+                Head("Quick emoji")
+                val theirs = chat.emoji.ifEmpty { LIKE }
+                Card(Modifier.padding(horizontal = 16.dp)) {
+                    // Whoever picks Messenger's own follows it again.
+                    QuickEmojiRow(look.emoji.ifEmpty { theirs }) { emoji -> app.looks.change(key) { it.copy(emoji = if (emoji == theirs) "" else emoji) } }
+                    if (look.emoji.isNotEmpty() && look.emoji != theirs) {
+                        Rule()
+                        Action("Use Messenger's $theirs") { app.looks.change(key) { it.copy(emoji = "") } }
+                    }
+                }
+                Text("Only on this phone. Messenger keeps its own quick emoji for this chat.", Modifier.padding(horizontal = 34.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
+            }
             if (!chat.group) item("nickname") {
                 val me by app.messenger.me.collectAsStateWithLifecycle()
                 Card(Modifier.padding(horizontal = 16.dp).padding(top = 22.dp)) {
                     val called = info.name.isNotEmpty() && info.name != chat.title
-                    Nickname("Nickname of ${chat.short}", if (called) chat.title else "") { onName(Member(chat.id, info.name, if (called) chat.title else "", chat.picture)) }
+                    Nickname("Nickname of ${info.name.ifEmpty { chat.title }}", if (called) chat.title else "") { onName(Member(chat.id, info.name, if (called) chat.title else "", chat.picture)) }
                     // In the chat with oneself there is only one to name.
                     if (me.id.isNotEmpty() && me.id != chat.id) {
                         Rule()
@@ -186,10 +197,6 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
                         Nickname("Your nickname", own?.nick.orEmpty()) { onName(Member(me.id, me.name, own?.nick.orEmpty(), me.picture, me = true)) }
                     }
                 }
-            }
-            if (!chat.left) item("notifications") {
-                Head("Notifications")
-                Quiet(chat) { onSheet(InfoSheet.Mute) }
             }
             if (rights.change) item("group") {
                 Card(Modifier.padding(horizontal = 16.dp).padding(top = 22.dp)) {
@@ -211,7 +218,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
             item("theme") {
                 Head("Theme")
                 ThemePicker(chat)
-                Text("Everybody in this chat sees its theme, in Messenger too.", Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
+                Text("Everybody in this chat sees its theme, in Messenger too.", Modifier.padding(horizontal = 34.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
                 OwnLook(look) { app.looks.change(key) { it.copy(tint = null, scene = Scene.THEME) } }
             }
             item("colour") {
@@ -238,20 +245,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
                         }
                     }
                 }
-                Text("Your own color and background are only for you, on this phone.", Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
-            }
-            item("emoji") {
-                Head("Quick emoji")
-                val theirs = chat.emoji.ifEmpty { LIKE }
-                Card(Modifier.padding(horizontal = 16.dp)) {
-                    // Whoever picks Messenger's own follows it again.
-                    QuickEmojiRow(look.emoji.ifEmpty { theirs }) { emoji -> app.looks.change(key) { it.copy(emoji = if (emoji == theirs) "" else emoji) } }
-                    if (look.emoji.isNotEmpty() && look.emoji != theirs) {
-                        Rule()
-                        Action("Use Messenger's $theirs") { app.looks.change(key) { it.copy(emoji = "") } }
-                    }
-                }
-                Text("Only on this phone. Messenger keeps its own quick emoji for this chat.", Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
+                Text("Your own color and background are only for you, on this phone.", Modifier.padding(horizontal = 34.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
             }
             if (info.photos.isNotEmpty()) {
                 item("photos") { Head("Photos") }
@@ -296,64 +290,6 @@ private fun Nickname(name: String, value: String, tap: () -> Unit) = Row(
     Text(value.ifEmpty { "Set" }, Modifier.widthIn(max = 160.dp), color = LocalPalette.current.control, maxLines = 1)
 }
 
-/** What of a chat keeps quiet: its messages, its calls, and being named there while it is muted. */
-@Composable
-private fun Quiet(chat: Chat, onMute: () -> Unit) {
-    val context = LocalContext.current
-    val app = context.orbit
-    val palette = LocalPalette.current
-    val now = rememberNow()
-    val zone = remember { ZoneId.systemDefault() }
-    fun ask(refused: () -> Unit = {}, deed: suspend Messenger.() -> String?) {
-        val messenger = app.messenger
-        app.scope.launch(Dispatchers.Main) {
-            messenger.deed()?.let {
-                Toast.makeText(app, it, Toast.LENGTH_SHORT).show()
-                refused()
-            }
-        }
-    }
-    Card(Modifier.padding(horizontal = 16.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { if (chat.muted) ask { mute(chat.id, false) } else onMute() }.heightIn(min = 60.dp).padding(horizontal = 18.dp, vertical = 8.dp),
-            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Messages")
-                Text(if (chat.muted) Signs.muted(chat.mutedUntil, now, zone) else "On", style = Type.footnote, color = palette.secondary)
-            }
-            Text(if (chat.muted) "Unmute" else "Mute", color = palette.control)
-        }
-        Rule()
-        if (chat.muted) {
-            Text("Calls don't ring while the chat is muted.", Modifier.padding(horizontal = 18.dp, vertical = 14.dp), Type.footnote, palette.secondary)
-        } else {
-            // Stays where the finger put it while Messenger is asked.
-            var silent by remember(chat.id, chat.callsMuted) { mutableStateOf(chat.callsMuted) }
-            SwitchRow("Mute calls", { silent }, "Messages still come.") { on ->
-                silent = on
-                ask({ silent = !on }) { muteCalls(chat.id, on) }
-            }
-        }
-        if (chat.group) {
-            Rule()
-            var told by remember(chat.id, chat.namesMuted) { mutableStateOf(!chat.namesMuted) }
-            SwitchRow("Mentions while muted", { told }, "You still hear of it when somebody names you in this chat while it is muted.") { on ->
-                told = on
-                ask({ told = !on }) { muteNames(chat.id, !on) }
-            }
-        }
-        Rule()
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { app.bell.openTonesOf(chat) }.heightIn(min = 56.dp).padding(horizontal = 18.dp),
-            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-        ) {
-            Text("Sound and vibration", Modifier.weight(1f))
-            Icon(Icons.Forward, null, size = 14.dp, color = palette.secondary)
-        }
-    }
-}
-
 @Composable
 private fun Way(icon: ImageVector, name: String, value: String = "", tap: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = tap).heightIn(min = 54.dp).padding(horizontal = 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
@@ -366,14 +302,15 @@ private fun Way(icon: ImageVector, name: String, value: String = "", tap: () -> 
 /** So many people of a large group stand on the page, or the rest of it would be far away. */
 private const val FEW = 6
 
+/** Stands in line with the words on the cards. */
 @Composable
-private fun Head(title: String) = Text(title, Modifier.padding(start = 20.dp, top = 28.dp, bottom = 10.dp).semantics { heading() }, Type.title3)
+private fun Head(title: String) = Text(title, Modifier.padding(start = 34.dp, end = 20.dp, top = 28.dp, bottom = 10.dp).semantics { heading() }, Type.title3)
 
 @Composable
-private fun Deed(icon: ImageVector, name: String, on: Boolean = false, tap: () -> Unit) {
+private fun RowScope.Deed(icon: ImageVector, name: String, on: Boolean = false, tap: () -> Unit) {
     val palette = LocalPalette.current
     Column(
-        Modifier.width(80.dp).clip(RoundedRectangle(20.dp)).background(if (on) palette.ink else palette.card).clickable(role = Role.Button, onClick = tap).padding(vertical = 12.dp),
+        Modifier.weight(1f, fill = false).width(88.dp).clip(RoundedRectangle(20.dp)).background(if (on) palette.ink else palette.card).clickable(role = Role.Button, onClick = tap).padding(vertical = 12.dp),
         Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, color = if (on) palette.ground else palette.ink)

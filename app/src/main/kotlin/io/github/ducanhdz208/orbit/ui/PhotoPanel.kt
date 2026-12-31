@@ -55,7 +55,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -204,13 +203,23 @@ private fun Context.has(permission: String) = checkSelfPermission(permission) ==
 
 private fun MutableList<Uri>.choose(more: List<Uri>) = more.filterNot { it in this }.take(MOST_PICTURES - size).let(::addAll)
 
-/** Opens and closes the photos, and asks for them the first time. Who says no still has the buttons above them, for the phone's own pickers. */
+/**
+ * Opens and closes the photos, and asks for them the first time. Where only some of them may be seen it asks once for all, and then leaves it at
+ * that. Who says no still has the buttons above them, for the phone's own pickers.
+ */
 @Composable
 fun PictureButton(panel: PhotoPanel, chosen: SnapshotStateList<Uri>, onOpen: () -> Unit) {
     val context = LocalContext.current
+    val app = context.orbit
     val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { onOpen() }
+    fun open() {
+        val some = wanted.any(context::has)
+        if (all.all(context::has) || some && app.settings.state.value.photosAsked) return onOpen()
+        if (some) app.settings.update { it.copy(photosAsked = true) }
+        ask.launch(wanted)
+    }
     Box(
-        Modifier.size(38.dp, 54.dp).clickable(null, null, role = Role.Button) { if (panel.open) panel.close() else if (wanted.any(context::has)) onOpen() else ask.launch(wanted) }
+        Modifier.size(38.dp, 54.dp).clickable(null, null, role = Role.Button) { if (panel.open) panel.close() else open() }
             .semantics { contentDescription = if (panel.open) "Close photos" else "Send pictures" },
         Alignment.Center,
     ) { Icon(Icons.Picture, null, size = 24.dp, color = LocalPalette.current.control) }

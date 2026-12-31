@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -59,7 +58,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Link
@@ -89,7 +87,7 @@ private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), GRO
 
 /** The way in: people to write to, what is new, and every chat below. */
 @Composable
-fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, onShowCalls: () -> Unit, onNew: () -> Unit, onOpen: (Chat) -> Unit) {
+fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, onNew: () -> Unit, onOpen: (Chat) -> Unit) {
     val app = LocalContext.current.orbit
     val palette = LocalPalette.current
     val link by app.messenger.link.collectAsStateWithLifecycle()
@@ -141,7 +139,6 @@ fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, 
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 for (one in Filter.entries) Chip(if (one == Filter.UNREAD && unread > 0) "Unread $unread" else one.label, one == filter) { filter = one }
             }
-            Round(Icons.Call, "Call history", onClick = onShowCalls)
             val waiting = when (knocks) {
                 0 -> "Archived chats and requests"
                 1 -> "Archived chats and requests, 1 new request"

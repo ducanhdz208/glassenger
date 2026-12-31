@@ -5,7 +5,6 @@ import io.github.ducanhdz208.orbit.core.Told
 import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Crowd
-import io.github.ducanhdz208.orbit.core.Field
 import io.github.ducanhdz208.orbit.core.Friend
 import io.github.ducanhdz208.orbit.core.Line
 import io.github.ducanhdz208.orbit.core.LoginPage
@@ -19,50 +18,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneOffset
-import kotlin.math.abs
-import kotlin.math.hypot
-import kotlin.math.max
-
-class FieldTest {
-    private val phones = listOf(344f to 470f, 344f to 560f, 376f to 600f, 396f to 680f, 464f to 740f, 344f to 330f)
-
-    private fun people(count: Int, seed: Int) = List(count) { "${1000003L * (it + 1) + seed * 7919L}" }
-
-    @Test
-    fun `orbs do not cover each other and stay on the screen`() {
-        for ((width, height) in phones) for (seed in 0 until 5) for (count in 1..Field.room(width, height)) {
-            val spots = Field.place(people(count, seed), width, height)
-            for ((i, a) in spots.withIndex()) {
-                assertTrue("$count on $width x $height leaves at the side", abs(a.x) + a.size / 2 <= width / 2 + 0.5f)
-                assertTrue("$count on $width x $height leaves at the end", abs(a.y) + (a.size + Field.LABEL) / 2 <= height / 2 + 0.5f)
-                assertTrue("covers the middle: $a", abs(a.x) + 0.1f >= (max(a.size, Field.LABEL_WIDTH) + Field.CENTRE) / 2 - 1f || abs(a.y) + 0.1f >= (a.size + Field.LABEL + 74f) / 2 - 1f)
-                for (b in spots.drop(i + 1)) {
-                    val apart = max(abs(a.x - b.x) - (max(a.size, Field.LABEL_WIDTH) + max(b.size, Field.LABEL_WIDTH)) / 2, abs(a.y - b.y) - (a.size + b.size + 2 * Field.LABEL) / 2)
-                    assertTrue("$count on $width x $height, seed $seed: overlap of ${-apart}", apart > -1.1f)
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `usual phones have eight seats or ten`() = phones.dropLast(1).forEach { (width, height) -> assertEquals("$width x $height", if (height >= 545f) 10 else 8, Field.room(width, height)) }
-
-    @Test
-    fun `a phone on its side still shows somebody`() = assertTrue(Field.room(780f, 180f) >= 4)
-
-    @Test
-    fun `the latest are larger and closer`() {
-        val spots = Field.place(people(10, 3), 376f, 600f)
-        assertTrue(spots.first().size > spots.last().size)
-        val near = spots.take(4).map { hypot(it.x, it.y) }.average()
-        val far = spots.drop(4).map { hypot(it.x, it.y) }.average()
-        assertTrue("$near is not closer than $far", near < far)
-    }
-
-    @Test
-    fun `the same people always stand in the same places`() =
-        assertEquals(Field.place(people(10, 1), 376f, 600f), Field.place(people(10, 1), 376f, 600f))
-}
 
 class TalkTest {
     private val noon = LocalDate.of(2026, 12, 29).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()

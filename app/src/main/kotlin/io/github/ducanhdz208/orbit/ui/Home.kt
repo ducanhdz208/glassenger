@@ -1,13 +1,10 @@
 package io.github.ducanhdz208.orbit.ui
 
 import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.animateFloatAsState
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -25,7 +22,16 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -113,7 +119,6 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     val selected = remember { { current } }
     var searching by rememberSaveable { mutableStateOf(false) }
     var asideOpen by remember { mutableStateOf(false) }
-    var callsOpen by remember { mutableStateOf(false) }
     var blockedOpen by remember { mutableStateOf(false) }
     var licencesOpen by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
@@ -122,6 +127,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     val words = rememberTextFieldState()
     // Kept here, so that the bar can bring the pages back to their top.
     val chatList = rememberLazyListState()
+    val callList = rememberLazyListState()
     val youScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val unread = remember(chats) { Signs.unread(chats.orEmpty()) }
@@ -133,14 +139,23 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                 if (chatList.firstVisibleItemIndex > FAR) chatList.scrollToItem(FAR)
                 chatList.animateScrollToItem(0)
             }
+            1 -> if (tab != 1) callList.requestScrollToItem(0) else scope.launch {
+                if (callList.firstVisibleItemIndex > FAR) callList.scrollToItem(FAR)
+                callList.animateScrollToItem(0)
+            }
             2 -> scope.launch { if (tab != 2) youScroll.scrollTo(0) else youScroll.animateScrollTo(0, spring(1f, 300f)) }
         }
     }
     val stopSearching = {
         searching = false
+        focus.clearFocus()
         words.clearText()
     }
     val found = if (searching) remember(chats, words.text.toString()) { search(chats.orEmpty(), words.text.toString()) } else null
+    // Stays what it was while the page goes, or it would say for a moment that there is nothing.
+    val last = remember { mutableStateOf("" to emptyList<Chat>()) }.apply { if (found != null) value = words.text.toString() to found }.value
+    val lift = rememberLift()
+    val above = Modifier.navigationBarsPadding().offset { IntOffset(0, -lift()) }
 
     // A chat that comes or goes is still above this page, and a step back belongs to it.
     BackHandler(here && searching) { stopSearching() }
@@ -164,16 +179,17 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                 },
                 label = "tabs",
             ) { shown ->
-                CompositionLocalProvider(LocalFlight provides flight.takeIf { shown == destination }, LocalPage provides window) {
+                // What flies lies above everything, so nothing does while there is a search: it would cover the field.
+                CompositionLocalProvider(LocalFlight provides flight.takeIf { shown == destination && !searching }, LocalPage provides window) {
                     when (shown) {
-                        -1 -> SearchPage(found.orEmpty(), words.text.toString(), chats.orEmpty(), Modifier.imePadding()) {
+                        -1 -> SearchPage(last.second, last.first, chats.orEmpty()) {
                             stopSearching()
                             onOpen(it)
                         }
                         else -> saved.SaveableStateProvider(shown) {
                             when (shown) {
-                                0 -> ChatsPage(chats, chatList, onShowAside = { asideOpen = true }, onShowCalls = { callsOpen = true }, onNew = { meeting = true }, onOpen = onOpen)
-                                1 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
+                                0 -> ChatsPage(chats, chatList, onShowAside = { asideOpen = true }, onNew = { meeting = true }, onOpen = onOpen)
+                                1 -> CallsPage(callList, onOpen)
                                 else -> YouPage(youScroll, onBlocked = { blockedOpen = true }) { licencesOpen = true }
                             }
                         }
@@ -181,16 +197,15 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                 }
             }
         }
-        val edge by animateFloatAsState(if (searching || tab != 1) 1f else 0f, tween(220), label = "edge")
-        if (edge > 0f) TopEdge(page, Modifier.graphicsLayer { alpha = edge })
-        CallBar(page, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 82.dp), below = true)
-        UndoBar(page, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 82.dp + callRoom()))
-        Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 10.dp)
-                .widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 20.dp),
-            Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-        ) {
-            if (searching) {
+        TopEdge(page)
+        CallBar(page, Modifier.align(Alignment.BottomCenter).then(above).padding(bottom = 82.dp), below = true)
+        UndoBar(page, Modifier.align(Alignment.BottomCenter).then(above).padding(bottom = 82.dp + callRoom()))
+        // One turns into the other in its place, and both stand on the same line. The way up to the keyboard comes after that.
+        AnimatedContent(
+            searching, Modifier.align(Alignment.BottomCenter).then(above).padding(bottom = 10.dp).widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 20.dp),
+            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) using null }, label = "bar",
+        ) { asks -> Row(Modifier.fillMaxWidth().height(64.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            if (asks) {
                 SearchField(words, page, Modifier.weight(1f)) { found?.firstOrNull()?.let { stopSearching(); onOpen(it) } }
                 LiquidButton(stopSearching, page, Modifier.semantics { contentDescription = "Close search" }, height = 56.dp, padding = 17.dp) {
                     Icon(Icons.Cross, null)
@@ -198,7 +213,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
             } else {
                 Box(Modifier.weight(1f)) {
                     LiquidBottomTabs(selected, { tab = it }, page, 3, Modifier.fillMaxWidth(), onTap = ::top) {
-                        listOf(Icons.Chats to "Chats", Icons.Orbit to "Orbit", Icons.You to "You").forEachIndexed { index, (icon, name) ->
+                        listOf(Icons.Chats to "Chats", Icons.Call to "Calls", Icons.You to "You").forEachIndexed { index, (icon, name) ->
                             val waiting = if (index == 0 && unread > 0) Modifier.semantics { stateDescription = if (unread == 1) "1 unread chat" else "$unread unread chats" } else Modifier
                             LiquidBottomTab(index == tab, { top(index); tab = index }, waiting) {
                                 Icon(icon, null, size = 23.dp)
@@ -216,7 +231,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                     Icon(Icons.Search, null)
                 }
             }
-        }
+        } }
         if (tab == 2 && !searching) CompositionLocalProvider(LocalUnder provides page) {
             BlockedSheet(here && blockedOpen) { blockedOpen = false }
             LicencesSheet(here && licencesOpen) { licencesOpen = false }
@@ -224,10 +239,6 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
         if (tab == 0 && !searching) CompositionLocalProvider(LocalUnder provides page) {
             AsideSheet(here && asideOpen, { asideOpen = false }) { chat ->
                 asideOpen = false
-                onOpen(chat)
-            }
-            CallsSheet(here && callsOpen, { callsOpen = false }) { chat ->
-                callsOpen = false
                 onOpen(chat)
             }
             NewChatSheet(here && meeting, { meeting = false }) { chat ->
@@ -262,6 +273,27 @@ private fun SearchField(
             },
         )
     }
+}
+
+/**
+ * How far what stands at the bottom has to go up for the keyboard, in pixels. It goes by itself to where the keyboard will end: some keyboards
+ * arrive in one step, or grow by a row once they are there, and following them would be a jerk. While the keyboard glides it is never behind it.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun rememberLift(): () -> Int {
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val start = WindowInsets.imeAnimationSource
+    val goal = WindowInsets.imeAnimationTarget
+    val bars = WindowInsets.navigationBars
+    val own = remember { Animatable(ime.getBottom(density).toFloat()) }
+    LaunchedEffect(density) { snapshotFlow { goal.getBottom(density) }.collectLatest { own.animateTo(it.toFloat(), spring(1f, 900f)) } }
+    return remember(density) { {
+        val now = ime.getBottom(density)
+        val at = own.value.roundToInt()
+        ((if (start.getBottom(density) != goal.getBottom(density)) maxOf(at, now) else at) - bars.getBottom(density)).coerceAtLeast(0)
+    } }
 }
 
 /** The large title of a page. */

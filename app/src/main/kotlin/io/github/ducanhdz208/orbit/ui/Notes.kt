@@ -1,6 +1,5 @@
 package io.github.ducanhdz208.orbit.ui
 
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -95,12 +94,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
@@ -123,14 +119,12 @@ import io.github.ducanhdz208.orbit.ui.parts.pane
 import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import io.github.ducanhdz208.orbit.ui.parts.rememberNow
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
-import io.github.ducanhdz208.orbit.ui.theme.Tint
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.tintOf
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -409,7 +403,7 @@ private fun Speech(modifier: Modifier = Modifier, content: @Composable () -> Uni
     val palette = LocalPalette.current
     val ground = if (palette.dark) palette.bubble else Color.White
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.shadow(8.dp, RoundedRectangle(20.dp)).clip(RoundedRectangle(20.dp)).background(ground).widthIn(min = 84.dp, max = 260.dp).padding(horizontal = 16.dp, vertical = 10.dp), Alignment.Center) { content() }
+        Box(Modifier.clip(RoundedRectangle(20.dp)).background(ground).widthIn(min = 84.dp, max = 260.dp).padding(horizontal = 16.dp, vertical = 10.dp), Alignment.Center) { content() }
         Box(
             Modifier.size(18.dp, 8.dp).drawBehind {
                 drawPath(Path().apply { moveTo(0f, 0f); quadraticTo(size.width * 0.3f, 0f, size.width / 2, size.height); quadraticTo(size.width * 0.7f, 0f, size.width, 0f); close() }, ground)

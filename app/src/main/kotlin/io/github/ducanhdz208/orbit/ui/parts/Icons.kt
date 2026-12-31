@@ -46,10 +46,6 @@ object Icons {
     val Open = icon("open") { line("M10 5H6.5A2 2 0 0 0 4.5 7V17.5a2 2 0 0 0 2 2H17a2 2 0 0 0 2 -2V14M14 4.5H19.5V10M19 5L11.5 12.5", 2.1f) }
     val ArrowUp = icon("send") { line("M12 19.5V5M5.8 11.2L12 5L18.2 11.2", 2.6f) }
     val Search = icon("search") { line(circle(10.5f, 10.5f, 6.3f) + "M15.3 15.3L20 20", 2.4f) }
-    val Orbit = icon("orbit") {
-        line(circle(12f, 12f, 8.8f), 1.9f)
-        solid(circle(12f, 12f, 4.1f) + circle(18.4f, 6f, 2.7f))
-    }
     val Chats = icon("chats") { line("M9 6.5H20M9 12H20M9 17.5H20", 2.4f); solid(circle(4.6f, 6.5f, 1.6f) + circle(4.6f, 12f, 1.6f) + circle(4.6f, 17.5f, 1.6f)) }
     val You = icon("you") { solid(circle(12f, 7.8f, 4.2f) + "M4 19.4a8 6.4 0 0 1 16 0a1.3 1.3 0 0 1 -1.3 1.3H5.3A1.3 1.3 0 0 1 4 19.4z") }
     val Lock = icon("lock") {

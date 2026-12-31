@@ -593,7 +593,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
                 Past(if (beginning == Link.BEGINNING) "Nothing here yet" else beginning, looking)
             }
         }
-        TopEdge(page, below = 88, full = 0.72f, tint = if (busy) 0.35f else 0.97f)
+        TopEdge(page, below = 56, full = 0.32f, tint = if (busy) 0.25f else 0.64f, blur = 3f)
         Header(chat, page, lower, mayWrite, onBack?.let { { if (panel.open) panel.close(); it() } }, {
             if (panel.open) panel.close()
             keyboard?.hide() // it would stay up over the page about the chat

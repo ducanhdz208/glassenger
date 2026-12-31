@@ -1,5 +1,10 @@
 package io.github.ducanhdz208.orbit.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +58,7 @@ import kotlinx.coroutines.delay
  * What a search has found: the chats and people by their names, those that were put away, whom Facebook knows by that name, and the
  * messages with the words.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchPage(found: List<Chat>, query: String, allChats: List<Chat>, modifier: Modifier = Modifier, onOpen: (Chat) -> Unit) {
     val app = LocalContext.current.orbit
@@ -118,7 +124,9 @@ fun SearchPage(found: List<Chat>, query: String, allChats: List<Chat>, modifier:
         meet(app, chat.id)
     }
 
-    LazyColumn(modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = PaddingValues(top = topRoom(), bottom = bottomRoom())) {
+    // Room for the keyboard is made once, and not anew with every step of its way.
+    val keys = with(LocalDensity.current) { (WindowInsets.imeAnimationTarget.getBottom(this) - WindowInsets.navigationBars.getBottom(this)).coerceAtLeast(0).toDp() }
+    LazyColumn(modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = PaddingValues(top = topRoom(), bottom = bottomRoom() + keys)) {
         item("title") { PageTitle("Search", Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
         if (trimmed.length >= 2) item("filters") { FilterRow(filtering, authors, moves()) }
         if (found.isEmpty() && fresh.isEmpty() && put.isEmpty() && besides.isEmpty() && hits.isEmpty() && problem.isEmpty()) item("empty") {

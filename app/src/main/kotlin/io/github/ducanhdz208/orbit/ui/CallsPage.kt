@@ -8,13 +8,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,7 +59,7 @@ private const val PAGE = 100
 
 /** The calls of all chats, day by day. A tap goes to the chat, and the button at the end calls back. */
 @Composable
-internal fun CallsSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> Unit) = SheetOver(shown, onClose, stretches = true) {
+internal fun CallsPage(list: LazyListState, onOpen: (Chat) -> Unit) {
     val app = LocalContext.current.orbit
     val messenger = app.messenger
     val palette = LocalPalette.current
@@ -75,24 +77,24 @@ internal fun CallsSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> U
     LaunchedEffect(limit) { messenger.arrivals.collect { calls = messenger.calls(limit) } }
     val byId = remember(chats, away) { (away + chats.orEmpty()).associateBy { it.id } }
     val days = remember(calls) { CallBook.days(calls.orEmpty(), zone) }
-    val list = rememberLazyListState()
     val atEnd by remember { derivedStateOf { list.layoutInfo.let { it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: -1) >= it.totalItemsCount - 3 } } }
     LaunchedEffect(atEnd) { if (atEnd && (calls?.size ?: 0) >= limit) limit += PAGE }
 
-    Column(Modifier.fillMaxWidth().weight(1f).padding(top = 14.dp)) {
-        Text("Calls", Modifier.padding(horizontal = 20.dp).semantics { heading() }, Type.headline)
-        if (calls?.isEmpty() == true) Text(
-            "No calls yet. Those you make and get from now on appear here.",
-            Modifier.fillMaxWidth().padding(32.dp), Type.subhead, palette.secondary, TextAlign.Center,
-        )
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), list, PaddingValues(bottom = 16.dp)) {
-            for (day in days) {
-                item("day ${day.day}") {
-                    Text(Talk.dayName(day.day, today), Modifier.animateItem().padding(horizontal = 20.dp, vertical = 10.dp).semantics { heading() }, Type.footnoteStrong, palette.secondary)
-                }
-                items(day.calls, { "call ${it.id}" }) { call ->
-                    CallRow(call, byId[call.chat] ?: Chat(call.chat), zone, Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 420f), fadeOutSpec = tween(120))) { onOpen(it) }
-                }
+    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), list, PaddingValues(top = topRoom(), bottom = bottomRoom())) {
+        item("title") { PageTitle("Calls", Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
+        item("trouble") { Trouble(Modifier.animateItem().padding(horizontal = 16.dp).padding(bottom = 10.dp)) }
+        if (calls?.isEmpty() == true) item("empty") {
+            Text(
+                "No calls yet. Those you make and get from now on appear here.",
+                Modifier.animateItem().fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp), Type.subhead, palette.secondary, TextAlign.Center,
+            )
+        }
+        for (day in days) {
+            item("day ${day.day}") {
+                Text(Talk.dayName(day.day, today), Modifier.animateItem().padding(horizontal = 20.dp, vertical = 10.dp).semantics { heading() }, Type.footnoteStrong, palette.secondary)
+            }
+            items(day.calls, { "call ${it.id}" }) { call ->
+                CallRow(call, byId[call.chat] ?: Chat(call.chat), zone, Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 420f), fadeOutSpec = tween(120))) { onOpen(it) }
             }
         }
     }

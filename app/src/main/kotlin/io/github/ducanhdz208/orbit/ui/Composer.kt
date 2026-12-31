@@ -13,6 +13,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.layout.layout
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -42,8 +44,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.delay
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,7 +55,6 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -190,15 +189,22 @@ internal fun Composer(
         }
     }
 
-    Column(modifier, Arrangement.spacedBy(8.dp)) {
+    // The people to choose from stay what they were while they go: with none of them left the list would fall in on itself first.
+    val offered = remember { mutableStateOf(emptyList<MentionCandidate>()) }.apply { if (candidates.isNotEmpty()) value = candidates }.value
+
+    Column(modifier) {
         LockHint(speaking, Modifier.align(Alignment.End).padding(end = 48.dp))
-        // Live @mention picker floating directly above the composer
+        // It lies over the chat and takes no room of its own, or the messages would move up and down with it.
         AnimatedVisibility(
             candidates.isNotEmpty(),
+            Modifier.layout { measurable, constraints ->
+                val placed = measurable.measure(constraints)
+                layout(placed.width, 0) { placed.place(0, -placed.height - 8.dp.roundToPx()) }
+            },
             enter = expandVertically(spring(0.84f, 520f)) + fadeIn(tween(140)),
             exit = shrinkVertically(spring(1f, 700f)) + fadeOut(tween(100)),
         ) {
-            MentionPicker(candidates, page) { pick ->
+            MentionPicker(offered, page) { pick ->
                 val active = activeMention ?: return@MentionPicker
                 val (updated, cursor) = Mentions.apply(draft.text.toString(), active, pick)
                 draft.edit {
@@ -315,13 +321,12 @@ internal fun Composer(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (editing == null) Row(
                             Modifier.align(Alignment.Bottom).graphicsLayer { alpha = others.value }.padding(start = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            // Whoever writes needs the room for words.
-                            AnimatedVisibility(draft.text.isEmpty(), enter = expandHorizontally(spring(0.86f, 520f)) + fadeIn(), exit = shrinkHorizontally(spring(1f, 700f)) + fadeOut(tween(100))) {
+                            // Whoever writes needs the room for words. What stands beside it must not swing when it comes back.
+                            AnimatedVisibility(draft.text.isEmpty(), enter = expandHorizontally(spring(1f, 700f)) + fadeIn(), exit = shrinkHorizontally(spring(1f, 700f)) + fadeOut(tween(100))) {
                                 Box(
-                                    Modifier.size(38.dp, 54.dp)
+                                    Modifier.padding(end = 2.dp).size(38.dp, 54.dp)
                                         .clickable(null, null, role = Role.Button) {
                                             if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera()
                                             else askCamera.launch(Manifest.permission.CAMERA)
@@ -362,10 +367,14 @@ internal fun Composer(
                         if (editing == null) Box(
                             Modifier.align(Alignment.Bottom).graphicsLayer { alpha = others.value }.size(38.dp, 54.dp).clickable(null, null, role = Role.Button, onClick = onStickers).semantics { contentDescription = "Stickers and GIFs" }, Alignment.Center,
                         ) { Icon(Icons.Shelf, null, size = 23.dp, color = LocalPalette.current.control) }
-                        if (!ready && editing == null) {
+                        // Not cut off at its edge: it grows beyond it while it is held.
+                        AnimatedVisibility(
+                            !ready && editing == null, Modifier.align(Alignment.Bottom),
+                            enter = expandHorizontally(spring(1f, 700f), clip = false) + fadeIn(), exit = shrinkHorizontally(spring(1f, 700f), clip = false) + fadeOut(tween(100)),
+                        ) {
                             val may = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
                             Box(
-                                Modifier.align(Alignment.Bottom).size(40.dp, 54.dp).holdToSpeak(
+                                Modifier.size(40.dp, 54.dp).holdToSpeak(
                                     speaking,
                                     onTap = { if (may()) record() else askMic.launch(Manifest.permission.RECORD_AUDIO) },
                                     onBegin = {
@@ -410,7 +419,7 @@ internal fun Composer(
 private fun MentionPicker(candidates: List<MentionCandidate>, page: com.kyant.backdrop.Backdrop, onPick: (MentionCandidate) -> Unit) {
     val palette = LocalPalette.current
     Column(
-        Modifier.fillMaxWidth().pane(page, RoundedRectangle(22.dp)).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().pane(page, RoundedRectangle(22.dp)).animateContentSize(spring(1f, 700f)).padding(vertical = 4.dp),
     ) {
         for (item in candidates) {
             Row(
