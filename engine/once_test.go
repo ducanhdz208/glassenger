@@ -181,9 +181,9 @@ func TestAHoleInAChatIsFilled(t *testing.T) {
 
 func TestTextsGoOutInTheirOrder(t *testing.T) {
 	e := open(t)
-	wait1, done1 := e.inTurn(mai)
-	wait2, done2 := e.inTurn(mai)
-	other, doneOther := e.inTurn(tuan)
+	wait1, done1 := e.inTurn(mai, turnTakes)
+	wait2, done2 := e.inTurn(mai, turnTakes)
+	other, doneOther := e.inTurn(tuan, turnTakes)
 	wait1()
 	other() // another chat does not wait
 	doneOther()

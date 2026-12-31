@@ -13,6 +13,8 @@ type pace struct {
 	out, in  []time.Duration
 	late     int // how many came in more than a minute after they were said, which is so for all that were waiting
 	received int
+	lifts    []time.Duration // of pictures, videos and files, with how many bytes each second
+	speeds   []int64
 }
 
 const paceOf = 40 // the latest ones count
@@ -36,15 +38,27 @@ func (p *pace) came(said time.Time) {
 	p.in = latest(p.in, took)
 }
 
-func latest(list []time.Duration, one time.Duration) []time.Duration {
+func latest[T any](list []T, one T) []T {
 	list = append(list, one)
 	return list[max(0, len(list)-paceOf):]
+}
+
+// lifted takes something that was uploaded.
+func (p *pace) lifted(size int64, took time.Duration) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	p.lifts = latest(p.lifts, took)
+	p.speeds = latest(p.speeds, int64(float64(size)/max(took.Seconds(), 0.001)))
 }
 
 func (p *pace) String() string {
 	p.lock.Lock()
 	defer p.lock.Unlock()
-	return fmt.Sprintf("pace: sending %s; coming in %s, %d of %d had waited for longer than a minute", middle(p.out), middle(p.in), p.late, p.received)
+	speed := ""
+	if len(p.speeds) > 0 {
+		speed = fmt.Sprintf(" with %d KB each second", slices.Sorted(slices.Values(p.speeds))[len(p.speeds)/2]/1000)
+	}
+	return fmt.Sprintf("pace: sending %s; uploading %s%s; coming in %s, %d of %d had waited for longer than a minute", middle(p.out), middle(p.lifts), speed, middle(p.in), p.late, p.received)
 }
 
 func middle(list []time.Duration) string {

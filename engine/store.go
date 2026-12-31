@@ -280,6 +280,7 @@ type message struct {
 	choices []string // the answers of a poll in an encrypted chat
 	// Outgoing-only wire metadata (not stored in SQLite).
 	mentionsJSON string
+	load         *load // what it carries, on its way to Facebook, see ahead.go
 }
 
 // put stores a message. A message that was sent from here comes back from Facebook with an ID of

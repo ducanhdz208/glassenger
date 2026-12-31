@@ -101,6 +101,7 @@ func (e *Engine) trySecret(ctx context.Context, client *messagix.Client) error {
 	if err != nil {
 		return err
 	}
+	secret.SetMediaHTTPClient(carrier)
 	// A message counts as delivered only once it is stored, because it is never sent again.
 	secret.SynchronousAck = true
 	secret.EnableDecryptedEventBuffer = true
@@ -354,6 +355,9 @@ func (e *Engine) keep(info waTypes.MessageInfo, m message) bool {
 	}
 	if m.Expires > 0 {
 		go e.guard("disappearing", e.vanish)
+	}
+	if err == nil {
+		e.fetchAhead(m)
 	}
 	return e.told(info, err)
 }

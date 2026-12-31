@@ -287,6 +287,12 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
     DisposableEffect(draftKey) { onDispose { app.keepDraft(draftKey, draft.text.toString()) } }
     val pickedMentions = remember(chat.id) { namedPeople.getOrPut(draftKey) { mutableStateListOf() } }
     val pictures = remember(chat.id) { chosenPictures.getOrPut(draftKey) { mutableStateListOf() } }
+    LaunchedEffect(draftKey) {
+        snapshotFlow { pictures.toList() }.collect {
+            app.prepared.keep(draftKey, it)
+            if (it.isNotEmpty()) messenger.warm(chat.id)
+        }
+    }
     val panel = remember(chat.id) { PhotoPanel(scope) }
     val photoEditing = remember(chat.id) { PhotoEditing() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -329,6 +335,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
         panel.base = with(density) { maxOf(lastKeyboard.toFloat(), 300.dp.toPx() + bars.getBottom(this)) }.coerceAtMost(panel.full * 0.6f)
         writing = false
         panel.show(now)
+        messenger.warm(chat.id)
         keyboard?.hide()
         focus.clearFocus()
     }
@@ -346,7 +353,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
             pickedMentions.clear()
             // Not in the scope of this page: whoever leaves it at once has still said it.
             if (pictures.isEmpty()) app.scope.launch { messenger.send(chat.id, text, replyId, mentions) }
-            else sendPictures(app, chat.id, pictures.toList(), text, replyId, mentions)
+            else sendPictures(app, chat.id, pictures.toList(), text, replyId, mentions, draftKey)
             pictures.clear()
             if (panel.open) panel.close()
         }
@@ -695,9 +702,12 @@ private fun ToLatest(list: LazyListState, latest: Message?, page: com.kyant.back
 @Composable
 private fun OnTheWay(batch: Leaving, modifier: Modifier) = Row(modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(6.dp, Alignment.End)) {
     val breath = rememberInfiniteTransition("leaving").animateFloat(0.55f, 0.85f, infiniteRepeatable(tween(700), RepeatMode.Reverse), "breath")
-    for (one in batch.pictures.take(4)) AsyncImage(
-        one, "Picture on its way", Modifier.size(if (batch.pictures.size == 1) 150.dp else 76.dp).graphicsLayer { alpha = breath.value }.clip(RoundedCornerShape(18.dp)).background(LocalPalette.current.fill), contentScale = ContentScale.Crop,
-    )
+    for (one in batch.pictures.take(4)) Box(Modifier.size(if (batch.count == 1) 150.dp else 76.dp), Alignment.Center) {
+        AsyncImage(
+            one, "On its way", Modifier.fillMaxSize().graphicsLayer { alpha = breath.value }.clip(RoundedCornerShape(18.dp)).background(LocalPalette.current.fill), contentScale = ContentScale.Crop,
+        )
+        batch.share?.let { Text("$it%", Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.56f)).padding(horizontal = 10.dp, vertical = 5.dp), Type.caption, Color.White) }
+    }
 }
 
 /** Messenger-style animated 3-dot typing indicator bubble beside the typist's avatar. */

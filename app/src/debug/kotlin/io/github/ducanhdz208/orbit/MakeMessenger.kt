@@ -348,6 +348,7 @@ private class Pretend(
             }
         }
         said.update { it + (chat to it[chat].orEmpty() + new) }
+        context.orbit.note("try: ${files.joinToString { "${File(it).length() / 1000} KB" }} handed on")
         scope.launch { for (message in new) { delay(900); settle(chat, message.id, Message.SENT) } }
         return null
     }
@@ -385,13 +386,14 @@ private class Pretend(
     override fun cancel(chat: String, message: String) { stopped += message }
     override suspend fun mostBytes(chat: String): Long = if (chats.value.orEmpty().any { it.id == chat && it.encrypted }) 100_000_000 else 25_000_000
     override suspend fun sendMedia(chat: String, pieces: List<Piece>, words: String, replyTo: String, mentions: List<Mention>): String? {
+        context.orbit.note("try: ${pieces.joinToString { "${it.kind} ${it.width} x ${it.height}, ${File(it.file).length() / 1000} KB" }} handed on")
         val target = if (replyTo.isNotEmpty()) said.value[chat].orEmpty().firstOrNull { it.id == replyTo } else null
         val added = pieces.mapIndexed { idx, piece ->
             val copy = File(context.cacheDir, "demo-${System.nanoTime()}-$idx").also { File(piece.file).copyTo(it, overwrite = true) }
             val msg = Message(
                 "new-${System.nanoTime()}-$idx", "Me", "me", "", true, System.currentTimeMillis() + idx,
                 kind = piece.kind, text = if (idx == 0 && pieces.size == 1 && words.isNotBlank()) words else piece.name,
-                url = if (piece.poster.isNotEmpty()) "file://${piece.poster}" else if (piece.kind == Message.GIF) "file://${copy.path}" else "",
+                url = if (piece.poster.isNotEmpty()) "file://${File(piece.poster).copyTo(File(context.cacheDir, "demo-poster-${System.nanoTime()}"))}" else if (piece.kind == Message.GIF) "file://${copy.path}" else "",
                 width = piece.width, height = piece.height, duration = piece.duration, mime = piece.mime, name = piece.name, wave = piece.wave,
                 state = Message.SENT,
                 replyId = if (idx == 0) replyTo else "",

@@ -112,6 +112,7 @@ func (e *Engine) File(chat, id string) (string, error) {
 
 var (
 	errNotConnected = errors.New("not connected")
+	errNoSecretLine = errors.New("encrypted chats are not connected")
 	errNoAddress    = errors.New("Facebook gave no new address for it")
 )
 
@@ -488,6 +489,18 @@ func (e *Engine) keepCopy(from, to string) (int64, error) {
 		_ = os.Remove(to + ".part")
 	}
 	return size, err
+}
+
+// keepGift takes over a file that the app has made for this. Where it can't be moved it is copied, and the app deletes its own as always.
+func (e *Engine) keepGift(from, to string) (int64, error) {
+	info, err := os.Stat(from)
+	if err == nil {
+		err = os.MkdirAll(e.pictures, 0o700)
+	}
+	if err != nil || os.Rename(from, to) != nil {
+		return e.keepCopy(from, to)
+	}
+	return info.Size(), nil
 }
 
 const (

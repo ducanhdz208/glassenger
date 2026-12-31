@@ -48,6 +48,7 @@ type piece struct {
 	Width    int64  `json:"width"`
 	Height   int64  `json:"height"`
 	Duration int64  `json:"duration"`
+	Gift     bool   `json:"gift"` // the app has no use for the file any more, so it is moved and not copied
 }
 
 // MostBytes is how large a file may be in this chat.
@@ -94,7 +95,7 @@ func (e *Engine) sendMarked(chat string, pieces []piece, words, replyToID, menti
 	}
 	words = strings.TrimSpace(words)
 	var ready []message
-	now := time.Now().UnixMilli()
+	now := e.sayAt(len(pieces) + 1)
 	for i, one := range pieces {
 		m := e.outgoing(id, kind, now+int64(i))
 		m.Kind, m.Width, m.Height, m.Forwarded = one.Kind, one.Width, one.Height, beside.Forwarded
@@ -119,7 +120,11 @@ func (e *Engine) sendMarked(chat string, pieces []piece, words, replyToID, menti
 				m.URL = ""
 			}
 		}
-		size, err := e.keepCopy(one.File, to)
+		keep := e.keepCopy
+		if one.Gift {
+			keep = e.keepGift
+		}
+		size, err := keep(one.File, to)
 		if err != nil {
 			return errors.New("there is no room for it on this phone")
 		}
@@ -141,7 +146,11 @@ func (e *Engine) sendMarked(chat string, pieces []piece, words, replyToID, menti
 	}
 	e.listener.Changed("messages", chat)
 	e.listener.Changed("chats", "")
+	e.uploadAhead(ready, kind)
+	wait, done := e.inTurn(-id, carryTakes)
 	go e.guard("sending", func() {
+		defer done()
+		wait()
 		for _, m := range ready {
 			e.deliver(m, kind)
 		}
@@ -313,25 +322,33 @@ const tooLargeForMemory = 4 << 20
 func (e *Engine) uploadSecret(ctx context.Context, secret *whatsmeow.Client, m message) (*waConsumerApplication.ConsumerApplication_Content, error) {
 	path, _ := e.sentFile(m)
 	kept := mediaOf(m)
-	up, err := e.upload(ctx, secret, path, kept.lock(), m)
+	var poster whatsmeow.UploadResponse
+	var width, height int64
+	still := make(chan struct{})
+	go e.guard("poster", func() { // beside the video itself
+		defer close(still)
+		if m.Kind != kindVideo || m.URL == "" {
+			return
+		}
+		if small, err := os.ReadFile(e.pictureFile(strconv.FormatInt(m.Chat, 10), m.ID)); err == nil {
+			shape, _, _ := image.DecodeConfig(bytes.NewReader(small))
+			// The video goes out without its picture rather than not at all, as with mautrix-meta.
+			if up, err := secret.Upload(context.WithValue(ctx, allSent{}, nil), small, whatsmeow.MediaImage); err != nil {
+				e.log.Err(err).Msg("Could not send the picture of a video")
+			} else {
+				poster, width, height = up, int64(shape.Width), int64(shape.Height)
+			}
+		}
+	})
+	up, err := e.uploadFile(ctx, secret, path, kept.lock(), m)
 	if err != nil {
 		return nil, err
 	}
 	kept.fill(up)
-	var poster whatsmeow.UploadResponse
-	var width, height int64
-	if m.Kind == kindVideo && m.URL != "" {
-		if small, err := os.ReadFile(e.pictureFile(strconv.FormatInt(m.Chat, 10), m.ID)); err == nil {
-			shape, _, _ := image.DecodeConfig(bytes.NewReader(small))
-			// The video goes out without its picture rather than not at all, as with mautrix-meta.
-			if poster, err = secret.Upload(ctx, small, whatsmeow.MediaImage); err != nil {
-				e.log.Err(err).Msg("Could not send the picture of a video")
-			} else {
-				width, height = int64(shape.Width), int64(shape.Height)
-				kept.Poster = &media{Kind: mediaImage}
-				kept.Poster.fill(poster)
-			}
-		}
+	<-still
+	if poster.DirectPath != "" {
+		kept.Poster = &media{Kind: mediaImage}
+		kept.Poster.fill(poster)
 	}
 	// Remembered, so that it can be fetched again when the phone has tidied it away.
 	if text, err := json.Marshal(kept); err == nil {
@@ -345,8 +362,8 @@ func (e *Engine) uploadSecret(ctx context.Context, secret *whatsmeow.Client, m m
 	return secretContent(m, up, poster, width, height)
 }
 
-// upload encrypts a file. A large one is never in the memory as a whole, and tells how far it has come.
-func (e *Engine) upload(ctx context.Context, secret *whatsmeow.Client, path string, lock whatsmeow.MediaType, m message) (up whatsmeow.UploadResponse, err error) {
+// uploadFile encrypts a file. A large one is never in the memory as a whole, and tells how far it has come.
+func (e *Engine) uploadFile(ctx context.Context, secret *whatsmeow.Client, path string, lock whatsmeow.MediaType, m message) (up whatsmeow.UploadResponse, err error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return up, errors.New("it is not on the phone any more")

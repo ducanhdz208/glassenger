@@ -21,6 +21,8 @@ data class Piece(
     val width: Int = 0,
     val height: Int = 0,
     val duration: Long = 0,
+    /** Whether the engine may take the file for itself, because nobody else needs it. */
+    val gift: Boolean = false,
 )
 
 /** Where a file lies on the phone, or why it could not be fetched. */

@@ -5,6 +5,7 @@ import java.util.TimeZone
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.SystemClock
 import android.util.Log
 import io.github.ducanhdz208.orbit.core.Chat
@@ -85,6 +86,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     private val looked = MutableStateFlow(true)
 
     private val shown = MutableStateFlow(true)
+    private val roomy = MutableStateFlow(false) // whether the network costs nothing
     private val telltale = MutableStateFlow(true) // whether others learn what was read
     private var goodNight: Job? = null
     private val starting = Mutex()
@@ -129,6 +131,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         }
         scope.launch(Dispatchers.IO) { looked.collect { engine.await().look(it) } }
         scope.launch(Dispatchers.IO) { shown.collect { engine.await().visible(it) } }
+        scope.launch(Dispatchers.IO) { roomy.collect { engine.await().setRoomy(it) } }
         scope.launch(Dispatchers.IO) { telltale.collect { engine.await().setReceipts(it) } }
         // Coming back from a tunnel should not take a tap. And with another network the old connection is dead, but does not know it yet.
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
@@ -140,6 +143,11 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                     last = network
                     if (awake && (other || link.value.state != Link.ONLINE)) hurry()
                 }
+
+                /** Pictures are fetched before anybody looks at them where that costs nothing. */
+                override fun onCapabilitiesChanged(network: Network, about: NetworkCapabilities) { roomy.value = about.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
+
+                override fun onLost(network: Network) { roomy.value = false }
             },
         )
     }
@@ -381,6 +389,10 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override suspend fun sendPictures(chat: String, files: List<String>, replyTo: String): String? = withContext(Dispatchers.IO) {
         ready()
         runCatching { engine.await().sendPictures(chat, files.joinToString("\n"), replyTo) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
+    }
+
+    override fun warm(chat: String) {
+        scope.launch(Dispatchers.IO) { runCatching { engine.await().warmUpload(chat) } }
     }
 
     // ---- What messages carry ----

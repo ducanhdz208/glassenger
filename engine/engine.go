@@ -99,6 +99,14 @@ type Engine struct {
 	warmed      sync.Map       // the encrypted chats whose first message need not wait, by the line that knows it
 	pace        pace           // see pace.go
 
+	// See ahead.go.
+	liftsSecret, liftsOpen chan struct{} // the places for uploads
+	lift                   lifting       // for tests
+	patience               time.Duration // for tests
+	uploadWarm             time.Time
+	saidAt                 int64 // the time of the latest message that was written here
+	roomy                  atomic.Bool
+
 	hidden     bool            // the person does not want to be seen as active, and then does not see others
 	away       bool            // connected, but nobody is looking at the app, see here.go
 	live       context.Context // of the connection that is online

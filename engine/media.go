@@ -178,7 +178,7 @@ func onlyPath(address string) string {
 	return address
 }
 
-var fetching = make(chan struct{}, 3) // no more than three at a time
+var fetching = make(chan struct{}, 5) // no more at a time
 
 // Media fetches and opens the picture of a message, or the one that stands for a video, and tells the name of the file with it.
 func (e *Engine) Media(chat, id string) (string, error) {
@@ -336,7 +336,7 @@ func fetchPlain(ctx context.Context, address string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	answer, err := http.DefaultClient.Do(request)
+	answer, err := carrier.Do(request)
 	if err != nil {
 		return nil, err
 	}

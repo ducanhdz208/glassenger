@@ -47,6 +47,7 @@ import java.time.LocalTime
 import android.os.PowerManager
 import kotlinx.coroutines.CoroutineExceptionHandler
 import io.github.ducanhdz208.orbit.ui.Leaving
+import io.github.ducanhdz208.orbit.ui.Prepared
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 
@@ -113,6 +114,7 @@ class OrbitApp : Application() {
     }
 
     val leaving = MutableStateFlow<List<Leaving>>(emptyList())
+    val prepared by lazy { Prepared(this) }
 
     /** Words that were not sent yet, by account and chat. */
     val drafts by lazy { JsonStore(File(filesDir, "drafts.json"), MapSerializer(String.serializer(), String.serializer()), emptyMap(), scope) }

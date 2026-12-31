@@ -4,7 +4,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.sendPickedMedia
+import io.github.ducanhdz208.orbit.ui.sendPictures
+import java.io.File
 
 /**
  * Stands in for the engine: `adb shell am broadcast -a orbit.try --es what '"ring voice"' --es chat 100200300`, with the words of `engine/calls.go`.
@@ -19,5 +25,21 @@ fun listenForTries(context: Context) {
             }
         },
         IntentFilter("orbit.try"), Context.RECEIVER_EXPORTED,
+    )
+    // `adb shell am broadcast -a orbit.send --es chat 100200300 --es files a.jpg,b.jpg` sends files of the files folder, and `--ez early true` chooses them two seconds before.
+    context.registerReceiver(
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val files = intent.getStringExtra("files").orEmpty().split(',').map { Uri.fromFile(File(context.getExternalFilesDir(null), it)) }
+                val chat = intent.getStringExtra("chat").orEmpty()
+                if (files.any { it.path.orEmpty().endsWith(".mp4") }) return files.forEach { sendPickedMedia(context, chat, it) }
+                if (intent.getBooleanExtra("early", false)) context.orbit.prepared.keep("try", files)
+                Handler(Looper.getMainLooper()).postDelayed({
+                    context.orbit.note("try: sends ${files.size} pictures")
+                    sendPictures(context, chat, files, "", key = "try")
+                }, if (intent.getBooleanExtra("early", false)) 2_000 else 0)
+            }
+        },
+        IntentFilter("orbit.send"), Context.RECEIVER_EXPORTED,
     )
 }

@@ -295,6 +295,8 @@ interface Messenger : Telling, Themes, Carrier, Manage, Groups, More {
     suspend fun send(chat: String, text: String, replyTo: String = "", mentions: List<Mention> = emptyList())
     /** JPEG files, which arrive in this order, the first one as the answer to [replyTo]. Null when they are in the chat, otherwise what to tell the person. */
     suspend fun sendPictures(chat: String, files: List<String>, replyTo: String = ""): String?
+    /** Somebody is about to send pictures: the connection for them can be made. Nothing of them goes out by this. */
+    fun warm(chat: String) = Unit
     suspend fun again(chat: String, message: String)
     suspend fun edit(chat: String, message: String, text: String): String?
     suspend fun unsend(chat: String, message: String): String?

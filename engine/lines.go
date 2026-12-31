@@ -57,6 +57,7 @@ func (e *Engine) ForceReconnect() {
 	if refused || soon {
 		return
 	}
+	carrier.CloseIdleConnections() // they belong to the network from before
 	select {
 	case e.hurry <- struct{}{}: // whoever waits for the next try
 	default:

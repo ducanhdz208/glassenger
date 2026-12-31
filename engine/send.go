@@ -47,7 +47,7 @@ func (e *Engine) say(chat, text, replyToID, mentionsJSON string, beside marks) e
 	replyToID, _, _ = strings.Cut(replyToID, "#")
 	id := number(chat)
 	kind := e.kindOf(id)
-	m := e.outgoing(id, kind, time.Now().UnixMilli())
+	m := e.outgoing(id, kind, e.sayAt(1))
 	m.Kind, m.Text, m.ReplyID, m.mentionsJSON = kindText, text, replyToID, mentionsJSON
 	m.Changed, m.Forwarded, m.Big = false, beside.Forwarded, beside.Big
 	e.writing.Lock()
@@ -58,7 +58,7 @@ func (e *Engine) say(chat, text, replyToID, mentionsJSON string, beside marks) e
 	}
 	e.listener.Changed("messages", chat)
 	e.listener.Changed("chats", "")
-	wait, done := e.inTurn(id)
+	wait, done := e.inTurn(id, turnTakes)
 	go e.guard("sending", func() {
 		defer done()
 		wait()
@@ -68,8 +68,9 @@ func (e *Engine) say(chat, text, replyToID, mentionsJSON string, beside marks) e
 }
 
 // inTurn keeps what is written quickly in the order in which it was written. Each text goes out by itself, and after a break all of them
-// would start at the same moment. Nobody waits for ever: the one before may be stuck.
-func (e *Engine) inTurn(chat int64) (wait, done func()) {
+// would start at the same moment. Nobody waits for longer than most: the one before may be stuck. Pictures have a queue of their own, by the
+// number of the chat with a minus: no text has to wait for them.
+func (e *Engine) inTurn(chat int64, most time.Duration) (wait, done func()) {
 	mine := make(chan struct{})
 	e.lock.Lock()
 	defer e.lock.Unlock()
@@ -84,7 +85,7 @@ func (e *Engine) inTurn(chat int64) (wait, done func()) {
 			}
 			select {
 			case <-before:
-			case <-time.After(turnTakes):
+			case <-time.After(most):
 			}
 		}, func() {
 			close(mine)
@@ -143,16 +144,25 @@ var sendWithin = time.Minute // a text, with the time that a phone needs to find
 func (e *Engine) deliver(m message, kind table.ThreadType) {
 	begun := time.Now()
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), sendWithin)
-	if carried := m.Kind != kindText && m.source == ""; carried {
+	if carries(m, kind) {
+		if m.load == nil { // sent once more
+			one := []message{m}
+			e.uploadAhead(one, kind)
+			m = one[0]
+		}
+		defer m.load.end()
+	}
+	newID, at, err := "", int64(0), error(nil)
+	if m.load != nil {
 		cancel()
-		ctx, cancel = e.working(strconv.FormatInt(m.Chat, 10), m.ID, 3*time.Minute+time.Duration(m.Size/40_000)*time.Second)
+		err = m.load.wait()
+		ctx, cancel = context.WithTimeout(m.load.ctx, sendWithin)
 	}
 	defer cancel()
 	e.letIn(m.Chat)
-	newID, at, err := "", int64(0), error(nil)
-	if kind.IsWhatsApp() {
+	if err == nil && kind.IsWhatsApp() {
 		at, err = e.deliverSecret(ctx, m, kind)
-	} else {
+	} else if err == nil {
 		newID, err = e.deliverOpen(ctx, m, kind)
 		if err == nil {
 			at, _ = methods.ParseMessageID(newID)
@@ -218,11 +228,7 @@ func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadTy
 	} else if number := stickerNumber(m); number > 0 {
 		task.SendType, task.StickerId, task.Text = table.STICKER, number, ""
 	} else if m.Kind != kindText {
-		number, err := e.uploadOpen(ctx, client, m)
-		if err != nil {
-			return "", err
-		}
-		task.SendType, task.AttachmentFBIds = table.MEDIA, []int64{number}
+		task.SendType, task.AttachmentFBIds = table.MEDIA, []int64{m.load.number}
 		if m.Kind == kindFile && m.Text == m.Name { // the name is no words
 			task.Text = ""
 		}
@@ -271,7 +277,7 @@ func sentID(answer *table.LSTable, otid string) (string, error) {
 func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.ThreadType) (int64, error) {
 	secret := e.secretUp(ctx)
 	if secret == nil {
-		return 0, errors.New("encrypted chats are not connected")
+		return 0, errNoSecretLine
 	}
 	wireText := m.Text
 	var mentionedJIDs []string
@@ -285,10 +291,7 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 		},
 	}
 	if m.Kind != kindText {
-		var err error
-		if said, err = e.uploadSecret(ctx, secret, m); err != nil {
-			return 0, err
-		}
+		said = m.load.content
 	}
 	content := &waConsumerApplication.ConsumerApplication{
 		Payload: &waConsumerApplication.ConsumerApplication_Payload{

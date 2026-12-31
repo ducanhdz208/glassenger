@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.8.0 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.9.0 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -22,7 +22,7 @@ itself from the GitHub releases of this repository. Licence AGPL-3.0, because of
 | `app/src/debug` | made-up people for the `demo` build; `app/src/release` has the real counterparts |
 
 Files in the engine: `store.go` tables, chat list, one-time repairs (`askAgain`) · `apply.go` news from Facebook · `kinds.go`, `shares.go`
-what a message is · `send.go`, `pictures.go` sending · `media.go`, `detour.go`, `files.go` fetching & sending media · `history.go` encrypted backup with
+what a message is · `send.go`, `pictures.go` sending · `ahead.go` uploads beside each other, the connection for files, pictures fetched ahead · `media.go`, `detour.go`, `files.go` fetching & sending media · `history.go` encrypted backup with
 PIN · `lines.go` keeping both connections alive, starting from a kept state, catching up · `pace.go` how long sending and receiving take, for the log · `groups.go`, `communities.go`, `people.go` · `manage.go`, `requests.go`, `search.go`, `typing.go` · `here.go` who is active · `notes.go`, `answer.go` ·
 `readers.go`, `react.go` · `calls.go` ringing · `room.go` the room of a call · `native_login.go` native Messenger Bloks sign-in · `close.go` who one talks to most · `census.go` counts for the technical log.
 
@@ -70,6 +70,24 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.9.0
+
+"Speed up everything", asked for by the owner. Go tests (race detector) and Kotlin tests, the debug and the shrunk demo app on an emulator, and a simulated mobile line. **No upload to the real Facebook was tried.**
+
+- **What was measured first**: the store answers in about 1 ms, and a text takes 223 ms in the owner's log, which is the way to Facebook and back. There was nothing to gain. Facebook's upload servers let 10 MB go out at once, so HTTP/2 is no brake either.
+  What took long were pictures and videos.
+- **Five photos on a simulated line of 20 Mbit/s and 60 ms: 7.2 s instead of 12.8 s**, and the first one after 1.8 s instead of 2.6 s in an encrypted chat (2.8 s in an open one).
+  - They were sent one after the other, each waiting for the answer to the one before. `uploadAhead` (`ahead.go`) uploads them beside each other, and only the messages go out in order (`load`, `inTurn` with the chat's number and a minus).
+    In encrypted chats the next one begins when the last byte of the one before has left (`allSent`, `lastByte`), in open chats two go at once.
+  - JPEG quality is 90 and no longer 95, still up to 4096 pixels: 4.8 MB became 3.1 MB in the test photo.
+- **`Prepared.kt`** makes pictures ready when they are chosen, not when they are sent: five were handed to the engine in 0.06 s instead of 3.1 s on the emulator. `sendPictures` hands them on one by one.
+- **Videos** (`Squeeze.kt` decides, `Squeezer.kt` does it with Media3): to 1080p with about 6 Mbit/s where that is quicker than sending all of it, or where the chat would not take it otherwise. 24.5 MB became 6.7 MB. The phone's own pace is remembered
+  (`film pace` in `shared_prefs/sending.xml`). If it fails or hangs, the video goes out as it was filmed. HDR becomes SDR.
+- **`carrier`** fetches and uploads all files: it notices a dead line after 11 s (`SendPingTimeout`), and an encrypted upload that lost its line is tried once more. `WarmUpload` opens the connection when the photos are opened.
+- **`fetchAhead`**: pictures in encrypted chats are fetched when they come in, only on networks that cost nothing, up to 6 MB, never from people who ask to be let in.
+- The log says "uploading … with … KB each second" in the line "pace:", and "A video of 15 s: 90 MB, now 12 MB, in 4 s". **Read these first when sending is slow.**
+- To try it (debug): `orbit.send`, see `Tryout.kt`.
 
 ## New in 1.8.0
 
@@ -490,7 +508,7 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 
 After 1.6.0, on the real phone and with a real account: send a sticker and a GIF, vote in a poll, pin something, look at "Delivered", set a timer, turn read receipts off.
 
-First thing to do: ask how answering went with 1.8.0 on the real phone (see there what to look for), and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", "Somebody calls:", and "Call:" after a call that failed.
+First thing to do: ask how answering went with 1.8.0 on the real phone (see there what to look for), and how sending photos and videos went with 1.9.0, and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", "Somebody calls:", and "Call:" after a call that failed.
 
 ## Things that cost time once
 
