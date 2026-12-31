@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
 	"google.golang.org/protobuf/proto"
 
@@ -241,6 +242,49 @@ func TestAStickerStandsInTheChatBeforeItIsSent(t *testing.T) {
 	}
 	if stickerNumber(message{Kind: kindSticker, details: details{Name: "12"}}) != 12 || stickerNumber(message{Kind: kindFile, details: details{Name: "12"}}) != 0 {
 		t.Error("the number of a sticker")
+	}
+}
+
+// Moving stickers are WebP. Without their size Messenger said "message unavailable" on the other side.
+func TestAMovingStickerGoesOutWithItsSize(t *testing.T) {
+	webp := func(kind, rest string) []byte {
+		return []byte("RIFF\x40\x00\x00\x00WEBP" + kind + "\x0a\x00\x00\x00" + rest + strings.Repeat("\x00", 32))
+	}
+	moving := webp("VP8X", "\x12\x00\x00\x00\xdf\x01\x00\xd3\x01\x00")
+	for what, one := range map[string][]byte{
+		"moving": moving, "lossless": webp("VP8L", "\x2f\xdf\xc1\x74\x00"), "plain": webp("VP8 ", "\x00\x00\x00\x9d\x01\x2a\xe0\x01\xd4\x01"),
+	} {
+		if width, height := webpSize(one); width != 480 || height != 468 {
+			t.Errorf("%s: %d x %d", what, width, height)
+		}
+	}
+	for _, bad := range [][]byte{nil, moving[:29], []byte(strings.Repeat("x", 64)), webp("VP8 ", "")} {
+		if width, height := webpSize(bad); width != 0 || height != 0 {
+			t.Errorf("%q has no size", bad)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "sticker")
+	for _, c := range []struct {
+		data                       []byte
+		width, height, most, least int64
+	}{{moving, 480, 468, 400, 390}, {webp("VP8 ", ""), 512, 512, 400, 400}} {
+		if err := os.WriteFile(path, c.data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		one := piece{Kind: kindSticker, File: path, Name: "12"}
+		if err := one.check(mostSecret); err != nil {
+			t.Fatal(err)
+		}
+		content, err := secretContent(message{Kind: one.Kind, Width: one.Width, Height: one.Height, details: details{Mime: one.Mime}}, whatsmeow.UploadResponse{}, whatsmeow.UploadResponse{}, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent, _ := content.GetStickerMessage().Decode()
+		about, small := sent.GetAncillary(), sent.GetIntegral().GetTransport().GetAncillary()
+		if small.GetMimetype() != "image/webp" || int64(about.GetWidth()) != c.width || int64(about.GetHeight()) != c.height ||
+			int64(small.GetThumbnail().GetThumbnailWidth()) != c.most || int64(small.GetThumbnail().GetThumbnailHeight()) != c.least {
+			t.Errorf("%+v", sent)
+		}
 	}
 }
 

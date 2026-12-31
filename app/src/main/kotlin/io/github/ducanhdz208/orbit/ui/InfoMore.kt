@@ -67,10 +67,10 @@ import io.github.ducanhdz208.orbit.core.Shared
 import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.core.Timers
 import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.parts.Chips
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Orb
-import io.github.ducanhdz208.orbit.ui.parts.Segments
 import io.github.ducanhdz208.orbit.ui.parts.SmallButton
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
@@ -145,7 +145,7 @@ internal fun SharedSheet(chat: Chat, shown: Boolean, onClose: () -> Unit, onGo: 
         onGo()
     }
     Column(Modifier.fillMaxWidth().weight(1f).padding(top = 12.dp)) {
-        Segments(Shared.entries, which, { it.title }, Modifier.padding(horizontal = 16.dp), on = palette.sheet) { which = it }
+        Chips(Shared.entries, which, { it.title }) { which = it }
         AnimatedContent(which, Modifier.fillMaxWidth().weight(1f), transitionSpec = { fadeIn(tween(200, 60)) togetherWith fadeOut(tween(100)) }, label = "shared") { what ->
             val all by produceState<List<Message>?>(null, what) { value = app.messenger.shared(chat.id, what, MOST_SHARED) }
             val list = all

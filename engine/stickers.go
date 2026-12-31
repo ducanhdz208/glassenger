@@ -298,14 +298,14 @@ func fromFacebook(address string) bool {
 // SendSticker puts a sticker into a chat, given as the JSON of a Picked.
 func (e *Engine) SendSticker(chat, sticker, replyToID string) error {
 	return e.sendPicked(chat, sticker, replyToID, func(one Picked, file string) piece {
-		return piece{Kind: kindSticker, File: file, Name: one.ID}
+		return piece{Kind: kindSticker, File: file, Name: one.ID, Width: one.Width, Height: one.Height}
 	})
 }
 
 // SendGIF puts a GIF into a chat, given as the JSON of a Picked.
 func (e *Engine) SendGIF(chat, gif, replyToID string) error {
 	return e.sendPicked(chat, gif, replyToID, func(one Picked, file string) piece {
-		return piece{Kind: kindGIF, File: file, Mime: "image/gif"}
+		return piece{Kind: kindGIF, File: file, Mime: "image/gif", Width: one.Width, Height: one.Height}
 	})
 }
 

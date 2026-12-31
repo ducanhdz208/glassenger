@@ -66,9 +66,9 @@ import io.github.ducanhdz208.orbit.core.Lot
 import io.github.ducanhdz208.orbit.core.Pack
 import io.github.ducanhdz208.orbit.core.Picked
 import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.parts.Chips
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
-import io.github.ducanhdz208.orbit.ui.parts.Segments
 import io.github.ducanhdz208.orbit.ui.parts.SmallButton
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
@@ -88,7 +88,7 @@ fun StickerSheet(shown: Boolean, onClose: () -> Unit, onSticker: (Picked) -> Uni
     var shelf by rememberSaveable { mutableStateOf(Shelf.STICKERS) }
     val sought = remember { TextFieldState() }
     Column(Modifier.fillMaxWidth().weight(1f).padding(top = 12.dp)) {
-        Segments(Shelf.entries, shelf, { it.title }, Modifier.padding(horizontal = 16.dp), on = palette.sheet) { shelf = it }
+        Chips(Shelf.entries, shelf, { it.title }) { shelf = it }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 10.dp).clip(RoundedRectangle(18.dp)).background(palette.fill).padding(start = 13.dp),
             Arrangement.spacedBy(9.dp), Alignment.CenterVertically,

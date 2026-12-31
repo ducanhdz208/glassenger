@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.6.5 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.6.6 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,13 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.6.6
+
+- **Moving stickers said "message unavailable" on the other side** (reported by the owner, with a moving bear from the stickers). Moving stickers are WebP, Go can't look into WebP, and so they went into encrypted chats as 0 x 0, also in their
+  small picture. Messenger refuses that, says mautrix-meta. `webpSize` in `outgoing.go` reads the size from the first bytes, for stickers, GIFs and what is forwarded; without one it is what the search said, and at last 512 x 512, never nothing.
+  Tested with Go and a real WebP file. **Not confirmed on a real account yet**: if it still happens, `isAnimated` of `StickerTransport` is not set, as with mautrix-meta.
+- **Stickers | GIFs was a white patch** on the glass of its sheet. It is `Chips` now (`Parts.kt`), flat and like the filters above the chats, also above the shared media. Seen on the emulator by day and by night.
 
 ## New in 1.6.5
 

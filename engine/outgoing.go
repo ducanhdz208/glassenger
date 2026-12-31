@@ -186,6 +186,12 @@ func (p *piece) check(most int64) error {
 			if p.Mime = http.DetectContentType(start[:n]); !strings.HasPrefix(p.Mime, "image/") {
 				return errors.New("the picture could not be read")
 			}
+			if width, height := webpSize(start[:n]); width > 0 && height > 0 {
+				p.Width, p.Height = width, height
+			}
+		}
+		if p.Width <= 0 || p.Height <= 0 { // Messenger says "message unavailable" to a picture without a size
+			p.Width, p.Height = 512, 512
 		}
 	case kindVideo:
 		p.Mime = firstOf(p.Mime, "video/mp4")
@@ -200,6 +206,28 @@ func (p *piece) check(most int64) error {
 		p.Wave = ""
 	}
 	return nil
+}
+
+// webpSize reads how large a WebP is from its first bytes, or gives 0. Moving stickers are WebP, and Go itself can't look into them.
+func webpSize(start []byte) (width, height int64) {
+	if len(start) < 30 || string(start[:4]) != "RIFF" || string(start[8:12]) != "WEBP" {
+		return 0, 0
+	}
+	at := func(i int) int64 { return int64(start[i]) }
+	switch string(start[12:16]) {
+	case "VP8X": // moves, or can be seen through
+		return 1 + (at(24) | at(25)<<8 | at(26)<<16), 1 + (at(27) | at(28)<<8 | at(29)<<16)
+	case "VP8L":
+		if start[20] == 0x2f {
+			bits := at(21) | at(22)<<8 | at(23)<<16 | at(24)<<24
+			return 1 + bits&0x3fff, 1 + bits>>14&0x3fff
+		}
+	case "VP8 ":
+		if start[23] == 0x9d && start[24] == 0x01 && start[25] == 0x2a {
+			return (at(26) | at(27)<<8) & 0x3fff, (at(28) | at(29)<<8) & 0x3fff
+		}
+	}
+	return 0, 0
 }
 
 func (p *piece) called() string {
