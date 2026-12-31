@@ -66,7 +66,7 @@ func TestWhoIsThere(t *testing.T) {
 		t.Error("when nobody could be asked for long, nobody is known to be there")
 	}
 	var seen int64
-	if _ = e.store.db.QueryRow(`SELECT seen FROM orbit_people WHERE id = ?`, tuan).Scan(&seen); seen != was {
+	if _ = e.store.db.QueryRow(`SELECT seen FROM glassenger_people WHERE id = ?`, tuan).Scan(&seen); seen != was {
 		t.Error("he was there at the last look, and that is all that is known", seen-was)
 	}
 	if _, _, _, err := e.takePresence([]byte("?")); err == nil {

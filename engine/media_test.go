@@ -41,7 +41,7 @@ func TestAnEncryptedPhotoCanBeOpenedLater(t *testing.T) {
 		t.Fatal("not stored")
 	}
 	m := messages(t, e, mai)
-	if len(m) != 1 || m[0].URL != "orbit:7" || m[0].Width != 300 || m[0].Height != 700 || m[0].Text != "look" || m[0].Kind != kindPhoto {
+	if len(m) != 1 || m[0].URL != "glassenger:7" || m[0].Width != 300 || m[0].Height != 700 || m[0].Text != "look" || m[0].Kind != kindPhoto {
 		t.Fatalf("%+v", m)
 	}
 	if _, err := e.Media("200", "7"); err == nil || !strings.Contains(err.Error(), "not connected") {

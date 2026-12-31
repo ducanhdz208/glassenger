@@ -108,7 +108,7 @@ func (e *Engine) inTurn(chat int64, most time.Duration) (wait, done func()) {
 // Again sends a message that failed. It keeps its ID, so it can't arrive twice.
 func (e *Engine) Again(chat, id string) error {
 	m := message{Chat: number(chat), ID: id, Sender: e.store.self.Load(), State: stateSending}
-	err := e.store.db.QueryRow(`SELECT kind, text, url, link, otid, width, height, reply_id, ts, forwarded > 0, big, source, mentions FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).
+	err := e.store.db.QueryRow(`SELECT kind, text, url, link, otid, width, height, reply_id, ts, forwarded > 0, big, source, mentions FROM glassenger_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).
 		Scan(&m.Kind, &m.Text, &m.URL, &m.Link, &m.OTID, &m.Width, &m.Height, &m.ReplyID, &m.TS, &m.Forwarded, &m.Big, &m.source, &m.mentionsJSON)
 	if err == nil {
 		m.details, err = e.store.detailsOf(m.Chat, id)
@@ -220,7 +220,7 @@ func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadTy
 	}
 	if m.ReplyID != "" {
 		var replySender int64
-		_ = e.store.db.QueryRow(`SELECT sender FROM orbit_messages WHERE chat = ? AND id = ?`, m.Chat, m.ReplyID).Scan(&replySender)
+		_ = e.store.db.QueryRow(`SELECT sender FROM glassenger_messages WHERE chat = ? AND id = ?`, m.Chat, m.ReplyID).Scan(&replySender)
 		task.ReplyMetaData = &socket.ReplyMetaData{
 			ReplyMessageId:  m.ReplyID,
 			ReplySourceType: 1,
@@ -320,7 +320,7 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 	}
 	if m.ReplyID != "" {
 		var replySender int64
-		_ = e.store.db.QueryRow(`SELECT sender FROM orbit_messages WHERE chat = ? AND id = ?`, m.Chat, m.ReplyID).Scan(&replySender)
+		_ = e.store.db.QueryRow(`SELECT sender FROM glassenger_messages WHERE chat = ? AND id = ?`, m.Chat, m.ReplyID).Scan(&replySender)
 		participant := ""
 		if replySender > 0 {
 			participant = waTypes.JID{User: strconv.FormatInt(replySender, 10), Server: waTypes.MessengerServer}.String()
@@ -406,13 +406,13 @@ func (e *Engine) Older(chat string) error {
 			return err
 		}
 		// Before the chat was encrypted, the same people had a normal one.
-		if _ = e.store.db.QueryRow(`SELECT open_id FROM orbit_chats WHERE id = ?`, id).Scan(&thread); thread == 0 {
+		if _ = e.store.db.QueryRow(`SELECT open_id FROM glassenger_chats WHERE id = ?`, id).Scan(&thread); thread == 0 {
 			return errors.New(Beginning)
 		}
 	}
 	var oldest string
 	var ts int64
-	_ = e.store.db.QueryRow(`SELECT id, ts FROM orbit_messages WHERE chat = ? AND id LIKE 'mid.%' ORDER BY ts, id LIMIT 1`, id).Scan(&oldest, &ts)
+	_ = e.store.db.QueryRow(`SELECT id, ts FROM glassenger_messages WHERE chat = ? AND id LIKE 'mid.%' ORDER BY ts, id LIMIT 1`, id).Scan(&oldest, &ts)
 	var task socket.Task = &socket.FetchMessagesTask{
 		ThreadKey: thread, ReferenceTimestampMs: ts, ReferenceMessageId: oldest, SyncGroup: 1, Cursor: client.GetCursor(1),
 	}
@@ -424,7 +424,7 @@ func (e *Engine) Older(chat string) error {
 		return errors.New(plain(err))
 	}
 	var before, after int
-	count := `SELECT count(*) FROM orbit_messages WHERE chat = ?`
+	count := `SELECT count(*) FROM glassenger_messages WHERE chat = ?`
 	_ = e.store.db.QueryRow(count, id).Scan(&before)
 	e.take(news)
 	for _, page := range news.LSInsertNewMessageRange {

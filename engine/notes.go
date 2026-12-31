@@ -346,7 +346,7 @@ func (e *Engine) fetchPeople(ctx context.Context, client *messagix.Client, every
 func (e *Engine) keepPeople(people []trayPerson, notes map[int64]note, whole bool) error {
 	e.writing.Lock()
 	err := e.store.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`UPDATE orbit_tray SET rank = -1 WHERE person <> ?`, e.store.self.Load()); err != nil {
+		if _, err := tx.Exec(`UPDATE glassenger_tray SET rank = -1 WHERE person <> ?`, e.store.self.Load()); err != nil {
 			return err
 		}
 		a := applier{tx: tx, self: e.store.self.Load()}
@@ -357,13 +357,13 @@ func (e *Engine) keepPeople(people []trayPerson, notes map[int64]note, whole boo
 			a.person(p.id, p.name, "", p.picture)
 			n, found := notes[p.bucket]
 			if found || whole {
-				a.run(`INSERT INTO orbit_tray (person, rank, note, at, story, ends) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (person) DO UPDATE SET
+				a.run(`INSERT INTO glassenger_tray (person, rank, note, at, story, ends) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (person) DO UPDATE SET
 					rank = excluded.rank, note = excluded.note, at = excluded.at, story = excluded.story, ends = excluded.ends`, p.id, rank, n.text, n.at, n.story, n.ends)
 			} else {
-				a.run(`INSERT INTO orbit_tray (person, rank, note, at) VALUES (?, ?, '', 0) ON CONFLICT (person) DO UPDATE SET rank = excluded.rank`, p.id, rank)
+				a.run(`INSERT INTO glassenger_tray (person, rank, note, at) VALUES (?, ?, '', 0) ON CONFLICT (person) DO UPDATE SET rank = excluded.rank`, p.id, rank)
 			}
 		}
-		a.run(`DELETE FROM orbit_tray WHERE rank = -1 AND person <> ?`, e.store.self.Load())
+		a.run(`DELETE FROM glassenger_tray WHERE rank = -1 AND person <> ?`, e.store.self.Load())
 		return a.err
 	})
 	e.writing.Unlock()
@@ -382,7 +382,7 @@ func (e *Engine) keepOwnNote(status *richStatus, audience string) {
 		}
 	}
 	e.writing.Lock()
-	_, err := e.store.db.Exec(`INSERT INTO orbit_tray (person, rank, note, at, audience) VALUES (?, 0, ?, ?, ?) ON CONFLICT (person) DO UPDATE SET
+	_, err := e.store.db.Exec(`INSERT INTO glassenger_tray (person, rank, note, at, audience) VALUES (?, 0, ?, ?, ?) ON CONFLICT (person) DO UPDATE SET
 		audience = CASE WHEN excluded.audience = '' AND note = excluded.note THEN audience ELSE excluded.audience END, note = excluded.note, at = excluded.at`,
 		e.store.self.Load(), text, at, audience)
 	e.writing.Unlock()
@@ -397,7 +397,7 @@ func (e *Engine) People() (string, error) {
 	e.wearOff(time.Now())
 	usual := e.store.note("note audience")
 	rows, err := e.store.db.Query(`
-		SELECT p.id, p.name, p.picture, p.seen, coalesce(t.note, ''), coalesce(t.at, 0), coalesce(t.story, '') <> '', coalesce(t.audience, '') FROM orbit_people p LEFT JOIN orbit_tray t ON t.person = p.id
+		SELECT p.id, p.name, p.picture, p.seen, coalesce(t.note, ''), coalesce(t.at, 0), coalesce(t.story, '') <> '', coalesce(t.audience, '') FROM glassenger_people p LEFT JOIN glassenger_tray t ON t.person = p.id
 		WHERE t.person IS NOT NULL OR p.id = ?1 ORDER BY p.id <> ?1, t.rank`, e.store.self.Load())
 	if err != nil {
 		return "", err

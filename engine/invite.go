@@ -89,7 +89,7 @@ func (e *Engine) Invite(chat string) string {
 		return toJSON(Invite{Problem: errNoGroup.Error()})
 	}
 	var found Invite
-	_ = e.store.db.QueryRow(`SELECT invite, asks FROM orbit_chats WHERE id = ?`, id).Scan(&found.Link, &found.Asks)
+	_ = e.store.db.QueryRow(`SELECT invite, asks FROM glassenger_chats WHERE id = ?`, id).Scan(&found.Link, &found.Asks)
 	if found.On = found.Link != ""; !found.On {
 		found.Problem = errNoLink.Error()
 	}
@@ -115,7 +115,7 @@ func (e *Engine) SetAsks(chat string, on bool) error {
 	}); err != nil {
 		return err
 	}
-	return e.here(id, `UPDATE orbit_chats SET asks = ? WHERE id = ?`, on, id)
+	return e.here(id, `UPDATE glassenger_chats SET asks = ? WHERE id = ?`, on, id)
 }
 
 // Askers tells as JSON who waits to be let into a group. Only encrypted groups tell.
@@ -142,7 +142,7 @@ func (e *Engine) Askers(chat string) (string, error) {
 		}
 		m := Member{ID: strconv.FormatInt(person, 10)}
 		name := func() {
-			_ = e.store.db.QueryRow(`SELECT name, picture FROM orbit_people WHERE id = ?`, person).Scan(&m.Name, &m.Picture)
+			_ = e.store.db.QueryRow(`SELECT name, picture FROM glassenger_people WHERE id = ?`, person).Scan(&m.Name, &m.Picture)
 		}
 		// Whoever wants to join is often a stranger. A few are asked for, and no more after the first that does not work.
 		if name(); m.Name == "" && client != nil && len(list) < 10 {
@@ -178,7 +178,7 @@ func (e *Engine) AnswerAsker(chat, person string, letIn bool) error {
 	if err != nil || !letIn {
 		return err
 	}
-	return e.here(id, `INSERT INTO orbit_members (chat, person) VALUES (?, ?) ON CONFLICT (chat, person) DO NOTHING`, id, who)
+	return e.here(id, `INSERT INTO glassenger_members (chat, person) VALUES (?, ?) ON CONFLICT (chat, person) DO NOTHING`, id, who)
 }
 
 // linkCode is what a link into a group names it by, or nothing where the link is none.
@@ -205,7 +205,7 @@ func (e *Engine) Join(link string) (string, error) {
 	if code == "" {
 		return "", errNotALink
 	}
-	rows, err := e.store.db.Query(`SELECT id, invite FROM orbit_chats WHERE invite <> '' AND activity > 0 AND left_at = 0`)
+	rows, err := e.store.db.Query(`SELECT id, invite FROM glassenger_chats WHERE invite <> '' AND activity > 0 AND left_at = 0`)
 	if err != nil {
 		return "", err
 	}

@@ -199,7 +199,7 @@ func TestReactionsGoWithAnUnsentMessage(t *testing.T) {
 	if m := messages(t, e, mai); len(m) != 1 || len(m[0].Reactions) != 1 {
 		t.Fatalf("%+v", m)
 	}
-	_, _ = e.store.db.Exec(`UPDATE orbit_messages SET kind = ?, text = '' WHERE id = '5'`, kindUnsent)
+	_, _ = e.store.db.Exec(`UPDATE glassenger_messages SET kind = ?, text = '' WHERE id = '5'`, kindUnsent)
 	if m := messages(t, e, mai); len(m) != 1 || len(m[0].Reactions) != 0 {
 		t.Errorf("%+v", m)
 	}

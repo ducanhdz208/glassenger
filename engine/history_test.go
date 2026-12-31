@@ -150,7 +150,7 @@ func TestTheChatBeforeEncryptionDoesNotReplaceTheEncryptedOne(t *testing.T) {
 				t.Fatalf("%+v", list)
 			}
 			var past, key int64
-			_ = e.store.db.QueryRow(`SELECT open_id, fb_key FROM orbit_chats WHERE id = ?`, mai).Scan(&past, &key)
+			_ = e.store.db.QueryRow(`SELECT open_id, fb_key FROM glassenger_chats WHERE id = ?`, mai).Scan(&past, &key)
 			if past != mai || key != 555 {
 				t.Errorf("open_id %d, fb_key %d", past, key)
 			}
@@ -196,7 +196,7 @@ func TestOnlyMissingPicturesAreAskedFor(t *testing.T) {
 	if ids, err := e.store.withoutPicture(1000, 9); err != nil || len(ids) != 1 || ids[0] != tuan {
 		t.Error(ids, err)
 	}
-	_, _ = e.store.db.Exec(`UPDATE orbit_people SET asked = 5000`)
+	_, _ = e.store.db.Exec(`UPDATE glassenger_people SET asked = 5000`)
 	if ids, _ := e.store.withoutPicture(1000, 9); len(ids) != 0 {
 		t.Error("asked again too soon", ids)
 	}
@@ -204,15 +204,15 @@ func TestOnlyMissingPicturesAreAskedFor(t *testing.T) {
 
 func TestADatabaseOfTheFirstVersionIsKept(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite3", filepath.Join(dir, "orbit.db"))
+	db, err := sql.Open("sqlite3", filepath.Join(dir, "glassenger.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(schema + `
-		INSERT INTO orbit_chats VALUES (200, 555, 15, '', '', 'hi', 5000, 0, 'inbox');
-		INSERT INTO orbit_people VALUES (200, 'Mai Pham', 'Mai', '');
-		INSERT INTO orbit_messages VALUES (200, '1', 200, 5000, 'Text', 'hi', '', '', 0);
-		INSERT INTO orbit_notes VALUES ('self', '100');`); err != nil {
+		INSERT INTO glassenger_chats VALUES (200, 555, 15, '', '', 'hi', 5000, 0, 'inbox');
+		INSERT INTO glassenger_people VALUES (200, 'Mai Pham', 'Mai', '');
+		INSERT INTO glassenger_messages VALUES (200, '1', 200, 5000, 'Text', 'hi', '', '', 0);
+		INSERT INTO glassenger_notes VALUES ('self', '100');`); err != nil {
 		t.Fatal(err)
 	}
 	_ = db.Close()
@@ -284,19 +284,19 @@ func TestPeopleOf020AreAskedForOnceMore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = e.store.db.Exec(`INSERT INTO orbit_people (id, asked) VALUES (300, 77); DELETE FROM orbit_notes WHERE name = 'asked again'`)
+	_, _ = e.store.db.Exec(`INSERT INTO glassenger_people (id, asked) VALUES (300, 77); DELETE FROM glassenger_notes WHERE name = 'asked again'`)
 	asked := func() (at int64) {
 		e.store.shut()
 		if e, err = Open(dir, &quiet{}); err != nil {
 			t.Fatal(err)
 		}
-		_ = e.store.db.QueryRow(`SELECT asked FROM orbit_people WHERE id = 300`).Scan(&at)
+		_ = e.store.db.QueryRow(`SELECT asked FROM glassenger_people WHERE id = 300`).Scan(&at)
 		return
 	}
 	if asked() != 0 {
 		t.Error("not asked again")
 	}
-	_, _ = e.store.db.Exec(`UPDATE orbit_people SET asked = 88`)
+	_, _ = e.store.db.Exec(`UPDATE glassenger_people SET asked = 88`)
 	if asked() != 88 {
 		t.Error("asked again at every start")
 	}

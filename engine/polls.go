@@ -42,7 +42,7 @@ const (
 )
 
 func addOption(tx *sql.Tx, poll string, id int64, text string, rank int64) error {
-	_, err := tx.Exec(`INSERT INTO orbit_options VALUES (?, ?, ?, ?) ON CONFLICT (poll, id) DO UPDATE SET
+	_, err := tx.Exec(`INSERT INTO glassenger_options VALUES (?, ?, ?, ?) ON CONFLICT (poll, id) DO UPDATE SET
 		text = CASE WHEN excluded.text = '' THEN text ELSE excluded.text END, rank = CASE WHEN excluded.rank > 0 THEN excluded.rank ELSE rank END`, poll, id, text, rank)
 	return err
 }
@@ -75,20 +75,20 @@ func (a *applier) polls(news *table.LSTable) {
 	}
 	for poll, all := range whole {
 		if all {
-			a.run(`DELETE FROM orbit_votes WHERE poll = ?`, strconv.FormatInt(poll, 10))
+			a.run(`DELETE FROM glassenger_votes WHERE poll = ?`, strconv.FormatInt(poll, 10))
 		}
 	}
 	for _, v := range slices.Concat(news.LSAddPollVote, news.LSAddPollVoteV2) {
-		a.run(`INSERT OR IGNORE INTO orbit_votes VALUES (?, ?, ?, ?)`, strconv.FormatInt(v.PollID, 10), v.OptionID, v.ContactID, v.TimestampMS)
+		a.run(`INSERT OR IGNORE INTO glassenger_votes VALUES (?, ?, ?, ?)`, strconv.FormatInt(v.PollID, 10), v.OptionID, v.ContactID, v.TimestampMS)
 		about[v.PollID] = true
 	}
 	for _, v := range news.LSRemovePollVoteV2 {
-		a.run(`DELETE FROM orbit_votes WHERE poll = ? AND option = ? AND person = ?`, strconv.FormatInt(v.PollID, 10), v.OptionID, v.ContactID)
+		a.run(`DELETE FROM glassenger_votes WHERE poll = ? AND option = ? AND person = ?`, strconv.FormatInt(v.PollID, 10), v.OptionID, v.ContactID)
 		about[v.PollID] = true
 	}
 	for poll := range about { // most of this does not say in which chat it is
 		var chat int64
-		if a.err == nil && a.tx.QueryRow(`SELECT chat FROM orbit_messages WHERE poll = ? LIMIT 1`, strconv.FormatInt(poll, 10)).Scan(&chat) == nil {
+		if a.err == nil && a.tx.QueryRow(`SELECT chat FROM glassenger_messages WHERE poll = ? LIMIT 1`, strconv.FormatInt(poll, 10)).Scan(&chat) == nil {
 			a.changed[chat] = true
 		}
 	}
@@ -132,8 +132,8 @@ func (s *archive) ballot(chat int64, poll string) (*Ballot, error) {
 	ballot := &Ballot{Options: []Option{}, Sealed: strings.HasPrefix(poll, sealed)}
 	rows, err := s.db.Query(`
 		SELECT o.id, o.text, coalesce(v.person, 0), coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
-		FROM orbit_options o LEFT JOIN orbit_votes v ON v.poll = o.poll AND v.option = o.id
-			LEFT JOIN orbit_people p ON p.id = v.person LEFT JOIN orbit_members n ON n.chat = ?1 AND n.person = v.person
+		FROM glassenger_options o LEFT JOIN glassenger_votes v ON v.poll = o.poll AND v.option = o.id
+			LEFT JOIN glassenger_people p ON p.id = v.person LEFT JOIN glassenger_members n ON n.chat = ?1 AND n.person = v.person
 		WHERE o.poll = ?2 ORDER BY o.rank, o.id, v.at, v.person`, chat, poll)
 	if err != nil {
 		return nil, err
@@ -190,7 +190,7 @@ var errSealed = errors.New("Votes in an encrypted chat only work in Messenger it
 
 func (s *archive) ownVotes(poll string) (list []int64) {
 	list = []int64{}
-	rows, err := s.db.Query(`SELECT option FROM orbit_votes WHERE poll = ? AND person = ? ORDER BY option`, poll, s.self.Load())
+	rows, err := s.db.Query(`SELECT option FROM glassenger_votes WHERE poll = ? AND person = ? ORDER BY option`, poll, s.self.Load())
 	if err != nil {
 		return
 	}
@@ -240,11 +240,11 @@ func (e *Engine) vote(chat, poll string, chosen []int64, added []string) error {
 		defer e.writing.Unlock()
 		defer e.listener.Changed("messages", chat)
 		return e.store.write(func(tx *sql.Tx) error {
-			if _, err := tx.Exec(`DELETE FROM orbit_votes WHERE poll = ? AND person = ?`, poll, e.store.self.Load()); err != nil {
+			if _, err := tx.Exec(`DELETE FROM glassenger_votes WHERE poll = ? AND person = ?`, poll, e.store.self.Load()); err != nil {
 				return err
 			}
 			for _, option := range options {
-				if _, err := tx.Exec(`INSERT INTO orbit_votes SELECT poll, id, ?, 0 FROM orbit_options WHERE poll = ? AND id = ?`, e.store.self.Load(), poll, option); err != nil {
+				if _, err := tx.Exec(`INSERT INTO glassenger_votes SELECT poll, id, ?, 0 FROM glassenger_options WHERE poll = ? AND id = ?`, e.store.self.Load(), poll, option); err != nil {
 					return err
 				}
 			}

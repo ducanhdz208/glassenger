@@ -276,7 +276,7 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 			if err := rewrite(tx, chatID, id, sender, words, when); err != nil {
 				return err
 			}
-			_, err := tx.Exec(`UPDATE orbit_messages SET mentions = ? WHERE chat = ? AND id = ? AND sender = ? AND text = ?`, writeMentions(named), chatID, id, sender, words)
+			_, err := tx.Exec(`UPDATE glassenger_messages SET mentions = ? WHERE chat = ? AND id = ? AND sender = ? AND text = ?`, writeMentions(named), chatID, id, sender, words)
 			return err
 		})
 	}
@@ -388,7 +388,7 @@ func (e *Engine) newKey(news *events.IdentityChange) {
 		return
 	}
 	var there bool
-	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_chats WHERE id = ? AND type = ? AND activity > 0)`, person, int64(table.ENCRYPTED_OVER_WA_ONE_TO_ONE)).Scan(&there) != nil || !there {
+	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM glassenger_chats WHERE id = ? AND type = ? AND activity > 0)`, person, int64(table.ENCRYPTED_OVER_WA_ONE_TO_ONE)).Scan(&there) != nil || !there {
 		return
 	}
 	now := time.Now().UnixMilli()
@@ -396,8 +396,8 @@ func (e *Engine) newKey(news *events.IdentityChange) {
 	e.writing.Lock()
 	defer e.writing.Unlock()
 	var said bool
-	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_messages WHERE chat = ?1 AND id LIKE 'key:%' AND ts > ?2)
-		OR coalesce((SELECT text = ?3 AND kind = ?4 FROM orbit_messages WHERE chat = ?1 ORDER BY ts DESC, id DESC LIMIT 1), 0)`,
+	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM glassenger_messages WHERE chat = ?1 AND id LIKE 'key:%' AND ts > ?2)
+		OR coalesce((SELECT text = ?3 AND kind = ?4 FROM glassenger_messages WHERE chat = ?1 ORDER BY ts DESC, id DESC LIMIT 1), 0)`,
 		person, now-int64(time.Hour/time.Millisecond), words, kindInfo).Scan(&said) != nil || said {
 		return
 	}

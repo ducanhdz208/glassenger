@@ -7,26 +7,27 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Build output stays out of the project folder. -Porbit.build=/some/where keeps the builds of two copies of the project apart.
-layout.buildDirectory = File(providers.gradleProperty("orbit.build").orNull ?: "${System.getProperty("user.home")}/Library/Caches/orbit-build/app")
+// Build output stays out of the project folder. -Pglassenger.build=/some/where keeps the builds of two copies of the project apart.
+layout.buildDirectory = File(providers.gradleProperty("glassenger.build").orNull ?: "${System.getProperty("user.home")}/Library/Caches/glassenger-build/app")
 
 // The release key lies outside the repository. Only an app signed with it can be updated.
 val releaseKey = Properties().apply {
-    val file = File(System.getProperty("user.home"), ".android/orbit-release.properties")
+    val file = providers.gradleProperty("releaseProps").orNull?.let(::File)
+        ?: File(System.getProperty("user.home"), ".android/glassenger-release.properties")
     if (file.exists()) file.inputStream().use(::load)
 }
 
 android {
-    namespace = "io.github.ducanhdz208.orbit"
+    namespace = "io.github.ducanhdz208.glassenger"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "io.github.ducanhdz208.orbit"
+        applicationId = "io.github.ducanhdz208.glassenger"
         minSdk = 33 // Liquid Glass bends light with AGSL shaders, which need Android 13.
         targetSdk = 36
-        versionCode = 56
-        versionName = "1.12.0"
+        versionCode = 57
+        versionName = "2.0.0"
         // -PtryVersion=9.9.9 makes a newer one, for trying out an update.
         providers.gradleProperty("tryVersion").orNull?.let { versionName = it; versionCode = 9999 }
         ndk { abiFilters += "arm64-v8a" }

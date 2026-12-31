@@ -124,7 +124,7 @@ func TestPutGapMessagePreservesArchiveCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	var to, end int64
-	if err := e.store.db.QueryRow(`SELECT archive_to, archive_end FROM orbit_chats WHERE id = ?`, mai).Scan(&to, &end); err != nil {
+	if err := e.store.db.QueryRow(`SELECT archive_to, archive_end FROM glassenger_chats WHERE id = ?`, mai).Scan(&to, &end); err != nil {
 		t.Fatal(err)
 	}
 	if to != 500 || end != 0 {

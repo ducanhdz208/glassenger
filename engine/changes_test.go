@@ -67,7 +67,7 @@ func TestOnlyTheAuthorTakesAMessageBack(t *testing.T) {
 			}
 		}
 		var left int
-		if _ = e.store.db.QueryRow(`SELECT (SELECT count(*) FROM orbit_media) + (SELECT count(*) FROM orbit_reactions)`).Scan(&left); left != 0 {
+		if _ = e.store.db.QueryRow(`SELECT (SELECT count(*) FROM glassenger_media) + (SELECT count(*) FROM glassenger_reactions)`).Scan(&left); left != 0 {
 			t.Error("something is left of them", left)
 		}
 	}
@@ -120,7 +120,7 @@ func TestAnswersToNotesAndStories(t *testing.T) {
 		e.takeSecret(news)
 	}
 	m := messages(t, e, mai)
-	if len(m) != 2 || m[0].Kind != kindText || m[0].Text != "so nice" || m[0].About != aboutStory || m[0].Thumb != "orbit:1#story" || m[0].Link == "" || m[0].URL != "" {
+	if len(m) != 2 || m[0].Kind != kindText || m[0].Text != "so nice" || m[0].About != aboutStory || m[0].Thumb != "glassenger:1#story" || m[0].Link == "" || m[0].URL != "" {
 		t.Fatalf("%+v", m)
 	}
 	if m[1].Text != "so nice" || m[1].About != aboutNote || m[1].Quote != "tired" || m[1].Thumb != "" {
@@ -178,8 +178,8 @@ func TestOldUnreadChatsAreRepairedOnce(t *testing.T) {
 	dir := t.TempDir()
 	e, _ := Open(dir, &quiet{})
 	now := time.Now().UnixMilli()
-	for _, query := range []string{`DROP TRIGGER orbit_put_away_again`, `ALTER TABLE orbit_chats DROP COLUMN news`,
-		fmt.Sprintf(`INSERT INTO orbit_chats (id, type, folder, activity, read_to) VALUES (200, 15, 'inbox', 5000, 0), (300, 15, 'inbox', %d, 5)`, now-day)} {
+	for _, query := range []string{`DROP TRIGGER glassenger_put_away_again`, `ALTER TABLE glassenger_chats DROP COLUMN news`,
+		fmt.Sprintf(`INSERT INTO glassenger_chats (id, type, folder, activity, read_to) VALUES (200, 15, 'inbox', 5000, 0), (300, 15, 'inbox', %d, 5)`, now-day)} {
 		if _, err := e.store.db.Exec(query); err != nil {
 			t.Fatal(err)
 		}

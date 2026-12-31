@@ -18,8 +18,8 @@ local.properties
 *.key
 *.der
 .env*
-orbit-release.properties
-orbit-private-words
+glassenger-release.properties
+glassenger-private-words
 *.db
 *.db-wal
 *.db-shm

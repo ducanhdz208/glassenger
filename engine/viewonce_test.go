@@ -73,7 +73,7 @@ func TestWhatMayBeLookedAtOnceIsKeptApart(t *testing.T) {
 	if m.Kind != kindPhoto || m.Once != onceNew || m.URL != "" || m.Width != 30 || m.Height != 40 {
 		t.Fatalf("%+v", m)
 	}
-	if kept(t, e, "orbit_once") != 1 || kept(t, e, "orbit_media") != 0 {
+	if kept(t, e, "glassenger_once") != 1 || kept(t, e, "glassenger_media") != 0 {
 		t.Fatal("its key is with those of all other pictures")
 	}
 	if _, err := e.Media("200", "1"); err != errOnce {
@@ -96,12 +96,12 @@ func TestWhatMayBeLookedAtOnceIsKeptApart(t *testing.T) {
 	}
 	// Looked at on another device of the person.
 	e.takeSecret(played("2", "1", me, chat, 11))
-	if m = messages(t, e, mai)[0]; m.Once != onceSeen || kept(t, e, "orbit_once") != 0 {
+	if m = messages(t, e, mai)[0]; m.Once != onceSeen || kept(t, e, "glassenger_once") != 0 {
 		t.Fatalf("%+v", m)
 	}
 	// It comes a second time, as from the backup: it stays looked at.
 	e.takeSecret(ravenMessage(t, "1", mai, chat, 10, waArmadilloApplication.Armadillo_Content_RavenMessage_VIEW_ONCE))
-	if messages(t, e, mai)[0].Once != onceSeen || kept(t, e, "orbit_once") != 0 {
+	if messages(t, e, mai)[0].Once != onceSeen || kept(t, e, "glassenger_once") != 0 {
 		t.Error("it came back")
 	}
 	if _, err := e.OpenOnce("200", "1"); err == nil || !strings.Contains(err.Error(), "already") {
@@ -116,7 +116,7 @@ func TestOwnAndKeptPicturesToLookAtOnce(t *testing.T) {
 	e.takeSecret(ravenMessage(t, "1", me, chat, 10, waArmadilloApplication.Armadillo_Content_RavenMessage_VIEW_ONCE))
 	e.takeSecret(ravenMessage(t, "2", mai, chat, 11, waArmadilloApplication.Armadillo_Content_RavenMessage_KEEP_IN_CHAT))
 	list := messages(t, e, mai)
-	if list[0].Once != onceNew || kept(t, e, "orbit_once") != 0 || list[1].Once != 0 || list[1].Kind != kindPhoto || list[1].URL != secretURL+"2" {
+	if list[0].Once != onceNew || kept(t, e, "glassenger_once") != 0 || list[1].Once != 0 || list[1].Kind != kindPhoto || list[1].URL != secretURL+"2" {
 		t.Fatalf("%+v", list)
 	}
 	e.takeSecret(played("3", "1", mai, chat, 12))
@@ -125,10 +125,10 @@ func TestOwnAndKeptPicturesToLookAtOnce(t *testing.T) {
 	}
 	// Taken back, or deleted here, nothing is left to open.
 	e.takeSecret(ravenMessage(t, "4", mai, chat, 13, waArmadilloApplication.Armadillo_Content_RavenMessage_ALLOW_REPLAY))
-	if kept(t, e, "orbit_once") != 1 {
+	if kept(t, e, "glassenger_once") != 1 {
 		t.Fatal("not kept")
 	}
-	if err := e.DeleteForMe("200", "4"); err != nil || kept(t, e, "orbit_once") != 0 {
+	if err := e.DeleteForMe("200", "4"); err != nil || kept(t, e, "glassenger_once") != 0 {
 		t.Error(err)
 	}
 }
@@ -184,7 +184,7 @@ func TestAPictureToLookAtOnceInANormalChatOpensOneTime(t *testing.T) {
 	if _, err = e.OpenOnce("300", "mid.$o"); err == nil {
 		t.Error("a second time")
 	}
-	if e.CloseOnce("300", "mid.$o"); lies(file) || kept(t, e, "orbit_once") != 0 || messages(t, e, tuan)[0].Once != onceSeen {
+	if e.CloseOnce("300", "mid.$o"); lies(file) || kept(t, e, "glassenger_once") != 0 || messages(t, e, tuan)[0].Once != onceSeen {
 		t.Error("something is left of it")
 	}
 	// Read again from Facebook, and after a restart, it stays looked at.
@@ -192,7 +192,7 @@ func TestAPictureToLookAtOnceInANormalChatOpensOneTime(t *testing.T) {
 		LSInsertMessage:        []*table.LSInsertMessage{{ThreadKey: tuan, MessageId: "mid.$o", SenderId: tuan, TimestampMs: 5}},
 		LSInsertBlobAttachment: []*table.LSInsertBlobAttachment{{ThreadKey: tuan, MessageId: "mid.$o", AttachmentType: table.AttachmentTypeEphemeralImage, PreviewUrl: server.URL}},
 	})
-	if messages(t, e, tuan)[0].Once != onceSeen || kept(t, e, "orbit_once") != 0 {
+	if messages(t, e, tuan)[0].Once != onceSeen || kept(t, e, "glassenger_once") != 0 {
 		t.Error("it came back")
 	}
 }

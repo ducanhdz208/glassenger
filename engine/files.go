@@ -43,7 +43,7 @@ func (e *Engine) Kept(chat, id string) string {
 			return ""
 		}
 		var kind string
-		_ = e.store.db.QueryRow(`SELECT kind FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), id).Scan(&kind)
+		_ = e.store.db.QueryRow(`SELECT kind FROM glassenger_messages WHERE chat = ? AND id = ?`, number(chat), id).Scan(&kind)
 		if file = e.pictureFile(chat, id); kind != kindPhoto && kind != kindGIF && kind != kindSticker || !lies(file) {
 			return ""
 		}
@@ -167,7 +167,7 @@ func (e *Engine) fetchOpen(ctx context.Context, chat, id string, about details, 
 		if fresh, err := e.renewed(ctx, client, chat, id, "play"); err == nil && fresh != "" {
 			address, renewed = fresh, true
 		} else {
-			_ = e.store.db.QueryRow(`SELECT url FROM orbit_messages WHERE chat = ? AND id = ? AND kind IN ('Photo', 'GIF', 'Sticker')`, number(chat), id).Scan(&address)
+			_ = e.store.db.QueryRow(`SELECT url FROM glassenger_messages WHERE chat = ? AND id = ? AND kind IN ('Photo', 'GIF', 'Sticker')`, number(chat), id).Scan(&address)
 		}
 	}
 	if address == "" || expired(address, time.Now()) {
@@ -231,7 +231,7 @@ func (e *Engine) renewed(ctx context.Context, client *messagix.Client, chat, id,
 	var address string
 	var ts int64
 	look := func() error {
-		return e.store.db.QueryRow(`SELECT `+what+`, ts FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&address, &ts)
+		return e.store.db.QueryRow(`SELECT `+what+`, ts FROM glassenger_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&address, &ts)
 	}
 	if err := look(); err != nil {
 		return "", err
@@ -251,7 +251,7 @@ func (e *Engine) renewed(ctx context.Context, client *messagix.Client, chat, id,
 	kind, _ := e.store.chatType(chatID)
 	thread, group := chatID, int64(1)
 	if kind.IsWhatsApp() {
-		if _ = e.store.db.QueryRow(`SELECT open_id FROM orbit_chats WHERE id = ?`, chatID).Scan(&thread); thread == 0 {
+		if _ = e.store.db.QueryRow(`SELECT open_id FROM glassenger_chats WHERE id = ?`, chatID).Scan(&thread); thread == 0 {
 			return "", errNoAddress
 		}
 	} else if inCommunity(kind) {
@@ -528,7 +528,7 @@ func (e *Engine) tidyPictures() {
 		return
 	}
 	waiting := make(map[string]bool)
-	if rows, err := e.store.db.Query(`SELECT chat, id FROM orbit_messages WHERE state <> ?`, stateSent); err == nil {
+	if rows, err := e.store.db.Query(`SELECT chat, id FROM glassenger_messages WHERE state <> ?`, stateSent); err == nil {
 		for rows.Next() {
 			var chat, id string
 			if rows.Scan(&chat, &id) == nil {

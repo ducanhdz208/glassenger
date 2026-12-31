@@ -43,7 +43,7 @@ func TestSomebodyTakesAMessageBackInANormalChat(t *testing.T) {
 		if list := messages(t, e, tuan); len(list) != 1 || list[0].Kind != kindUnsent || list[0].URL != "" {
 			t.Errorf("%s: %+v", name, list)
 		}
-		_, _ = e.store.db.Exec(`DELETE FROM orbit_messages`)
+		_, _ = e.store.db.Exec(`DELETE FROM glassenger_messages`)
 	}
 }
 
@@ -91,7 +91,7 @@ func TestTheBackupLagsBehind(t *testing.T) {
 	e.secretRead(&events.Receipt{MessageSource: waTypes.MessageSource{Chat: withMai, Sender: withMai}, MessageIDs: []string{"1"}, Type: waTypes.ReceiptTypeRead, Timestamp: time.Unix(50, 0)})
 	backup("1", me, 10432, "hi", nil)
 	var upTo int64
-	_ = e.store.db.QueryRow(`SELECT upto FROM orbit_reads WHERE person = ?`, mai).Scan(&upTo)
+	_ = e.store.db.QueryRow(`SELECT upto FROM glassenger_reads WHERE person = ?`, mai).Scan(&upTo)
 	if at := messages(t, e, mai)[0].TS; at > upTo {
 		t.Error("it was seen, and still is", at, upTo)
 	}
@@ -174,7 +174,7 @@ func TestAHoleInAChatIsFilled(t *testing.T) {
 		t.Error("asked", asked)
 	}
 	var holes int
-	if _ = e.store.db.QueryRow(`SELECT count(*) FROM orbit_holes`).Scan(&holes); holes != 0 {
+	if _ = e.store.db.QueryRow(`SELECT count(*) FROM glassenger_holes`).Scan(&holes); holes != 0 {
 		t.Error("the hole is still written down")
 	}
 }
@@ -205,9 +205,9 @@ func TestTextsGoOutInTheirOrder(t *testing.T) {
 func TestOwnMessagesAreFoundWithoutReadingTheWholeChat(t *testing.T) {
 	e := open(t)
 	for _, query := range []string{
-		`DELETE FROM orbit_messages WHERE chat = 1 AND otid = '5' AND otid <> '' AND id <> '7'`,
-		`SELECT chat FROM orbit_messages WHERE id = '7'`,
-		`DELETE FROM orbit_messages WHERE chat = 1 AND id > '7' || '#' AND id < '7' || '$'`,
+		`DELETE FROM glassenger_messages WHERE chat = 1 AND otid = '5' AND otid <> '' AND id <> '7'`,
+		`SELECT chat FROM glassenger_messages WHERE id = '7'`,
+		`DELETE FROM glassenger_messages WHERE chat = 1 AND id > '7' || '#' AND id < '7' || '$'`,
 	} {
 		rows, err := e.store.db.Query("EXPLAIN QUERY PLAN " + query)
 		if err != nil {

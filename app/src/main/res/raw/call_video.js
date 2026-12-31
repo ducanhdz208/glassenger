@@ -2,10 +2,10 @@
 // Runs in Meta's web call page, for CallBrowser. Shows the pictures of a call over the page, which nobody sees, and
 // answers for its camera. It knows the page's connections only (call_page.js), not its layout.
 (function () {
-  if (window.orbitVideo || !navigator.mediaDevices) return;
+  if (window.glassengerVideo || !navigator.mediaDevices) return;
   var media = navigator.mediaDevices, ask = media.getUserMedia.bind(media);
   var allowed = false, side = 'user', offTimer = null, flipping = false;
-  function stir() { if (window.orbitStirs) orbitStirs(); }
+  function stir() { if (window.glassengerStirs) glassengerStirs(); }
   // The page's own track of the camera, and the one that is really on: another after the camera was turned around.
   var camera = null;
 
@@ -27,7 +27,7 @@
   }
 
   function swapSenderTrack(oldTrack, nextTrack) {
-    (window.orbitCalls || []).forEach(function (call) {
+    (window.glassengerCalls || []).forEach(function (call) {
       if (call.connectionState === 'closed') return;
       call.getSenders().forEach(function (sender) {
         if (sender.track === oldTrack || (oldTrack === null && sender.track && sender.track.kind === 'video')) {
@@ -79,10 +79,10 @@
 
   function tracks(of) {
     var found = [];
-    (window.orbitCalls || []).forEach(function (call) {
+    (window.glassengerCalls || []).forEach(function (call) {
       if (call.connectionState !== 'closed') call[of]().forEach(function (one) {
-        if (one.track && one.track.kind === 'video' && !one.track.orbitHeard) {
-          one.track.orbitHeard = true;
+        if (one.track && one.track.kind === 'video' && !one.track.glassengerHeard) {
+          one.track.glassengerHeard = true;
           ['mute', 'unmute', 'ended'].forEach(function (news) { one.track.addEventListener(news, stir); });
         }
         if (live(one.track)) found.push(one.track);
@@ -110,7 +110,7 @@
     var now = Date.now();
     if (now - lastTapAt < 320) {
       lastTapAt = 0;
-      if (window.orbitVideo && orbitVideo.active()) orbitVideo.flip();
+      if (window.glassengerVideo && glassengerVideo.active()) glassengerVideo.flip();
     } else {
       lastTapAt = now;
     }
@@ -220,7 +220,7 @@
     theirs.style.objectFit = Math.max(wide / screen, screen / wide) > 1.8 ? 'contain' : 'cover';
   }
 
-  window.orbitVideo = {
+  window.glassengerVideo = {
     active: function () { return !!(camera ? live(camera.on) : live(ready)); },
     // Opens the camera beforehand, once.
     ahead: function () {
@@ -330,7 +330,7 @@
       if (other) { last = other; lastAt = Date.now(); } else if (last && last.readyState === 'live' && Date.now() - lastAt < 1500) other = last;
       var changed = show(theirs, other);
       changed = show(mine, own) || changed;
-      if (!held && (changed || mine.videoWidth !== mine.orbitWidth)) { mine.orbitWidth = mine.videoWidth; place(false); }
+      if (!held && (changed || mine.videoWidth !== mine.glassengerWidth)) { mine.glassengerWidth = mine.videoWidth; place(false); }
       ground.style.display = small() || own ? 'block' : 'none';
       return {theirs: small(), mine: !!own, shape: small() ? shape(theirs) : own ? shape(mine) : 0};
     }

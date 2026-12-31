@@ -198,13 +198,13 @@ func (a aside) put(tx *sql.Tx, m message) error {
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(`INSERT INTO orbit_media VALUES (?, ?, ?) ON CONFLICT (chat, id) DO UPDATE SET data = excluded.data`, m.Chat, m.ID+thumbMark, string(text)); err != nil {
+		if _, err = tx.Exec(`INSERT INTO glassenger_media VALUES (?, ?, ?) ON CONFLICT (chat, id) DO UPDATE SET data = excluded.data`, m.Chat, m.ID+thumbMark, string(text)); err != nil {
 			return err
 		}
 		a.thumb = secretURL + m.ID + thumbMark
 	}
 	// Up to 1.2.0 the number of a story was taken for that of a message.
-	_, err := tx.Exec(`UPDATE orbit_messages SET about = ?, quote = ?, reply_id = '', reply_sender = '', reply_text = '',
+	_, err := tx.Exec(`UPDATE glassenger_messages SET about = ?, quote = ?, reply_id = '', reply_sender = '', reply_text = '',
 		thumb = CASE WHEN ?3 = '' THEN thumb ELSE ?3 END WHERE chat = ? AND id = ?`, a.about, a.quote, a.thumb, m.Chat, m.ID)
 	return err
 }

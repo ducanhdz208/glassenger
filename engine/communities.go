@@ -41,7 +41,7 @@ func (e *Engine) openCommunity(ctx context.Context, client *messagix.Client, cha
 	e.visited.Store(chat, time.Now())
 	task := &socket.ReportThreadViewOpenTask{ThreadKey: chat, IsStale: true}
 	var at int64
-	_ = e.store.db.QueryRow(`SELECT sync_seq, sync_at FROM orbit_chats WHERE id = ?`, chat).Scan(&task.ClientSeqID, &at)
+	_ = e.store.db.QueryRow(`SELECT sync_seq, sync_at FROM glassenger_chats WHERE id = ?`, chat).Scan(&task.ClientSeqID, &at)
 	if at > 0 {
 		task.ClientLastSyncTimestampMs = &at
 	}
@@ -55,8 +55,8 @@ func (e *Engine) openCommunity(ctx context.Context, client *messagix.Client, cha
 
 // communityChats are the latest chats of communities. A community itself has nothing said in it, and is not among them.
 func (s *archive) communityChats(most int) (chats []int64) {
-	rows, err := s.db.Query(`SELECT id FROM orbit_chats c WHERE type IN `+communityTypes+` AND activity > 0
-		AND NOT (type = ?1 AND EXISTS (SELECT 1 FROM orbit_chats child WHERE child.parent = c.id)) ORDER BY activity DESC LIMIT ?2`, int64(communityChat), most)
+	rows, err := s.db.Query(`SELECT id FROM glassenger_chats c WHERE type IN `+communityTypes+` AND activity > 0
+		AND NOT (type = ?1 AND EXISTS (SELECT 1 FROM glassenger_chats child WHERE child.parent = c.id)) ORDER BY activity DESC LIMIT ?2`, int64(communityChat), most)
 	if err != nil {
 		return nil
 	}

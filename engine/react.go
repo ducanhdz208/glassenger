@@ -54,12 +54,12 @@ func onWire(emoji string) string {
 func react(tx *sql.Tx, chat int64, id string, person int64, emoji string, at int64) error {
 	emoji = normalizeEmoji(emoji)
 	if emoji == "" && at == 0 {
-		_, err := tx.Exec(`DELETE FROM orbit_reactions WHERE chat = ? AND id = ? AND person = ?`, chat, id, person)
+		_, err := tx.Exec(`DELETE FROM glassenger_reactions WHERE chat = ? AND id = ? AND person = ?`, chat, id, person)
 		return err
 	}
 	// One that was taken back stays as an empty one, or the backup, which may still have it, would bring it back.
 	_, err := tx.Exec(`
-		INSERT INTO orbit_reactions VALUES (?, ?, ?, ?, ?)
+		INSERT INTO glassenger_reactions VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (chat, id, person) DO UPDATE SET emoji = excluded.emoji, ts = excluded.ts`, chat, id, person, emoji, at)
 	return err
 }
@@ -89,10 +89,10 @@ func (a *applier) reactions(news *table.LSTable) {
 func (a *applier) reactedAt(chat int64, r *table.LSUpsertReaction, paged bool) int64 {
 	var said, known int64
 	var emoji string
-	if a.tx.QueryRow(`SELECT ts FROM orbit_messages WHERE chat = ? AND id = ?`, chat, r.MessageId).Scan(&said) != nil || said != r.TimestampMs {
+	if a.tx.QueryRow(`SELECT ts FROM glassenger_messages WHERE chat = ? AND id = ?`, chat, r.MessageId).Scan(&said) != nil || said != r.TimestampMs {
 		return r.TimestampMs
 	}
-	_ = a.tx.QueryRow(`SELECT emoji, ts FROM orbit_reactions WHERE chat = ? AND id = ? AND person = ?`, chat, r.MessageId, r.ActorId).Scan(&emoji, &known)
+	_ = a.tx.QueryRow(`SELECT emoji, ts FROM glassenger_reactions WHERE chat = ? AND id = ? AND person = ?`, chat, r.MessageId, r.ActorId).Scan(&emoji, &known)
 	switch {
 	case emoji != "" && emoji == normalizeEmoji(r.Reaction):
 		return known
@@ -106,8 +106,8 @@ func (a *applier) reactedAt(chat int64, r *table.LSUpsertReaction, paged bool) i
 func (s *archive) reactions(chat, since int64) (map[string][]Reaction, error) {
 	rows, err := s.db.Query(`
 		SELECT r.id, r.person, r.emoji, coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, '')
-		FROM orbit_messages m CROSS JOIN orbit_reactions r ON r.chat = m.chat AND r.id = m.id
-			LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = r.chat AND n.person = r.person
+		FROM glassenger_messages m CROSS JOIN glassenger_reactions r ON r.chat = m.chat AND r.id = m.id
+			LEFT JOIN glassenger_people p ON p.id = r.person LEFT JOIN glassenger_members n ON n.chat = r.chat AND n.person = r.person
 		WHERE m.chat = ? AND m.ts >= ? AND r.emoji <> '' ORDER BY r.ts, r.person`, chat, since)
 	if err != nil {
 		return nil, err
@@ -151,7 +151,7 @@ func (s *archive) atTheEnd(chat int64, all map[string][]Reaction) (map[string][]
 	for id, list := range all {
 		// The part that stands last may be the message itself: a card stands above the words that belong to it.
 		last := id
-		if err := s.db.QueryRow(`SELECT id FROM orbit_messages WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$') ORDER BY ts DESC, id DESC LIMIT 1`, chat, id).
+		if err := s.db.QueryRow(`SELECT id FROM glassenger_messages WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$') ORDER BY ts DESC, id DESC LIMIT 1`, chat, id).
 			Scan(&last); err != nil && err != sql.ErrNoRows {
 			return nil, err
 		}
@@ -174,7 +174,7 @@ func (e *Engine) Reactors(chat, id string) (string, error) {
 	id, _, _ = strings.Cut(id, "#")
 	rows, err := e.store.db.Query(`
 		SELECT r.person, coalesce(nullif(n.nick, ''), nullif(p.name, ''), p.first, ''), coalesce(p.picture, ''), r.emoji
-		FROM orbit_reactions r LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = r.chat AND n.person = r.person
+		FROM glassenger_reactions r LEFT JOIN glassenger_people p ON p.id = r.person LEFT JOIN glassenger_members n ON n.chat = r.chat AND n.person = r.person
 		WHERE r.chat = ? AND r.id = ? AND r.emoji <> '' ORDER BY r.ts, r.person`, number(chat), id)
 	if err != nil {
 		return "", err
@@ -198,11 +198,11 @@ func (e *Engine) React(chat, id, emoji string) error {
 	id, _, _ = strings.Cut(id, "#") // one of several pictures: the reaction is for the message
 	m := message{Chat: number(chat), ID: id}
 	var state int
-	if err := e.store.db.QueryRow(`SELECT sender, state FROM orbit_messages WHERE chat = ? AND id = ?`, m.Chat, id).Scan(&m.Sender, &state); err != nil || state != stateSent {
+	if err := e.store.db.QueryRow(`SELECT sender, state FROM glassenger_messages WHERE chat = ? AND id = ?`, m.Chat, id).Scan(&m.Sender, &state); err != nil || state != stateSent {
 		return errors.New("This message can't have a reaction yet")
 	}
 	var before string
-	_ = e.store.db.QueryRow(`SELECT emoji FROM orbit_reactions WHERE chat = ? AND id = ? AND person = ?`, m.Chat, id, e.store.self.Load()).Scan(&before)
+	_ = e.store.db.QueryRow(`SELECT emoji FROM glassenger_reactions WHERE chat = ? AND id = ? AND person = ?`, m.Chat, id, e.store.self.Load()).Scan(&before)
 	show := func(emoji string) error {
 		e.writing.Lock()
 		defer e.writing.Unlock()
@@ -243,7 +243,7 @@ func (e *Engine) deliverReaction(ctx context.Context, m message, emoji string) e
 	}
 	key := m.Chat
 	if kind.IsWhatsApp() { // from the time before the chat was encrypted
-		_ = e.store.db.QueryRow(`SELECT open_id FROM orbit_chats WHERE id = ?`, m.Chat).Scan(&key)
+		_ = e.store.db.QueryRow(`SELECT open_id FROM glassenger_chats WHERE id = ?`, m.Chat).Scan(&key)
 	}
 	answer, err := client.ExecuteTasks(ctx, reactionTask(key, m.ID, kind, e.store.self.Load(), emoji))
 	if err != nil {

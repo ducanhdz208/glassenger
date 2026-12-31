@@ -66,7 +66,7 @@ func TestMessagesDisappear(t *testing.T) {
 	if len(list) != 3 || list[1].Text != "nonsense" || list[1].Expires != 0 || list[2].Expires != now.Add(-time.Minute).Unix()*1000+86400_000 {
 		t.Fatalf("%+v", list)
 	}
-	if _, err := e.store.db.Exec(`UPDATE orbit_messages SET expires = ? WHERE id = '3'`, now.UnixMilli()-1); err != nil {
+	if _, err := e.store.db.Exec(`UPDATE glassenger_messages SET expires = ? WHERE id = '3'`, now.UnixMilli()-1); err != nil {
 		t.Fatal(err)
 	}
 	if list = messages(t, e, tuan); len(list) != 2 {
@@ -74,7 +74,7 @@ func TestMessagesDisappear(t *testing.T) {
 	}
 	chats(t, e)
 	var left int
-	if _ = e.store.db.QueryRow(`SELECT count(*) FROM orbit_messages WHERE id = '3'`).Scan(&left); left != 0 {
+	if _ = e.store.db.QueryRow(`SELECT count(*) FROM glassenger_messages WHERE id = '3'`).Scan(&left); left != 0 {
 		t.Error("it still lies on the phone")
 	}
 	// The backup still has it.

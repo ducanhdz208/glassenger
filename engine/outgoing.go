@@ -376,7 +376,7 @@ func (e *Engine) uploadSecret(ctx context.Context, secret *whatsmeow.Client, m m
 	if text, err := json.Marshal(kept); err == nil {
 		e.writing.Lock()
 		_ = e.store.write(func(tx *sql.Tx) error {
-			_, err := tx.Exec(`INSERT INTO orbit_media VALUES (?, ?, ?) ON CONFLICT (chat, id) DO UPDATE SET data = excluded.data`, m.Chat, m.ID, string(text))
+			_, err := tx.Exec(`INSERT INTO glassenger_media VALUES (?, ?, ?) ON CONFLICT (chat, id) DO UPDATE SET data = excluded.data`, m.Chat, m.ID, string(text))
 			return err
 		})
 		e.writing.Unlock()
@@ -540,7 +540,7 @@ func waveBytes(wave string) []byte {
 func (e *Engine) forwardMedia(fromChat, id, toChat string) error {
 	var one piece
 	var words string
-	if err := e.store.db.QueryRow(`SELECT kind, text, width, height, duration, mime, name, wave FROM orbit_messages WHERE chat = ? AND id = ?`, number(fromChat), id).
+	if err := e.store.db.QueryRow(`SELECT kind, text, width, height, duration, mime, name, wave FROM glassenger_messages WHERE chat = ? AND id = ?`, number(fromChat), id).
 		Scan(&one.Kind, &words, &one.Width, &one.Height, &one.Duration, &one.Mime, &one.Name, &one.Wave); err != nil {
 		return errors.New("Message not found")
 	}

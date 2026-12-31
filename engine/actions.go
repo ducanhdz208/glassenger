@@ -70,7 +70,7 @@ func (e *Engine) Edit(chat, id, text string) error {
 	var state, edits int
 	var at, editedBefore int64
 	var changed bool
-	err := e.store.db.QueryRow(`SELECT sender, text, kind, state, ts, edited, changed > 0, edits, mentions FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).
+	err := e.store.db.QueryRow(`SELECT sender, text, kind, state, ts, edited, changed > 0, edits, mentions FROM glassenger_messages WHERE chat = ? AND id = ?`, chatID, id).
 		Scan(&sender, &before, &kindStr, &state, &at, &editedBefore, &changed, &edits, &named)
 	if err != nil || sender != e.store.self.Load() || state != stateSent || kindStr != kindText {
 		return errors.New("This message can't be edited")
@@ -101,7 +101,7 @@ func (e *Engine) Edit(chat, id, text string) error {
 		if val == text {
 			count++
 		}
-		_, err := e.store.db.Exec(`UPDATE orbit_messages SET text = ?, edited = ?, changed = ?, edits = ? WHERE chat = ? AND id = ?`, val, edited, val == text || changed, count, chatID, id)
+		_, err := e.store.db.Exec(`UPDATE glassenger_messages SET text = ?, edited = ?, changed = ?, edits = ? WHERE chat = ? AND id = ?`, val, edited, val == text || changed, count, chatID, id)
 		return err
 	}
 	if err := applyLocal(text); err != nil {
@@ -165,7 +165,7 @@ func (e *Engine) Unsend(chat, id string) error {
 	var sender int64
 	var prevKind, prevText, prevURL string
 	var state int
-	err := e.store.db.QueryRow(`SELECT sender, kind, text, url, state FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&sender, &prevKind, &prevText, &prevURL, &state)
+	err := e.store.db.QueryRow(`SELECT sender, kind, text, url, state FROM glassenger_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&sender, &prevKind, &prevText, &prevURL, &state)
 	if err != nil || sender != e.store.self.Load() || state != stateSent || prevKind == kindUnsent {
 		return errors.New("This message can't be unsent")
 	}
@@ -233,30 +233,30 @@ func (e *Engine) DeleteForMe(chat, id string) error {
 	var state, left int
 	e.writing.Lock()
 	err := e.store.write(func(tx *sql.Tx) error {
-		_ = tx.QueryRow(`SELECT ts, state FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&at, &state)
-		if _, err := tx.Exec(`DELETE FROM orbit_media WHERE chat = ? AND (id = ? OR id = ?)`, chatID, id, id+thumbMark); err != nil {
+		_ = tx.QueryRow(`SELECT ts, state FROM glassenger_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&at, &state)
+		if _, err := tx.Exec(`DELETE FROM glassenger_media WHERE chat = ? AND (id = ? OR id = ?)`, chatID, id, id+thumbMark); err != nil {
 			return err
 		}
 		// Nobody has the number 0: the backup still has the message, and must not bring it back.
-		if _, err := tx.Exec(`INSERT INTO orbit_changes (chat, id, sender, gone, at) VALUES (?, ?, 0, 1, ?) ON CONFLICT DO NOTHING`, chatID, id, time.Now().UnixMilli()); err != nil {
+		if _, err := tx.Exec(`INSERT INTO glassenger_changes (chat, id, sender, gone, at) VALUES (?, ?, 0, 1, ?) ON CONFLICT DO NOTHING`, chatID, id, time.Now().UnixMilli()); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`DELETE FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id); err != nil {
+		if _, err := tx.Exec(`DELETE FROM glassenger_messages WHERE chat = ? AND id = ?`, chatID, id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`DELETE FROM orbit_pins WHERE chat = ? AND id = ?`, chatID, id); err != nil {
+		if _, err := tx.Exec(`DELETE FROM glassenger_pins WHERE chat = ? AND id = ?`, chatID, id); err != nil {
 			return err
 		}
 		// Several pictures can be one message, with the same reactions.
-		if err := tx.QueryRow(`SELECT count(*) FROM orbit_messages WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$')`, chatID, baseID).Scan(&left); err != nil {
+		if err := tx.QueryRow(`SELECT count(*) FROM glassenger_messages WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$')`, chatID, baseID).Scan(&left); err != nil {
 			return err
 		} else if left == 0 {
-			if _, err = tx.Exec(`DELETE FROM orbit_reactions WHERE chat = ? AND id = ?`, chatID, baseID); err != nil {
+			if _, err = tx.Exec(`DELETE FROM glassenger_reactions WHERE chat = ? AND id = ?`, chatID, baseID); err != nil {
 				return err
 			}
 		}
 		// The list would go on showing the words. In an encrypted chat it always takes them from the messages.
-		if _, err := tx.Exec(`UPDATE orbit_chats SET snippet = '', activity = coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = ?1), activity)
+		if _, err := tx.Exec(`UPDATE glassenger_chats SET snippet = '', activity = coalesce((SELECT max(ts) FROM glassenger_messages WHERE chat = ?1), activity)
 			WHERE id = ?1 AND activity <= ?2 AND type NOT IN (15, 16)`, chatID, at); err != nil {
 			return err
 		}
@@ -271,7 +271,7 @@ func (e *Engine) DeleteForMe(chat, id string) error {
 		if client, _ := e.clients(); client != nil || e.pretend != nil {
 			key := chatID
 			if kind.IsWhatsApp() {
-				_ = e.store.db.QueryRow(`SELECT open_id FROM orbit_chats WHERE id = ?`, chatID).Scan(&key)
+				_ = e.store.db.QueryRow(`SELECT open_id FROM glassenger_chats WHERE id = ?`, chatID).Scan(&key)
 			}
 			go e.guard("delete-me", func() {
 				ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 15*time.Second)
@@ -290,7 +290,7 @@ func (e *Engine) DeleteForMe(chat, id string) error {
 func (e *Engine) Forward(fromChat, id, toChat string) error {
 	var kindStr, text, link, about string
 	var state, once int
-	if err := e.store.db.QueryRow(`SELECT kind, text, link, about, state, once FROM orbit_messages WHERE chat = ? AND id = ?`, number(fromChat), id).
+	if err := e.store.db.QueryRow(`SELECT kind, text, link, about, state, once FROM glassenger_messages WHERE chat = ? AND id = ?`, number(fromChat), id).
 		Scan(&kindStr, &text, &link, &about, &state, &once); err != nil {
 		return errors.New("Message not found")
 	}

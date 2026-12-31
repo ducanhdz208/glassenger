@@ -446,18 +446,18 @@ func TestStoppingASending(t *testing.T) {
 func TestOldVoicesAreLookedForInTheHistory(t *testing.T) {
 	e := open(t)
 	_ = e.store.putMessage(message{Chat: mai, ID: "1", Sender: mai, TS: 5, Kind: kindVoice}, table.ENCRYPTED_OVER_WA_ONE_TO_ONE)
-	_, _ = e.store.db.Exec(`UPDATE orbit_chats SET archive_to = 5, archive_end = 1; DELETE FROM orbit_notes WHERE name = 'voices again'`)
+	_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET archive_to = 5, archive_end = 1; DELETE FROM glassenger_notes WHERE name = 'voices again'`)
 	again := func() (end int) {
 		if _, err := e.store.db.Exec(askAgain); err != nil {
 			t.Fatal(err)
 		}
-		_ = e.store.db.QueryRow(`SELECT archive_end FROM orbit_chats WHERE id = 200`).Scan(&end)
+		_ = e.store.db.QueryRow(`SELECT archive_end FROM glassenger_chats WHERE id = 200`).Scan(&end)
 		return
 	}
 	if again() != 0 {
 		t.Error("they stay without their keys")
 	}
-	_, _ = e.store.db.Exec(`UPDATE orbit_chats SET archive_end = 1`)
+	_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET archive_end = 1`)
 	if again() != 1 {
 		t.Error("once is enough")
 	}

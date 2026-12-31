@@ -22,7 +22,7 @@ const longestRing = 50 * time.Second // what is older has long stopped ringing
 const calledID = "call:"
 
 // callsByTime finds the calls among all that was said, for the list of them.
-const callsByTime = `CREATE INDEX IF NOT EXISTS orbit_calls ON orbit_messages (ts) WHERE kind = '` + kindCall + `';`
+const callsByTime = `CREATE INDEX IF NOT EXISTS glassenger_calls ON glassenger_messages (ts) WHERE kind = '` + kindCall + `';`
 
 // callWord names the chat of a call, when it happened by the clock of the phone, and the call itself. The word about the end of one call may
 // come when the next one with the same person rings already, and is not to end that.
@@ -101,7 +101,7 @@ func kindOfCall(kind string) string {
 // callsMuted is whether the calls of a chat are not to ring.
 func (s *archive) callsMuted(chat int64) bool {
 	var until int64
-	_ = s.db.QueryRow(`SELECT muted_calls FROM orbit_chats WHERE id = ?`, chat).Scan(&until)
+	_ = s.db.QueryRow(`SELECT muted_calls FROM glassenger_chats WHERE id = ?`, chat).Scan(&until)
 	return stillMuted(until, time.Now().UnixMilli())
 }
 
@@ -166,7 +166,7 @@ func (e *Engine) takeCall(news *events.FBCallEvent) bool {
 	e.writing.Lock()
 	// What was noted when a group was called keeps its place.
 	var began int64
-	if e.store.db.QueryRow(`SELECT ts FROM orbit_messages WHERE chat = ? AND id = ?`, chat, calledID+call).Scan(&began) == nil {
+	if e.store.db.QueryRow(`SELECT ts FROM glassenger_messages WHERE chat = ? AND id = ?`, chat, calledID+call).Scan(&began) == nil {
 		when = time.UnixMilli(began)
 	}
 	err := e.store.putForGood(message{Chat: chat, ID: calledID + call, Sender: caller, TS: when.UnixMilli(), Kind: kindCall, Text: words}, kind)
@@ -237,7 +237,7 @@ func (s *archive) calls(limit int) ([]Called, error) {
 		return list, nil
 	}
 	// A call may stand here twice, so twice as many are read, and a few more for those whose other half is just beyond.
-	rows, err := s.db.Query(`SELECT chat, id, sender, ts, text FROM orbit_messages WHERE kind = '`+kindCall+`' AND (expires = 0 OR expires > ?) ORDER BY ts DESC LIMIT ?`,
+	rows, err := s.db.Query(`SELECT chat, id, sender, ts, text FROM glassenger_messages WHERE kind = '`+kindCall+`' AND (expires = 0 OR expires > ?) ORDER BY ts DESC LIMIT ?`,
 		time.Now().UnixMilli(), 2*limit+10)
 	if err != nil {
 		return nil, err

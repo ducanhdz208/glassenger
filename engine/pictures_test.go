@@ -44,7 +44,7 @@ func TestAPictureThatIsNamedTwiceIsShownOnce(t *testing.T) {
 
 func TestDoubledPicturesOfOlderVersionsGo(t *testing.T) {
 	e := open(t)
-	for id, url := range map[string]string{"mid.1": "https://x/a.jpg?s=1", "mid.1#1": "https://x/a.jpg?s=2", "mid.1#2": "https://x/b.jpg?s=1", "mid.2": "orbit:mid.2"} {
+	for id, url := range map[string]string{"mid.1": "https://x/a.jpg?s=1", "mid.1#1": "https://x/a.jpg?s=2", "mid.1#2": "https://x/b.jpg?s=1", "mid.2": "glassenger:mid.2"} {
 		_ = e.store.putMessage(message{Chat: tuan, ID: id, Sender: me, TS: 5, Kind: kindPhoto, URL: url}, table.ONE_TO_ONE)
 	}
 	if _, err := e.store.db.Exec(tidied); err != nil {

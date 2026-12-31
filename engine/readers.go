@@ -20,7 +20,7 @@ type Reader struct {
 }
 
 func hasRead(tx *sql.Tx, chat, person, upTo int64) error {
-	_, err := tx.Exec(`INSERT INTO orbit_reads VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET upto = max(upto, excluded.upto)`, chat, person, upTo)
+	_, err := tx.Exec(`INSERT INTO glassenger_reads VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET upto = max(upto, excluded.upto)`, chat, person, upTo)
 	return err
 }
 
@@ -64,7 +64,7 @@ func (e *Engine) secretRead(news *events.Receipt) {
 		var upTo int64
 		for _, id := range news.MessageIDs {
 			var at int64
-			if tx.QueryRow(`SELECT ts FROM orbit_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&at) == nil {
+			if tx.QueryRow(`SELECT ts FROM glassenger_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&at) == nil {
 				upTo = max(upTo, at)
 			}
 		}
@@ -95,7 +95,7 @@ func (e *Engine) secretRead(news *events.Receipt) {
 // wasSent corrects own messages of which only the answer got lost, or that were on their way when the app was closed: somebody has them.
 func wasSent(tx *sql.Tx, self, chat int64, ids []waTypes.MessageID) (healed bool, err error) {
 	for _, id := range ids {
-		done, err := tx.Exec(`UPDATE orbit_messages SET state = ? WHERE chat = ? AND id = ? AND sender = ? AND state <> ?`, stateSent, chat, id, self, stateSent)
+		done, err := tx.Exec(`UPDATE glassenger_messages SET state = ? WHERE chat = ? AND id = ? AND sender = ? AND state <> ?`, stateSent, chat, id, self, stateSent)
 		if err != nil {
 			return false, err
 		}
@@ -109,18 +109,18 @@ func wasSent(tx *sql.Tx, self, chat int64, ids []waTypes.MessageID) (healed bool
 // speakers begins a query about everybody who has said something in the chat ?1. It jumps from one to the next, for there may be tens of
 // thousands of messages, and few people.
 const speakers = `WITH RECURSIVE speakers (person) AS (
-	SELECT min(sender) FROM orbit_messages WHERE chat = ?1 AND ts > 0
-	UNION ALL SELECT (SELECT min(sender) FROM orbit_messages WHERE chat = ?1 AND ts > 0 AND sender > person) FROM speakers WHERE person IS NOT NULL)`
+	SELECT min(sender) FROM glassenger_messages WHERE chat = ?1 AND ts > 0
+	UNION ALL SELECT (SELECT min(sender) FROM glassenger_messages WHERE chat = ?1 AND ts > 0 AND sender > person) FROM speakers WHERE person IS NOT NULL)`
 
 // Readers tells as JSON how far everybody else has read a chat, and how far it has reached them. Who has said something has read what
 // stood before it.
 func (e *Engine) Readers(chat string) (string, error) {
 	rows, err := e.store.db.Query(speakers+`
 		SELECT r.person, max(r.upto), max(r.got), coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '') FROM (
-			SELECT person, upto, upto AS got FROM orbit_reads WHERE chat = ?1
-			UNION ALL SELECT person, 0, upto FROM orbit_delivered WHERE chat = ?1
-			UNION ALL SELECT person, at, at FROM (SELECT person, (SELECT max(ts) FROM orbit_messages WHERE chat = ?1 AND ts > 0 AND sender = speakers.person AND kind <> ?3) AS at FROM speakers) WHERE at > 0
-		) r LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = ?1 AND n.person = r.person
+			SELECT person, upto, upto AS got FROM glassenger_reads WHERE chat = ?1
+			UNION ALL SELECT person, 0, upto FROM glassenger_delivered WHERE chat = ?1
+			UNION ALL SELECT person, at, at FROM (SELECT person, (SELECT max(ts) FROM glassenger_messages WHERE chat = ?1 AND ts > 0 AND sender = speakers.person AND kind <> ?3) AS at FROM speakers) WHERE at > 0
+		) r LEFT JOIN glassenger_people p ON p.id = r.person LEFT JOIN glassenger_members n ON n.chat = ?1 AND n.person = r.person
 		WHERE r.person NOT IN (0, ?2) GROUP BY r.person ORDER BY 2 DESC, 1`, number(chat), e.store.self.Load(), kindInfo)
 	if err != nil {
 		return "", err

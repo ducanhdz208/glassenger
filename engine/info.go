@@ -23,10 +23,10 @@ func (e *Engine) Info(chat string) (string, error) {
 		Members []Member `json:"members"`
 		Invite  string   `json:"invite,omitempty"` // the link by which others can join
 	}{Members: []Member{}}
-	_ = e.store.db.QueryRow(`SELECT invite FROM orbit_chats WHERE id = ?`, id).Scan(&info.Invite)
-	_ = e.store.db.QueryRow(`SELECT name FROM orbit_people WHERE id = ?`, id).Scan(&info.Name)
+	_ = e.store.db.QueryRow(`SELECT invite FROM glassenger_chats WHERE id = ?`, id).Scan(&info.Invite)
+	_ = e.store.db.QueryRow(`SELECT name FROM glassenger_people WHERE id = ?`, id).Scan(&info.Name)
 	rows, err := e.store.db.Query(`
-		SELECT m.person, coalesce(p.name, ''), m.nick, coalesce(p.picture, ''), m.admin > 0 FROM orbit_members m LEFT JOIN orbit_people p ON p.id = m.person
+		SELECT m.person, coalesce(p.name, ''), m.nick, coalesce(p.picture, ''), m.admin > 0 FROM glassenger_members m LEFT JOIN glassenger_people p ON p.id = m.person
 		WHERE m.chat = ? ORDER BY m.person = ? DESC, coalesce(nullif(m.nick, ''), p.name) COLLATE NOCASE`, id, e.store.self.Load())
 	if err != nil {
 		return "", err
@@ -48,7 +48,7 @@ func (e *Engine) Info(chat string) (string, error) {
 				continue
 			}
 			m := Member{ID: fmt.Sprint(person), Me: person == e.store.self.Load()}
-			_ = e.store.db.QueryRow(`SELECT name, picture FROM orbit_people WHERE id = ?`, person).Scan(&m.Name, &m.Picture)
+			_ = e.store.db.QueryRow(`SELECT name, picture FROM glassenger_people WHERE id = ?`, person).Scan(&m.Name, &m.Picture)
 			info.Members = append(info.Members, m)
 		}
 	}

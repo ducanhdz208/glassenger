@@ -33,17 +33,17 @@ type marks struct {
 // extras is what came with 1.6.0. It needs the later columns, so it runs after them.
 // An index with a condition is only used by a query in which the same condition stands, and is in nobody's way otherwise.
 const extras = `
-CREATE INDEX IF NOT EXISTS orbit_messages_to_go ON orbit_messages (expires) WHERE expires > 0;
-CREATE INDEX IF NOT EXISTS orbit_messages_unseen ON orbit_messages (chat, ts) WHERE lasting > 0 AND expires = 0;
-CREATE INDEX IF NOT EXISTS orbit_messages_waiting ON orbit_messages (chat, ts) WHERE state <> 0;
-CREATE INDEX IF NOT EXISTS orbit_messages_by_sender ON orbit_messages (chat, sender, ts) WHERE ts > 0;
-CREATE TABLE IF NOT EXISTS orbit_delivered (chat INTEGER NOT NULL, person INTEGER NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (chat, person));
-CREATE TABLE IF NOT EXISTS orbit_pins (chat INTEGER NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chat, id));
-CREATE TABLE IF NOT EXISTS orbit_options (poll TEXT NOT NULL, id INTEGER NOT NULL, text TEXT NOT NULL, rank INTEGER NOT NULL, PRIMARY KEY (poll, id));
-CREATE TABLE IF NOT EXISTS orbit_votes (poll TEXT NOT NULL, option INTEGER NOT NULL, person INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (poll, option, person));
-CREATE TABLE IF NOT EXISTS orbit_once (chat INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (chat, id));
-CREATE TRIGGER IF NOT EXISTS orbit_once_gone AFTER DELETE ON orbit_messages BEGIN
-	DELETE FROM orbit_once WHERE chat = OLD.chat AND id = OLD.id;
+CREATE INDEX IF NOT EXISTS glassenger_messages_to_go ON glassenger_messages (expires) WHERE expires > 0;
+CREATE INDEX IF NOT EXISTS glassenger_messages_unseen ON glassenger_messages (chat, ts) WHERE lasting > 0 AND expires = 0;
+CREATE INDEX IF NOT EXISTS glassenger_messages_waiting ON glassenger_messages (chat, ts) WHERE state <> 0;
+CREATE INDEX IF NOT EXISTS glassenger_messages_by_sender ON glassenger_messages (chat, sender, ts) WHERE ts > 0;
+CREATE TABLE IF NOT EXISTS glassenger_delivered (chat INTEGER NOT NULL, person INTEGER NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (chat, person));
+CREATE TABLE IF NOT EXISTS glassenger_pins (chat INTEGER NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chat, id));
+CREATE TABLE IF NOT EXISTS glassenger_options (poll TEXT NOT NULL, id INTEGER NOT NULL, text TEXT NOT NULL, rank INTEGER NOT NULL, PRIMARY KEY (poll, id));
+CREATE TABLE IF NOT EXISTS glassenger_votes (poll TEXT NOT NULL, option INTEGER NOT NULL, person INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (poll, option, person));
+CREATE TABLE IF NOT EXISTS glassenger_once (chat INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (chat, id));
+CREATE TRIGGER IF NOT EXISTS glassenger_once_gone AFTER DELETE ON glassenger_messages BEGIN
+	DELETE FROM glassenger_once WHERE chat = OLD.chat AND id = OLD.id;
 END;
 `
 
@@ -52,7 +52,7 @@ func (m marks) write(tx *sql.Tx, chat int64, id string) error {
 	if m == (marks{}) {
 		return nil
 	}
-	_, err := tx.Exec(`UPDATE orbit_messages SET changed = max(changed, ?1), forwarded = max(forwarded, ?2), big = max(big, ?3),
+	_, err := tx.Exec(`UPDATE glassenger_messages SET changed = max(changed, ?1), forwarded = max(forwarded, ?2), big = max(big, ?3),
 		expires = CASE WHEN ?4 > 0 THEN ?4 ELSE expires END, poll = CASE WHEN ?5 <> '' THEN ?5 ELSE poll END, source = ?8, edits = max(edits, ?9), once = max(once, ?10),
 		lasting = CASE WHEN ?11 > 0 THEN ?11 ELSE lasting END WHERE chat = ?6 AND id = ?7`,
 		m.Changed, m.Forwarded, m.Big, m.Expires, m.Poll, chat, id, m.source, m.edits, m.Once, m.Lasting)
@@ -70,7 +70,7 @@ func (m message) beside(tx *sql.Tx, self int64) error {
 		}
 	}
 	if m.mentionsJSON != "" {
-		if _, err := tx.Exec(`UPDATE orbit_messages SET mentions = ? WHERE chat = ? AND id = ?`, m.mentionsJSON, m.Chat, m.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE glassenger_messages SET mentions = ? WHERE chat = ? AND id = ?`, m.mentionsJSON, m.Chat, m.ID); err != nil {
 			return err
 		}
 	}
@@ -133,14 +133,14 @@ func onceSeenFor(set *waMsgApplication.MessageApplication_EphemeralSetting) int6
 // that far, and what the person wrote when somebody else has.
 const (
 	unseen = `lasting > 0 AND expires = 0 AND state = 0`
-	seen   = unseen + ` AND (sender <> ?1 AND ts <= (SELECT read_to FROM orbit_chats WHERE id = orbit_messages.chat)
-		OR sender = ?1 AND ts <= (SELECT coalesce(max(upto), 0) FROM orbit_reads WHERE chat = orbit_messages.chat AND person <> ?1))`
+	seen   = unseen + ` AND (sender <> ?1 AND ts <= (SELECT read_to FROM glassenger_chats WHERE id = glassenger_messages.chat)
+		OR sender = ?1 AND ts <= (SELECT coalesce(max(upto), 0) FROM glassenger_reads WHERE chat = glassenger_messages.chat AND person <> ?1))`
 )
 
 // startClocks begins to count for what was seen since the last look.
 func (e *Engine) startClocks(now int64) {
 	self := e.store.self.Load()
-	rows, err := e.store.db.Query(`SELECT DISTINCT chat FROM orbit_messages WHERE `+seen, self)
+	rows, err := e.store.db.Query(`SELECT DISTINCT chat FROM glassenger_messages WHERE `+seen, self)
 	if err != nil {
 		return
 	}
@@ -156,7 +156,7 @@ func (e *Engine) startClocks(now int64) {
 		return
 	}
 	e.writing.Lock()
-	_, err = e.store.db.Exec(`UPDATE orbit_messages SET expires = ?2 + lasting * 1000 WHERE `+seen, self, now)
+	_, err = e.store.db.Exec(`UPDATE glassenger_messages SET expires = ?2 + lasting * 1000 WHERE `+seen, self, now)
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not note when messages disappear")
@@ -170,7 +170,7 @@ func (e *Engine) startClocks(now int64) {
 // timerOf is what goes along with what is said in a chat, or nothing where it stays.
 func (e *Engine) timerOf(chat int64) (set *waMsgApplication.MessageApplication_Metadata_ChatEphemeralSetting) {
 	var seconds, since int64
-	if e.store.db.QueryRow(`SELECT timer, timer_at FROM orbit_chats WHERE id = ? AND type IN (15, 16)`, chat).Scan(&seconds, &since) != nil || seconds <= 0 {
+	if e.store.db.QueryRow(`SELECT timer, timer_at FROM glassenger_chats WHERE id = ? AND type IN (15, 16)`, chat).Scan(&seconds, &since) != nil || seconds <= 0 {
 		return nil
 	}
 	return ephemeral(seconds, since)
@@ -207,7 +207,7 @@ func (e *Engine) hearTimer(chat, at int64, set *waMsgApplication.MessageApplicat
 	e.writing.Lock()
 	defer e.writing.Unlock()
 	var before, beforeAt int64
-	_ = e.store.db.QueryRow(`SELECT timer, timer_at FROM orbit_chats WHERE id = ?`, chat).Scan(&before, &beforeAt)
+	_ = e.store.db.QueryRow(`SELECT timer, timer_at FROM glassenger_chats WHERE id = ?`, chat).Scan(&before, &beforeAt)
 	if beforeAt > time.Now().UnixMilli()+day { // such a time was taken at its word before
 		beforeAt = 0
 	}
@@ -218,7 +218,7 @@ func (e *Engine) hearTimer(chat, at int64, set *waMsgApplication.MessageApplicat
 		if err := ensureChat(tx, chat, table.UNKNOWN_THREAD_TYPE); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`UPDATE orbit_chats SET timer = ?, timer_at = ? WHERE id = ?`, seconds, since, chat)
+		_, err := tx.Exec(`UPDATE glassenger_chats SET timer = ?, timer_at = ? WHERE id = ?`, seconds, since, chat)
 		return err
 	})
 	return seconds, err == nil && before != seconds
@@ -249,7 +249,7 @@ func (e *Engine) SetTimer(chat string, seconds int64) error {
 	if err != nil {
 		return err
 	}
-	return e.here(id, `UPDATE orbit_chats SET timer = ?, timer_at = ? WHERE id = ?`, seconds, now, id)
+	return e.here(id, `UPDATE glassenger_chats SET timer = ?, timer_at = ? WHERE id = ?`, seconds, now, id)
 }
 
 var (
@@ -300,7 +300,7 @@ func (e *Engine) vanish() {
 	e.startClocks(now)
 	var gone []place
 	latest := make(map[int64]int64) // of those in each chat
-	rows, err := e.store.db.Query(`SELECT chat, id, ts FROM orbit_messages WHERE expires > 0 AND expires <= ?`, now)
+	rows, err := e.store.db.Query(`SELECT chat, id, ts FROM glassenger_messages WHERE expires > 0 AND expires <= ?`, now)
 	if err != nil {
 		return
 	}
@@ -318,16 +318,16 @@ func (e *Engine) vanish() {
 			for _, p := range gone {
 				// Its time is not told by the message itself, so the backup, which still has it, would bring it back.
 				var lasting bool
-				if err := tx.QueryRow(`SELECT lasting > 0 FROM orbit_messages WHERE chat = ? AND id = ?`, p.chat, p.id).Scan(&lasting); err != nil && err != sql.ErrNoRows {
+				if err := tx.QueryRow(`SELECT lasting > 0 FROM glassenger_messages WHERE chat = ? AND id = ?`, p.chat, p.id).Scan(&lasting); err != nil && err != sql.ErrNoRows {
 					return err
 				}
 				for _, name := range []string{"messages", "media", "reactions", "pins", "named", "changes"} {
-					if _, err := tx.Exec(`DELETE FROM orbit_`+name+` WHERE chat = ? AND id = ?`, p.chat, p.id); err != nil {
+					if _, err := tx.Exec(`DELETE FROM glassenger_`+name+` WHERE chat = ? AND id = ?`, p.chat, p.id); err != nil {
 						return err
 					}
 				}
 				if lasting { // as with what was deleted for oneself, see isGone
-					if _, err := tx.Exec(`INSERT INTO orbit_changes (chat, id, sender, gone, at) VALUES (?, ?, 0, 1, ?) ON CONFLICT DO NOTHING`, p.chat, p.id, now); err != nil {
+					if _, err := tx.Exec(`INSERT INTO glassenger_changes (chat, id, sender, gone, at) VALUES (?, ?, 0, 1, ?) ON CONFLICT DO NOTHING`, p.chat, p.id, now); err != nil {
 						return err
 					}
 				}
@@ -351,7 +351,7 @@ func (e *Engine) vanish() {
 		e.listener.Changed("chats", "")
 	}
 	var next int64
-	if e.store.db.QueryRow(`SELECT coalesce(min(expires), 0) FROM orbit_messages WHERE expires > 0 AND expires > ?`, now).Scan(&next) != nil || next == 0 {
+	if e.store.db.QueryRow(`SELECT coalesce(min(expires), 0) FROM glassenger_messages WHERE expires > 0 AND expires > ?`, now).Scan(&next) != nil || next == 0 {
 		return
 	}
 	e.lock.Lock()
@@ -365,7 +365,7 @@ func (e *Engine) vanish() {
 // overdue looks whether something should be gone by now: the clock that vanish set stands still while the phone sleeps.
 func (e *Engine) overdue() {
 	var due bool
-	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_messages WHERE expires > 0 AND expires <= ?2) OR EXISTS (SELECT 1 FROM orbit_messages WHERE `+seen+`)`,
+	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM glassenger_messages WHERE expires > 0 AND expires <= ?2) OR EXISTS (SELECT 1 FROM glassenger_messages WHERE `+seen+`)`,
 		e.store.self.Load(), time.Now().UnixMilli()).Scan(&due) == nil && due {
 		e.vanish()
 	}
@@ -376,7 +376,7 @@ func (e *Engine) calledHere(chat, person int64) (name string) {
 	if person == e.store.self.Load() {
 		return "You"
 	}
-	_ = e.store.db.QueryRow(`SELECT coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name) FROM orbit_people p LEFT JOIN orbit_members n ON n.chat = ? AND n.person = p.id WHERE p.id = ?`,
+	_ = e.store.db.QueryRow(`SELECT coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name) FROM glassenger_people p LEFT JOIN glassenger_members n ON n.chat = ? AND n.person = p.id WHERE p.id = ?`,
 		chat, person).Scan(&name)
 	return firstOf(name, "Somebody")
 }
@@ -385,7 +385,7 @@ func (e *Engine) calledHere(chat, person int64) (name string) {
 
 // hasReceived notes up to where the phone of somebody has got what was said, and tells whether that is new.
 func hasReceived(tx *sql.Tx, chat, person, upTo int64) (bool, error) {
-	done, err := tx.Exec(`INSERT INTO orbit_delivered VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET upto = excluded.upto WHERE excluded.upto > upto`, chat, person, upTo)
+	done, err := tx.Exec(`INSERT INTO glassenger_delivered VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET upto = excluded.upto WHERE excluded.upto > upto`, chat, person, upTo)
 	if err != nil {
 		return false, err
 	}

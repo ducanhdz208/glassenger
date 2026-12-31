@@ -34,7 +34,7 @@ func TestForwardingPassesOnWhatFacebookHas(t *testing.T) {
 		if err := e.Forward(fmt.Sprint(tuan), id, fmt.Sprint(mai)); err != nil {
 			t.Fatal(id, err)
 		}
-		if err := e.store.db.QueryRow(`SELECT kind, text, source, forwarded > 0 FROM orbit_messages WHERE chat = ? AND sender = ? ORDER BY ts DESC LIMIT 1`, mai, me).Scan(&kind, &text, &source, &forwarded); err != nil {
+		if err := e.store.db.QueryRow(`SELECT kind, text, source, forwarded > 0 FROM glassenger_messages WHERE chat = ? AND sender = ? ORDER BY ts DESC LIMIT 1`, mai, me).Scan(&kind, &text, &source, &forwarded); err != nil {
 			t.Fatal(err)
 		}
 		return

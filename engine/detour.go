@@ -114,7 +114,7 @@ func whereTo(answer *http.Response, body []byte) (string, []byte, error) {
 	return "", nil, fmt.Errorf("%w: answer %d %s", errElsewhere, answer.StatusCode, answer.Header.Get("Content-Type"))
 }
 
-// find gives an address for a detour that the app can load. table is orbit_people or orbit_chats.
+// find gives an address for a detour that the app can load. table is glassenger_people or glassenger_chats.
 func (e *Engine) find(ctx context.Context, client *messagix.Client, table string, id int64) error {
 	detour := e.store.detourOf(table, id)
 	if detour == "" {
@@ -122,7 +122,7 @@ func (e *Engine) find(ctx context.Context, client *messagix.Client, table string
 	}
 	address, picture, err := e.followDetour(ctx, client, detour)
 	if err != nil {
-		if table == "orbit_chats" && errors.Is(err, errElsewhere) {
+		if table == "glassenger_chats" && errors.Is(err, errElsewhere) {
 			e.noPictureThere(id)
 		}
 		return err
@@ -151,7 +151,7 @@ const noneFor = 7 * day
 // detourOf is the path to a picture that is still to be followed, or nothing.
 func (s *archive) detourOf(table string, id int64) (detour string) {
 	only := ""
-	if table == "orbit_chats" {
+	if table == "glassenger_chats" {
 		only = ` AND no_picture < ` + strconv.FormatInt(time.Now().UnixMilli()-noneFor, 10)
 	}
 	_ = s.db.QueryRow(`SELECT detour FROM `+table+` WHERE id = ? AND picture = ''`+only, id).Scan(&detour)
@@ -162,12 +162,12 @@ func (s *archive) detourOf(table string, id int64) (detour string) {
 func (e *Engine) noPictureThere(chat int64) {
 	e.writing.Lock()
 	defer e.writing.Unlock()
-	_, _ = e.store.db.Exec(`UPDATE orbit_chats SET no_picture = ? WHERE id = ?`, time.Now().UnixMilli(), chat)
+	_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET no_picture = ? WHERE id = ?`, time.Now().UnixMilli(), chat)
 }
 
 // groupsWithoutPicture are those whose picture is worth looking for.
 func (s *archive) groupsWithoutPicture() (ids []int64) {
-	rows, err := s.db.Query(`SELECT id FROM orbit_chats WHERE picture = '' AND detour <> '' AND type IN (2, 16) AND activity > 0 AND no_picture < ? AND folder NOT IN `+hidden+` ORDER BY activity DESC LIMIT 40`,
+	rows, err := s.db.Query(`SELECT id FROM glassenger_chats WHERE picture = '' AND detour <> '' AND type IN (2, 16) AND activity > 0 AND no_picture < ? AND folder NOT IN `+hidden+` ORDER BY activity DESC LIMIT 40`,
 		time.Now().UnixMilli()-noneFor)
 	if err != nil {
 		return nil
@@ -190,7 +190,7 @@ func (e *Engine) findGroups(ctx context.Context, client *messagix.Client) {
 		if ctx.Err() != nil || wrong >= 3 { // when it does not work it does not work
 			break
 		}
-		if err := e.find(ctx, client, "orbit_chats", id); err != nil {
+		if err := e.find(ctx, client, "glassenger_chats", id); err != nil {
 			e.log.Err(err).Msg("Could not find the picture of a group")
 			wrong++
 		} else {

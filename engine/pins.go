@@ -16,16 +16,16 @@ import (
 
 func (a *applier) pins(news *table.LSTable) {
 	for _, p := range news.LSClearPinnedMessages {
-		a.run(`DELETE FROM orbit_pins WHERE chat = ?`, a.chat(p.ThreadKey))
+		a.run(`DELETE FROM glassenger_pins WHERE chat = ?`, a.chat(p.ThreadKey))
 	}
 	for _, p := range news.LSSetPinnedMessage {
 		if p.MessageId == "" {
 			continue
 		}
 		if chat := a.chat(p.ThreadKey); p.PinnedTimestampMs > 0 {
-			a.run(`INSERT INTO orbit_pins VALUES (?, ?, ?) ON CONFLICT (chat, id) DO UPDATE SET at = excluded.at`, chat, p.MessageId, p.PinnedTimestampMs)
+			a.run(`INSERT INTO glassenger_pins VALUES (?, ?, ?) ON CONFLICT (chat, id) DO UPDATE SET at = excluded.at`, chat, p.MessageId, p.PinnedTimestampMs)
 		} else {
-			a.run(`DELETE FROM orbit_pins WHERE chat = ? AND id = ?`, chat, p.MessageId)
+			a.run(`DELETE FROM glassenger_pins WHERE chat = ? AND id = ?`, chat, p.MessageId)
 		}
 	}
 }
@@ -34,12 +34,12 @@ func (a *applier) pins(news *table.LSTable) {
 // line that says so.
 func (e *Engine) Pinned(chat string) (string, error) {
 	id := number(chat)
-	list, err := e.store.said(id, 100, `AND m.kind <> '`+kindUnsent+`' AND m.id IN (SELECT id FROM orbit_pins WHERE chat = m.chat)`)
+	list, err := e.store.said(id, 100, `AND m.kind <> '`+kindUnsent+`' AND m.id IN (SELECT id FROM glassenger_pins WHERE chat = m.chat)`)
 	if err != nil {
 		return "", err
 	}
 	at := make(map[string]int64)
-	rows, err := e.store.db.Query(`SELECT id, at FROM orbit_pins WHERE chat = ?`, id)
+	rows, err := e.store.db.Query(`SELECT id, at FROM glassenger_pins WHERE chat = ?`, id)
 	if err != nil {
 		return "", err
 	}
@@ -55,8 +55,8 @@ func (e *Engine) Pinned(chat string) (string, error) {
 	if err = rows.Err(); err != nil {
 		return "", err
 	}
-	missing, err := e.store.db.Query(`SELECT id, at FROM orbit_pins p WHERE chat = ?1 AND NOT EXISTS (SELECT 1 FROM orbit_messages WHERE chat = ?1 AND id = p.id)
-		AND NOT EXISTS (SELECT 1 FROM orbit_changes WHERE chat = ?1 AND id = p.id AND gone > 0) LIMIT 50`, id)
+	missing, err := e.store.db.Query(`SELECT id, at FROM glassenger_pins p WHERE chat = ?1 AND NOT EXISTS (SELECT 1 FROM glassenger_messages WHERE chat = ?1 AND id = p.id)
+		AND NOT EXISTS (SELECT 1 FROM glassenger_changes WHERE chat = ?1 AND id = p.id AND gone > 0) LIMIT 50`, id)
 	if err != nil {
 		return "", err
 	}
@@ -111,16 +111,16 @@ func (e *Engine) PinMessage(chat, message string, on bool) error {
 	message, _, _ = strings.Cut(message, "#")
 	id, now := number(chat), time.Now().UnixMilli()
 	var state int
-	if e.store.db.QueryRow(`SELECT state FROM orbit_messages WHERE chat = ? AND id = ?`, id, message).Scan(&state) != nil || state != stateSent {
+	if e.store.db.QueryRow(`SELECT state FROM glassenger_messages WHERE chat = ? AND id = ?`, id, message).Scan(&state) != nil || state != stateSent {
 		return errors.New("This message can't be pinned yet")
 	}
 	var before int64
-	_ = e.store.db.QueryRow(`SELECT at FROM orbit_pins WHERE chat = ? AND id = ?`, id, message).Scan(&before)
+	_ = e.store.db.QueryRow(`SELECT at FROM glassenger_pins WHERE chat = ? AND id = ?`, id, message).Scan(&before)
 	show := func(at int64) error {
 		if at > 0 {
-			return e.here(id, `INSERT INTO orbit_pins VALUES (?, ?, ?) ON CONFLICT (chat, id) DO UPDATE SET at = excluded.at`, id, message, at)
+			return e.here(id, `INSERT INTO glassenger_pins VALUES (?, ?, ?) ON CONFLICT (chat, id) DO UPDATE SET at = excluded.at`, id, message, at)
 		}
-		return e.here(id, `DELETE FROM orbit_pins WHERE chat = ? AND id = ?`, id, message)
+		return e.here(id, `DELETE FROM glassenger_pins WHERE chat = ? AND id = ?`, id, message)
 	}
 	key, group, err := e.place(id)
 	if err != nil {

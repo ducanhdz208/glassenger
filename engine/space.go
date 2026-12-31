@@ -20,7 +20,7 @@ type Space struct {
 // Room tells as JSON how much the messages take, and how much ClearFiles would free.
 func (e *Engine) Room() (string, error) {
 	var space Space
-	database := filepath.Join(filepath.Dir(e.pictures), "orbit.db")
+	database := filepath.Join(filepath.Dir(e.pictures), "glassenger.db")
 	for _, ending := range []string{"", "-wal", "-shm"} {
 		if info, err := os.Stat(database + ending); err == nil {
 			space.Messages += info.Size()
@@ -54,9 +54,9 @@ func (e *Engine) ClearFiles() error {
 // at one time is left alone.
 func (e *Engine) fetchable() (map[string]int64, error) {
 	rows, err := e.store.db.Query(`
-		SELECT m.chat, m.id, m.url, m.play, m.thumb, m.reply_url, k.data IS NOT NULL, t.data IS NOT NULL FROM orbit_messages m
-			LEFT JOIN orbit_media k ON k.chat = m.chat AND k.id = m.id
-			LEFT JOIN orbit_media t ON t.chat = m.chat AND t.id = m.id || ?1
+		SELECT m.chat, m.id, m.url, m.play, m.thumb, m.reply_url, k.data IS NOT NULL, t.data IS NOT NULL FROM glassenger_messages m
+			LEFT JOIN glassenger_media k ON k.chat = m.chat AND k.id = m.id
+			LEFT JOIN glassenger_media t ON t.chat = m.chat AND t.id = m.id || ?1
 		WHERE m.state = ?2 AND m.once = 0 AND (m.kind <> ?3 OR m.thumb <> '' OR m.reply_url <> '')`, thumbMark, stateSent, kindText)
 	if err != nil {
 		return nil, err

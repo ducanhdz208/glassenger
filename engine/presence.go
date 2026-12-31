@@ -28,7 +28,7 @@ func (a *applier) presence(news *table.LSTable) {
 	now := time.Now().UnixMilli()
 	seen := func(person, at int64) {
 		if person != a.self && at > 0 {
-			a.run(`UPDATE orbit_people SET seen = max(seen, ?) WHERE id = ?`, min(at, now+longestStay), person)
+			a.run(`UPDATE glassenger_people SET seen = max(seen, ?) WHERE id = ?`, min(at, now+longestStay), person)
 		}
 	}
 	for _, p := range news.LSDeleteThenInsertContactPresence {
@@ -122,7 +122,7 @@ func (e *Engine) typing(news *table.LSTable) {
 // behind is the chat that Facebook means by a key.
 func (s *archive) behind(key int64) int64 {
 	chat := key
-	_ = s.db.QueryRow(`SELECT chat FROM orbit_keys WHERE fb_key = ?`, key).Scan(&chat)
+	_ = s.db.QueryRow(`SELECT chat FROM glassenger_keys WHERE fb_key = ?`, key).Scan(&chat)
 	return chat
 }
 
@@ -196,7 +196,7 @@ func (e *Engine) TypingWho(chat string) string {
 		one := Typist{ID: strconv.FormatInt(person, 10), Recording: writing[person].recording}
 		_ = e.store.db.QueryRow(`
 			SELECT coalesce(nullif(m.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
-			FROM orbit_people p LEFT JOIN orbit_members m ON m.chat = ? AND m.person = p.id
+			FROM glassenger_people p LEFT JOIN glassenger_members m ON m.chat = ? AND m.person = p.id
 			WHERE p.id = ?`, id, person).Scan(&one.Name, &one.Picture)
 		list = append(list, one)
 	}
@@ -211,7 +211,7 @@ func (e *Engine) secretPresence(event any) {
 		}
 		// Typing tells this every few seconds, and nobody sees a difference of less than a minute.
 		e.writing.Lock()
-		done, err := e.store.db.Exec(`UPDATE orbit_people SET seen = ?1 WHERE id = ?2 AND seen < ?1 - 45000`, at.UnixMilli(), number(who.User))
+		done, err := e.store.db.Exec(`UPDATE glassenger_people SET seen = ?1 WHERE id = ?2 AND seen < ?1 - 45000`, at.UnixMilli(), number(who.User))
 		e.writing.Unlock()
 		if err != nil {
 			return

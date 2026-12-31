@@ -39,7 +39,7 @@ type onceKey struct {
 var errOnce = errors.New("This can only be looked at once")
 
 func (s *archive) once(chat, id string) (once int) {
-	_ = s.db.QueryRow(`SELECT once FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), id).Scan(&once)
+	_ = s.db.QueryRow(`SELECT once FROM glassenger_messages WHERE chat = ? AND id = ?`, number(chat), id).Scan(&once)
 	return
 }
 
@@ -47,7 +47,7 @@ func (s *archive) once(chat, id string) (once int) {
 func (m message) keepOnce(tx *sql.Tx) error {
 	switch {
 	case m.Once == onceSeen:
-		_, err := tx.Exec(`DELETE FROM orbit_once WHERE chat = ? AND id = ?`, m.Chat, m.ID)
+		_, err := tx.Exec(`DELETE FROM glassenger_once WHERE chat = ? AND id = ?`, m.Chat, m.ID)
 		return err
 	case m.secret == nil:
 		return nil
@@ -56,14 +56,14 @@ func (m message) keepOnce(tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT INTO orbit_once SELECT chat, id, ?3 FROM orbit_messages WHERE chat = ?1 AND id = ?2 AND once = 1
+	_, err = tx.Exec(`INSERT INTO glassenger_once SELECT chat, id, ?3 FROM glassenger_messages WHERE chat = ?1 AND id = ?2 AND once = 1
 		ON CONFLICT (chat, id) DO UPDATE SET data = excluded.data`, m.Chat, m.ID, string(data))
 	return err
 }
 
 // used marks that it was looked at, and forgets how it can be opened. It tells whether it was still unopened.
 func used(tx *sql.Tx, chat int64, id string) (bool, error) {
-	done, err := tx.Exec(`UPDATE orbit_messages SET once = 2 WHERE chat = ? AND id = ? AND once = 1`, chat, id)
+	done, err := tx.Exec(`UPDATE glassenger_messages SET once = 2 WHERE chat = ? AND id = ? AND once = 1`, chat, id)
 	if err != nil {
 		return false, err
 	}
@@ -71,7 +71,7 @@ func used(tx *sql.Tx, chat int64, id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	_, err = tx.Exec(`DELETE FROM orbit_once WHERE chat = ? AND id = ?`, chat, id)
+	_, err = tx.Exec(`DELETE FROM glassenger_once WHERE chat = ? AND id = ?`, chat, id)
 	return rows > 0, err
 }
 
@@ -94,7 +94,7 @@ func (e *Engine) OpenOnce(chat, id string) (string, error) {
 	defer lock.(*sync.Mutex).Unlock()
 	var sender int64
 	var once int
-	if e.store.db.QueryRow(`SELECT sender, once FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), id).Scan(&sender, &once) != nil || once == 0 {
+	if e.store.db.QueryRow(`SELECT sender, once FROM glassenger_messages WHERE chat = ? AND id = ?`, number(chat), id).Scan(&sender, &once) != nil || once == 0 {
 		return "", errors.New("This message can't be opened")
 	}
 	switch {
@@ -105,7 +105,7 @@ func (e *Engine) OpenOnce(chat, id string) (string, error) {
 	}
 	var data string
 	var key onceKey
-	if e.store.db.QueryRow(`SELECT data FROM orbit_once WHERE chat = ? AND id = ?`, number(chat), id).Scan(&data) != nil || json.Unmarshal([]byte(data), &key) != nil {
+	if e.store.db.QueryRow(`SELECT data FROM glassenger_once WHERE chat = ? AND id = ?`, number(chat), id).Scan(&data) != nil || json.Unmarshal([]byte(data), &key) != nil {
 		return "", errors.New("Open it in Messenger itself")
 	}
 	ctx, done := e.working(chat, id, 10*time.Minute)
@@ -178,7 +178,7 @@ func (e *Engine) looked(info waTypes.MessageInfo, chat, who int64, notif *waArma
 	self := e.store.self.Load()
 	var author int64
 	var once int
-	if e.store.db.QueryRow(`SELECT sender, once FROM orbit_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&author, &once) != nil || once == 0 {
+	if e.store.db.QueryRow(`SELECT sender, once FROM glassenger_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&author, &once) != nil || once == 0 {
 		return true
 	}
 	switch notif.GetActionType() {

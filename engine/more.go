@@ -38,7 +38,7 @@ func (e *Engine) Shared(chat, what string, limit int) (string, error) {
 
 // Together are the groups as JSON in which both the person and somebody else are.
 func (e *Engine) Together(person string) (string, error) {
-	list, err := e.store.chatsWhere(listed + ` AND c.left_at = 0 AND c.type NOT IN (1, 15) AND EXISTS (SELECT 1 FROM orbit_members WHERE chat = c.id AND person = ` + strconv.FormatInt(number(person), 10) + `)`)
+	list, err := e.store.chatsWhere(listed + ` AND c.left_at = 0 AND c.type NOT IN (1, 15) AND EXISTS (SELECT 1 FROM glassenger_members WHERE chat = c.id AND person = ` + strconv.FormatInt(number(person), 10) + `)`)
 	groups := []Chat{}
 	for _, c := range list {
 		if c.Group {
@@ -50,7 +50,7 @@ func (e *Engine) Together(person string) (string, error) {
 
 // Blocked are the people as JSON whom the person has blocked, as far as Facebook has told.
 func (e *Engine) Blocked() (string, error) {
-	rows, err := e.store.db.Query(`SELECT id, name, picture FROM orbit_people WHERE blocked > 0 AND name <> '' ORDER BY name COLLATE NOCASE`)
+	rows, err := e.store.db.Query(`SELECT id, name, picture FROM glassenger_people WHERE blocked > 0 AND name <> '' ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return "", err
 	}
@@ -226,7 +226,7 @@ func (e *Engine) passOn(fromChat, id, toChat string) error {
 	kind := e.kindOf(to)
 	m := e.outgoing(to, kind, e.sayAt(1))
 	var named string
-	if err := e.store.db.QueryRow(`SELECT kind, text, url, link, width, height, duration, size, mime, name, wave, play, mentions FROM orbit_messages WHERE chat = ? AND id = ?`, number(fromChat), id).
+	if err := e.store.db.QueryRow(`SELECT kind, text, url, link, width, height, duration, size, mime, name, wave, play, mentions FROM glassenger_messages WHERE chat = ? AND id = ?`, number(fromChat), id).
 		Scan(&m.Kind, &m.Text, &m.URL, &m.Link, &m.Width, &m.Height, &m.Duration, &m.Size, &m.Mime, &m.Name, &m.Wave, &m.Play, &named); err != nil {
 		return errors.New("Message not found")
 	}
@@ -265,6 +265,6 @@ func (e *Engine) knownToFacebook(fromChat, id, toChat string) bool {
 	from, _ := e.store.chatType(number(fromChat))
 	to := e.kindOf(number(toChat))
 	var parts int
-	_ = e.store.db.QueryRow(`SELECT count(*) FROM orbit_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$'`, number(fromChat), id).Scan(&parts)
+	_ = e.store.db.QueryRow(`SELECT count(*) FROM glassenger_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$'`, number(fromChat), id).Scan(&parts)
 	return strings.HasPrefix(id, "mid.") && !strings.Contains(id, "#") && parts == 0 && !to.IsWhatsApp() && !inCommunity(from) && !inCommunity(to) && to != table.UNKNOWN_THREAD_TYPE
 }

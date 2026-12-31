@@ -355,7 +355,7 @@ func (e *Engine) lastSeen(people map[int64]int64) {
 	defer e.writing.Unlock()
 	if tx, err := e.store.db.Begin(); err == nil {
 		for id, at := range people {
-			_, _ = tx.Exec(`UPDATE orbit_people SET seen = max(seen, ?) WHERE id = ?`, at, id)
+			_, _ = tx.Exec(`UPDATE glassenger_people SET seen = max(seen, ?) WHERE id = ?`, at, id)
 		}
 		_ = tx.Commit()
 	}
@@ -386,7 +386,7 @@ func (e *Engine) showHere(list []Chat) error {
 	e.lock.Unlock()
 	groups := make(map[string]bool)
 	if len(present) > 0 {
-		rows, err := e.store.db.Query(`SELECT chat, person FROM orbit_members WHERE person <> ?`, e.store.self.Load())
+		rows, err := e.store.db.Query(`SELECT chat, person FROM glassenger_members WHERE person <> ?`, e.store.self.Load())
 		if err != nil {
 			return err
 		}

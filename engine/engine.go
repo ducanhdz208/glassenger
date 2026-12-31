@@ -320,7 +320,7 @@ func (e *Engine) online(ctx context.Context, client *messagix.Client, me types.U
 		e.log.Err(err).Msg("Could not store the account")
 	}
 	picture, detour := sorted(me.GetAvatarURL())
-	if _, err := e.store.db.Exec(`INSERT INTO orbit_people (id, name, picture, detour) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
+	if _, err := e.store.db.Exec(`INSERT INTO glassenger_people (id, name, picture, detour) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
 		name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END,
 		detour = CASE WHEN excluded.detour = '' THEN detour ELSE excluded.detour END,
 		picture = CASE WHEN picture = '' THEN excluded.picture ELSE picture END`, id, me.GetName(), picture, detour); err != nil {
@@ -464,7 +464,7 @@ func (e *Engine) Me() string {
 		Name    string `json:"name"`
 		Picture string `json:"picture"`
 	}{ID: e.store.note("self")}
-	_ = e.store.db.QueryRow(`SELECT name, picture FROM orbit_people WHERE id = ?`, number(me.ID)).Scan(&me.Name, &me.Picture)
+	_ = e.store.db.QueryRow(`SELECT name, picture FROM glassenger_people WHERE id = ?`, number(me.ID)).Scan(&me.Name, &me.Picture)
 	return toJSON(me)
 }
 

@@ -1,7 +1,7 @@
 # Glassenger
 
 A native Android app for your Facebook Messenger chats. The chat list is laid out as you know it, and everything
-is made of liquid glass. Until version 1.10.1 it was called Orbit.
+is made of liquid glass.
 Android 13 or newer, 64-bit ARM.
 
 Glassenger is not made by Meta, and Meta does not support apps like it: an account may be locked until its owner passes a check.
@@ -38,7 +38,7 @@ Glassenger uses the PIN once and does not store it. Several accounts can be used
 Installed apps look at the latest GitHub release and install its APK by themselves, if it carries the same signature.
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
-2. Build. The key is read from `~/.android/orbit-release.properties`, which is not part of this repository. If it is lost, no
+2. Build. The key is read from `~/.android/glassenger-release.properties`, which is not part of this repository. If it is lost, no
    installed app can be updated any more.
 3. Make a release with the tag `v<version>` and the APK.
 

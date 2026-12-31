@@ -14,9 +14,9 @@ done
 LIBS="$(cd .. && pwd)/app/libs"
 mkdir -p "$LIBS"
 # Go writes the folder it builds in into the library, also with -trimpath. So it builds in one that says nothing about the computer.
-AWAY="$(mktemp -d /tmp/orbit-engine.XXXXXX)"
+AWAY="$(mktemp -d /tmp/glassenger-engine.XXXXXX)"
 trap 'rm -rf "$AWAY"' EXIT
 cp ./*.go go.mod go.sum "$AWAY"
 cd "$AWAY"
-gomobile bind -target=android/arm64 -androidapi 33 -javapkg io.github.ducanhdz208.orbit -trimpath \
+gomobile bind -target=android/arm64 -androidapi 33 -javapkg io.github.ducanhdz208.glassenger -trimpath \
   -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" -o "$LIBS/engine.aar" .

@@ -232,7 +232,7 @@ func (e *Engine) resolveSecretMentions(chat int64, text string, jids []string) s
 func (e *Engine) nameIn(chat, person int64) (name string) {
 	_ = e.store.db.QueryRow(`
 		SELECT coalesce(nullif(m.nick, ''), nullif(p.first, ''), p.name, '')
-		FROM orbit_people p LEFT JOIN orbit_members m ON m.chat = ? AND m.person = p.id
+		FROM glassenger_people p LEFT JOIN glassenger_members m ON m.chat = ? AND m.person = p.id
 		WHERE p.id = ?`, chat, person).Scan(&name)
 	return
 }

@@ -79,7 +79,7 @@ func TestAStrangerCannotPutWordsIntoAnotherChat(t *testing.T) {
 			t.Errorf("%d: %+v", chat, list)
 		}
 		var timer int64
-		_ = e.store.db.QueryRow(`SELECT timer FROM orbit_chats WHERE id = ?`, chat).Scan(&timer)
+		_ = e.store.db.QueryRow(`SELECT timer FROM glassenger_chats WHERE id = ?`, chat).Scan(&timer)
 		if timer != 0 {
 			t.Error("the stranger has set the timer of", chat)
 		}
@@ -157,7 +157,7 @@ func TestAnEncryptedMessageTakesNoOtherOnesPlace(t *testing.T) {
 	}
 }
 
-func TestAnEncryptedMessageCannotClaimWhatIsOrbits(t *testing.T) {
+func TestAnEncryptedMessageCannotClaimWhatIsGlassengers(t *testing.T) {
 	e := open(t)
 	fill(e)
 	// Before the call is written down, somebody takes its place.
@@ -171,7 +171,7 @@ func TestAnEncryptedMessageCannotClaimWhatIsOrbits(t *testing.T) {
 		t.Errorf("%+v", list)
 	}
 	// The picture of a story lies beside the answer to it, under its ID.
-	_, _ = e.store.db.Exec(`INSERT INTO orbit_media VALUES (?, '5#story', '{"kind":"image","path":"/theirs"}')`, tuan)
+	_, _ = e.store.db.Exec(`INSERT INTO glassenger_media VALUES (?, '5#story', '{"kind":"image","path":"/theirs"}')`, tuan)
 	picture := encrypted("5#story", tuan, withTuan, 30, nil)
 	image := &waConsumerApplication.ConsumerApplication_ImageMessage{}
 	_ = image.Set(&waMediaTransport.ImageTransport{Integral: &waMediaTransport.ImageTransport_Integral{Transport: &waMediaTransport.WAMediaTransport{
@@ -236,7 +236,7 @@ func TestOnePollDoesNotChangeTheAnswersOfAnother(t *testing.T) {
 		t.Fatal(err)
 	}
 	var options int
-	_ = e.store.db.QueryRow(`SELECT count(*) FROM orbit_options`).Scan(&options)
+	_ = e.store.db.QueryRow(`SELECT count(*) FROM glassenger_options`).Scan(&options)
 	if options != 4 {
 		t.Error("answers of nothing:", options)
 	}
@@ -356,7 +356,7 @@ func TestALargeGIFStaysAFile(t *testing.T) {
 // ---- Where an address may lead ----
 
 func TestNoFileOfThePhoneIsNamedFromOutside(t *testing.T) {
-	const own = "file:///data/data/orbit/accounts.json"
+	const own = "file:///data/data/glassenger/accounts.json"
 	e := open(t)
 	e.take(&table.LSTable{
 		LSVerifyContactRowExists: []*table.LSVerifyContactRowExists{{ContactId: mai, Name: "Mai", ProfilePictureUrl: own}},
@@ -367,8 +367,8 @@ func TestNoFileOfThePhoneIsNamedFromOutside(t *testing.T) {
 			LastActivityTimestampMs: 5, ThreadPictureUrl: own, ThreadInviteLink: own}},
 	})
 	var stored int
-	_ = e.store.db.QueryRow(`SELECT (SELECT count(*) FROM orbit_messages WHERE url LIKE 'file:%') + (SELECT count(*) FROM orbit_people WHERE picture LIKE 'file:%') +
-		(SELECT count(*) FROM orbit_chats WHERE picture LIKE 'file:%' OR invite LIKE 'file:%')`).Scan(&stored)
+	_ = e.store.db.QueryRow(`SELECT (SELECT count(*) FROM glassenger_messages WHERE url LIKE 'file:%') + (SELECT count(*) FROM glassenger_people WHERE picture LIKE 'file:%') +
+		(SELECT count(*) FROM glassenger_chats WHERE picture LIKE 'file:%' OR invite LIKE 'file:%')`).Scan(&stored)
 	if stored != 0 || len(messages(t, e, mai)) != 1 {
 		t.Error("stored:", stored)
 	}
@@ -530,9 +530,9 @@ func rights(t *testing.T, path string) os.FileMode {
 	return info.Mode().Perm()
 }
 
-func TestOnlyOrbitReadsTheDatabase(t *testing.T) {
+func TestOnlyGlassengerReadsTheDatabase(t *testing.T) {
 	dir := t.TempDir()
-	files := []string{filepath.Join(dir, "orbit.db"), filepath.Join(dir, "orbit.db-wal"), filepath.Join(dir, "orbit.db-shm")}
+	files := []string{filepath.Join(dir, "glassenger.db"), filepath.Join(dir, "glassenger.db-wal"), filepath.Join(dir, "glassenger.db-shm")}
 	start := func() *Engine {
 		e, err := Open(dir, &quiet{})
 		if err != nil {
@@ -570,7 +570,7 @@ func TestOnlyOrbitReadsTheDatabase(t *testing.T) {
 // onDisk tells whether some words stand anywhere in the database or beside it.
 func onDisk(e *Engine, words string) bool {
 	for _, ending := range []string{"", "-wal"} {
-		data, _ := os.ReadFile(filepath.Join(filepath.Dir(e.pictures), "orbit.db"+ending))
+		data, _ := os.ReadFile(filepath.Join(filepath.Dir(e.pictures), "glassenger.db"+ending))
 		if bytes.Contains(data, []byte(words)) {
 			return true
 		}
@@ -636,7 +636,7 @@ func TestForgetTakesTheKeysAlongWhoeverOneWas(t *testing.T) {
 	if keys < 5 || onDisk(e, secret) || onDisk(e, "a-session-with-somebody") {
 		t.Error(keys, onDisk(e, secret), onDisk(e, "a-session-with-somebody"))
 	}
-	if info, err := os.Stat(filepath.Join(filepath.Dir(e.pictures), "orbit.db-wal")); err == nil && info.Size() != 0 {
+	if info, err := os.Stat(filepath.Join(filepath.Dir(e.pictures), "glassenger.db-wal")); err == nil && info.Size() != 0 {
 		t.Error("the log beside the database holds", info.Size())
 	}
 	remembered := 0
@@ -660,7 +660,7 @@ func TestATimerFromTheFutureDoesNotHoldForGood(t *testing.T) {
 	fill(e)
 	now := time.Now()
 	timer := func() (seconds, since int64) {
-		_ = e.store.db.QueryRow(`SELECT timer, timer_at FROM orbit_chats WHERE id = ?`, tuan).Scan(&seconds, &since)
+		_ = e.store.db.QueryRow(`SELECT timer, timer_at FROM glassenger_chats WHERE id = ?`, tuan).Scan(&seconds, &since)
 		return
 	}
 	e.takeSecret(lasting("1", "a", now.Add(-time.Minute), 3600, now.AddDate(80, 0, 0).UnixMilli()))
@@ -675,7 +675,7 @@ func TestATimerFromTheFutureDoesNotHoldForGood(t *testing.T) {
 		t.Error("it holds", seconds)
 	}
 	// One that was taken at its word before does not hold either.
-	_, _ = e.store.db.Exec(`UPDATE orbit_chats SET timer_at = ? WHERE id = ?`, now.AddDate(80, 0, 0).UnixMilli(), tuan)
+	_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET timer_at = ? WHERE id = ?`, now.AddDate(80, 0, 0).UnixMilli(), tuan)
 	e.takeSecret(lasting("3", "c", now.Add(4*time.Second), 60, now.Add(4*time.Second).UnixMilli()))
 	if seconds, since := timer(); seconds != 60 || since > now.Add(4*time.Second).UnixMilli() {
 		t.Error(seconds, since)

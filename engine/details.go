@@ -25,7 +25,7 @@ func (d details) write(tx *sql.Tx, chat int64, id string) error {
 	if d == (details{}) {
 		return nil
 	}
-	_, err := tx.Exec(`UPDATE orbit_messages SET
+	_, err := tx.Exec(`UPDATE glassenger_messages SET
 			duration = CASE WHEN ?1 > 0 THEN ?1 ELSE duration END, size = CASE WHEN ?2 > 0 THEN ?2 ELSE size END,
 			mime = coalesce(nullif(?3, ''), mime), name = coalesce(nullif(?4, ''), name), wave = coalesce(nullif(?5, ''), wave), play = coalesce(nullif(?6, ''), play)
 		WHERE chat = ?7 AND id = ?8`, d.Duration, d.Size, d.Mime, d.Name, d.Wave, d.Play, chat, id)
@@ -35,7 +35,7 @@ func (d details) write(tx *sql.Tx, chat int64, id string) error {
 // inherit takes over what this phone knows of something it has sent itself. Facebook does not send all of it back.
 func (d *details) inherit(tx *sql.Tx, chat int64, otid, id string) {
 	var own details
-	if tx.QueryRow(`SELECT duration, size, mime, name, wave FROM orbit_messages WHERE chat = ? AND otid = ? AND otid <> '' AND id <> ? AND mime <> ''`, chat, otid, id).
+	if tx.QueryRow(`SELECT duration, size, mime, name, wave FROM glassenger_messages WHERE chat = ? AND otid = ? AND otid <> '' AND id <> ? AND mime <> ''`, chat, otid, id).
 		Scan(&own.Duration, &own.Size, &own.Mime, &own.Name, &own.Wave) != nil {
 		return
 	}
@@ -49,7 +49,7 @@ func (d *details) inherit(tx *sql.Tx, chat int64, otid, id string) {
 }
 
 func (s *archive) detailsOf(chat int64, id string) (d details, err error) {
-	err = s.db.QueryRow(`SELECT duration, size, mime, name, wave, play FROM orbit_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&d.Duration, &d.Size, &d.Mime, &d.Name, &d.Wave, &d.Play)
+	err = s.db.QueryRow(`SELECT duration, size, mime, name, wave, play FROM glassenger_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&d.Duration, &d.Size, &d.Mime, &d.Name, &d.Wave, &d.Play)
 	return
 }
 
@@ -64,7 +64,7 @@ func (s *archive) addDetails(chat int64, list []Message) error {
 			places[m.ID] = i
 		}
 	}
-	rows, err := s.db.Query(`SELECT id, duration, size, mime, name, wave FROM orbit_messages
+	rows, err := s.db.Query(`SELECT id, duration, size, mime, name, wave FROM glassenger_messages
 		WHERE chat = ? AND ts BETWEEN ? AND ? AND (duration > 0 OR size > 0 OR mime <> '' OR name <> '')`, chat, list[0].TS, list[len(list)-1].TS)
 	if err != nil {
 		return err
@@ -93,7 +93,7 @@ func (s *archive) addDetails(chat int64, list []Message) error {
 
 // addNamed tells who is named in messages that were just read.
 func (s *archive) addNamed(chat int64, list []Message, places map[string]int) error {
-	rows, err := s.db.Query(`SELECT id, mentions, once FROM orbit_messages WHERE chat = ? AND ts BETWEEN ? AND ? AND (mentions <> '' OR once > 0)`, chat, list[0].TS, list[len(list)-1].TS)
+	rows, err := s.db.Query(`SELECT id, mentions, once FROM glassenger_messages WHERE chat = ? AND ts BETWEEN ? AND ? AND (mentions <> '' OR once > 0)`, chat, list[0].TS, list[len(list)-1].TS)
 	if err != nil {
 		return err
 	}
@@ -122,7 +122,7 @@ func (s *archive) hideOnce(chat int64, list []Message) error {
 			continue
 		}
 		var once bool
-		if err := s.db.QueryRow(`SELECT coalesce((SELECT once > 0 FROM orbit_messages WHERE chat = ? AND id = ?), 0)`, chat, list[i].ReplyID).Scan(&once); err != nil {
+		if err := s.db.QueryRow(`SELECT coalesce((SELECT once > 0 FROM glassenger_messages WHERE chat = ? AND id = ?), 0)`, chat, list[i].ReplyID).Scan(&once); err != nil {
 			return err
 		} else if once {
 			list[i].ReplyURL = ""

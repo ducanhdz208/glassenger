@@ -145,7 +145,7 @@ func TestWhatIsGoneLeavesNoFile(t *testing.T) {
 		do       func(e *Engine) error
 	}{
 		"disappeared": {"300", "1", tuan, nil, func(e *Engine) error {
-			_, _ = e.store.db.Exec(`UPDATE orbit_messages SET expires = ? WHERE id = '1'`, past)
+			_, _ = e.store.db.Exec(`UPDATE glassenger_messages SET expires = ? WHERE id = '1'`, past)
 			e.vanish()
 			return nil
 		}},
@@ -197,7 +197,7 @@ func TestForgetEmptiesEveryTable(t *testing.T) {
 	e := open(t)
 	fill(e)
 	e.take(pollNews())
-	for _, query := range []string{`INSERT INTO orbit_delivered VALUES (200, 200, 5)`, `INSERT INTO orbit_pins VALUES (200, 'mid.1', 5)`, `INSERT INTO orbit_votes VALUES ('1', 1, 200, 5)`} {
+	for _, query := range []string{`INSERT INTO glassenger_delivered VALUES (200, 200, 5)`, `INSERT INTO glassenger_pins VALUES (200, 'mid.1', 5)`, `INSERT INTO glassenger_votes VALUES ('1', 1, 200, 5)`} {
 		if _, err := e.store.db.Exec(query); err != nil {
 			t.Fatal(err)
 		}
@@ -290,7 +290,7 @@ func TestAChatIsNotUnreadForWhatHasDisappeared(t *testing.T) {
 	if !shown(t, e)["300"].Unread {
 		t.Fatal("it is new")
 	}
-	if _, err := e.store.db.Exec(`UPDATE orbit_messages SET expires = 1 WHERE id = '1'`); err != nil {
+	if _, err := e.store.db.Exec(`UPDATE glassenger_messages SET expires = 1 WHERE id = '1'`); err != nil {
 		t.Fatal(err)
 	}
 	if c := shown(t, e)["300"]; c.Unread || c.Snippet != "" {
@@ -298,7 +298,7 @@ func TestAChatIsNotUnreadForWhatHasDisappeared(t *testing.T) {
 	}
 	e.takeSecret(encrypted("2", tuan, withTuan, at.Unix()+10, words("this stays")))
 	e.takeSecret(lasting("3", "gone soon", at.Add(20*time.Second), 2*60*60, 0))
-	if _, err := e.store.db.Exec(`UPDATE orbit_messages SET expires = 1 WHERE id = '3'`); err != nil {
+	if _, err := e.store.db.Exec(`UPDATE glassenger_messages SET expires = 1 WHERE id = '3'`); err != nil {
 		t.Fatal(err)
 	}
 	if c := shown(t, e)["300"]; !c.Unread || c.Snippet != "this stays" {
@@ -371,7 +371,7 @@ func TestTheLatestTimerCountsInWhateverUnit(t *testing.T) {
 	e := open(t)
 	fill(e)
 	now := time.Now()
-	if err := e.here(tuan, `UPDATE orbit_chats SET timer = 3600, timer_at = ? WHERE id = ?`, now.Add(-time.Hour).UnixMilli(), tuan); err != nil { // see SetTimer
+	if err := e.here(tuan, `UPDATE glassenger_chats SET timer = 3600, timer_at = ? WHERE id = ?`, now.Add(-time.Hour).UnixMilli(), tuan); err != nil { // see SetTimer
 		t.Fatal(err)
 	}
 	off := lasting("7", "", now, 0, now.Unix())

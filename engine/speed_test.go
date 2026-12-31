@@ -21,13 +21,13 @@ func BenchmarkSpeed(b *testing.B) {
 	e.store.self.Store(me)
 	now := time.Now().UnixMilli()
 	for _, query := range []string{
-		`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 199) INSERT INTO orbit_people (id, name, first, picture) SELECT 1000 + i, 'Somebody ' || i, 'S' || i, 'https://x/' || i FROM n`,
-		`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 199) INSERT INTO orbit_chats (id, type, name, folder, activity, read_to, news) SELECT 1000 + i, CASE WHEN i % 3 = 0 THEN 2 ELSE 15 END, '', 'inbox', ?1 - i * 60000, ?1, 0 FROM n`,
-		`INSERT INTO orbit_members (chat, person) SELECT c.id, p.id FROM orbit_chats c JOIN orbit_people p ON p.id - c.id BETWEEN 0 AND 40 WHERE c.type = 2`,
-		`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 59999) INSERT INTO orbit_messages (chat, id, sender, ts, kind, text)
+		`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 199) INSERT INTO glassenger_people (id, name, first, picture) SELECT 1000 + i, 'Somebody ' || i, 'S' || i, 'https://x/' || i FROM n`,
+		`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 199) INSERT INTO glassenger_chats (id, type, name, folder, activity, read_to, news) SELECT 1000 + i, CASE WHEN i % 3 = 0 THEN 2 ELSE 15 END, '', 'inbox', ?1 - i * 60000, ?1, 0 FROM n`,
+		`INSERT INTO glassenger_members (chat, person) SELECT c.id, p.id FROM glassenger_chats c JOIN glassenger_people p ON p.id - c.id BETWEEN 0 AND 40 WHERE c.type = 2`,
+		`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 59999) INSERT INTO glassenger_messages (chat, id, sender, ts, kind, text)
 			SELECT CASE WHEN i % 2 = 0 THEN 1000 ELSE 1001 + i % 199 END, 'mid.' || i, CASE WHEN i % 3 = 0 THEN 100 ELSE 1000 + i % 40 END, ?1 - i * 300000, 'Text', 'some words that somebody said ' || i FROM n`,
-		`INSERT INTO orbit_reactions SELECT chat, id, 1000 + ts % 7, '❤️', ts FROM orbit_messages WHERE rowid % 5 = 0`,
-		`INSERT INTO orbit_reads SELECT chat, person, ?1 FROM orbit_members`,
+		`INSERT INTO glassenger_reactions SELECT chat, id, 1000 + ts % 7, '❤️', ts FROM glassenger_messages WHERE rowid % 5 = 0`,
+		`INSERT INTO glassenger_reads SELECT chat, person, ?1 FROM glassenger_members`,
 	} {
 		if _, err := e.store.db.Exec(query, now); err != nil {
 			b.Fatal(err, query)
@@ -66,11 +66,11 @@ func TestWhatIsAskedOftenHasAnIndex(t *testing.T) {
 	e := open(t)
 	for _, query := range []string{
 		strings.ReplaceAll(speakers, "?1", "1") + ` SELECT person FROM speakers`,
-		`SELECT EXISTS (SELECT 1 FROM orbit_messages WHERE expires > 0 AND expires <= 5)`,
-		`SELECT max(ts) FROM orbit_messages WHERE chat = 1 AND state <> 0`,
-		`SELECT max(ts) FROM orbit_messages WHERE chat = 1 AND ts > 0 AND sender = 5 AND state = 0`,
-		`UPDATE orbit_messages SET state = 2 WHERE state <> 0 AND state = 1`,
-		`DELETE FROM orbit_messages WHERE chat = 1 AND otid = '5' AND otid <> '' AND id <> '7'`,
+		`SELECT EXISTS (SELECT 1 FROM glassenger_messages WHERE expires > 0 AND expires <= 5)`,
+		`SELECT max(ts) FROM glassenger_messages WHERE chat = 1 AND state <> 0`,
+		`SELECT max(ts) FROM glassenger_messages WHERE chat = 1 AND ts > 0 AND sender = 5 AND state = 0`,
+		`UPDATE glassenger_messages SET state = 2 WHERE state <> 0 AND state = 1`,
+		`DELETE FROM glassenger_messages WHERE chat = 1 AND otid = '5' AND otid <> '' AND id <> '7'`,
 	} {
 		rows, err := e.store.db.Query("EXPLAIN QUERY PLAN " + query)
 		if err != nil {
@@ -80,7 +80,7 @@ func TestWhatIsAskedOftenHasAnIndex(t *testing.T) {
 			var a, b, c int
 			var how string
 			_ = rows.Scan(&a, &b, &c, &how)
-			if strings.Contains(how, "orbit_messages") && !regexp.MustCompile(`INDEX orbit_messages_(by_sender|to_go|waiting|by_otid)`).MatchString(how) {
+			if strings.Contains(how, "glassenger_messages") && !regexp.MustCompile(`INDEX glassenger_messages_(by_sender|to_go|waiting|by_otid)`).MatchString(how) {
 				t.Error(query, how)
 			}
 		}

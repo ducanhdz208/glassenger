@@ -33,8 +33,8 @@ const (
 // pastIsRead repairs once what was unread for no reason. It is done while the column is added, so it never happens again. The last week is
 // left as it was. Facebook is told nothing.
 const pastIsRead = `
-UPDATE orbit_chats SET news = activity WHERE activity > read_to AND activity > (strftime('%s', 'now') - 7 * 86400) * 1000;
-UPDATE orbit_chats SET read_to = activity WHERE activity > read_to AND news = 0;`
+UPDATE glassenger_chats SET news = activity WHERE activity > read_to AND activity > (strftime('%s', 'now') - 7 * 86400) * 1000;
+UPDATE glassenger_chats SET read_to = activity WHERE activity > read_to AND news = 0;`
 
 // arrived tells a chat about a message that was stored.
 func arrived(tx *sql.Tx, self int64, m message) error {
@@ -45,7 +45,7 @@ func arrived(tx *sql.Tx, self int64, m message) error {
 		secret = "type IN (15, 16)"
 	)
 	_, err := tx.Exec(`
-		UPDATE orbit_chats SET
+		UPDATE glassenger_chats SET
 			snippet = CASE WHEN ?1 >= activity THEN ?2 ELSE snippet END,
 			activity = max(activity, ?1),
 			-- Who says something has read what was there. While it is on its way it has the time of this phone, which may be wrong.
@@ -77,7 +77,7 @@ func (a *applier) newsIn(t thread, id int64, known table.ThreadType) (news, read
 	if a.err == nil && (known.IsWhatsApp() || t.kind.IsWhatsApp()) {
 		// Facebook only announces what the encrypted connection brings. The message may be here already, and read.
 		var read, last int64
-		_ = a.tx.QueryRow(`SELECT c.read_to, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) FROM orbit_chats c WHERE c.id = ?`, id).Scan(&read, &last)
+		_ = a.tx.QueryRow(`SELECT c.read_to, coalesce((SELECT max(ts) FROM glassenger_messages WHERE chat = c.id AND state = 0), 0) FROM glassenger_chats c WHERE c.id = ?`, id).Scan(&read, &last)
 		if last > 0 && last <= read && t.activity-last < sameMoment {
 			return 0, max(readTo, t.activity)
 		}
@@ -88,7 +88,7 @@ func (a *applier) newsIn(t thread, id int64, known table.ThreadType) (news, read
 // readUpTo takes Facebook's word that a chat was read, here or on another device.
 func (a *applier) readUpTo(key, at int64) {
 	if at > 0 {
-		a.run(`UPDATE orbit_chats SET read_to = max(read_to, ?1), told_to = max(told_to, ?1) WHERE id = ?2`, at, a.chat(key))
+		a.run(`UPDATE glassenger_chats SET read_to = max(read_to, ?1), told_to = max(told_to, ?1) WHERE id = ?2`, at, a.chat(key))
 	}
 }
 
@@ -96,16 +96,16 @@ func (a *applier) readUpTo(key, at int64) {
 func (a *applier) joined(key, chat int64) {
 	var there int
 	if a.err == nil {
-		a.err = a.tx.QueryRow(`SELECT count(*) FROM orbit_chats WHERE id = ?`, chat).Scan(&there)
+		a.err = a.tx.QueryRow(`SELECT count(*) FROM glassenger_chats WHERE id = ?`, chat).Scan(&there)
 	}
 	if there == 0 {
-		a.run(`UPDATE orbit_chats SET id = ? WHERE id = ?`, chat, key)
+		a.run(`UPDATE glassenger_chats SET id = ? WHERE id = ?`, chat, key)
 		return
 	}
-	a.run(`UPDATE orbit_chats SET read_to = max(orbit_chats.read_to, o.read_to), told_to = max(orbit_chats.told_to, o.told_to), news = max(orbit_chats.news, o.news),
-		activity = max(orbit_chats.activity, o.activity), pinned = max(orbit_chats.pinned, o.pinned), muted = CASE WHEN orbit_chats.muted = 0 THEN o.muted ELSE orbit_chats.muted END
-		FROM (SELECT * FROM orbit_chats WHERE id = ?1) o WHERE orbit_chats.id = ?2`, key, chat)
-	a.run(`DELETE FROM orbit_chats WHERE id = ?`, key)
+	a.run(`UPDATE glassenger_chats SET read_to = max(glassenger_chats.read_to, o.read_to), told_to = max(glassenger_chats.told_to, o.told_to), news = max(glassenger_chats.news, o.news),
+		activity = max(glassenger_chats.activity, o.activity), pinned = max(glassenger_chats.pinned, o.pinned), muted = CASE WHEN glassenger_chats.muted = 0 THEN o.muted ELSE glassenger_chats.muted END
+		FROM (SELECT * FROM glassenger_chats WHERE id = ?1) o WHERE glassenger_chats.id = ?2`, key, chat)
+	a.run(`DELETE FROM glassenger_chats WHERE id = ?`, key)
 }
 
 // Seen marks a chat as read, here and for the others in it.
@@ -127,10 +127,10 @@ func (e *Engine) Seen(chat string) {
 	// Everything that is there was seen now. An own message that is still on its way has the time of this phone and does not count.
 	if e.store.db.QueryRow(`
 		SELECT read_to, told_to, news, max(news, CASE WHEN waiting >= activity THEN 0 ELSE activity END, last), own FROM (
-			SELECT *, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state <> 0), 0) AS waiting,
-				coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) AS last,
-				coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0 AND ts > 0 AND sender = ?2), 0) AS own
-			FROM orbit_chats c WHERE c.id = ?1)`, id, e.store.self.Load()).Scan(&readTo, &toldTo, &news, &latest, &answered) != nil {
+			SELECT *, coalesce((SELECT max(ts) FROM glassenger_messages WHERE chat = c.id AND state <> 0), 0) AS waiting,
+				coalesce((SELECT max(ts) FROM glassenger_messages WHERE chat = c.id AND state = 0), 0) AS last,
+				coalesce((SELECT max(ts) FROM glassenger_messages WHERE chat = c.id AND state = 0 AND ts > 0 AND sender = ?2), 0) AS own
+			FROM glassenger_chats c WHERE c.id = ?1)`, id, e.store.self.Load()).Scan(&readTo, &toldTo, &news, &latest, &answered) != nil {
 		return
 	}
 	if latest <= readTo && latest <= toldTo {
@@ -155,7 +155,7 @@ func (e *Engine) Seen(chat string) {
 // notSeen are the messages of others since then, by who sent them. The latest are enough: nobody looks up how far back somebody has read.
 func (e *Engine) notSeen(chat int64, kind table.ThreadType, since int64) map[waTypes.JID][]waTypes.MessageID {
 	unread := make(map[waTypes.JID][]waTypes.MessageID)
-	rows, err := e.store.db.Query(`SELECT id, sender FROM orbit_messages WHERE chat = ? AND ts > ? AND sender <> ? ORDER BY ts DESC LIMIT 60`, chat, since, e.store.self.Load())
+	rows, err := e.store.db.Query(`SELECT id, sender FROM glassenger_messages WHERE chat = ? AND ts > ? AND sender <> ? ORDER BY ts DESC LIMIT 60`, chat, since, e.store.self.Load())
 	if err != nil {
 		return nil
 	}
@@ -178,7 +178,7 @@ func (e *Engine) notSeen(chat int64, kind table.ThreadType, since int64) map[waT
 func (e *Engine) toldFacebook(chat, upTo int64) {
 	e.writing.Lock()
 	defer e.writing.Unlock()
-	_, _ = e.store.db.Exec(`UPDATE orbit_chats SET told_to = max(told_to, ?) WHERE id = ?`, upTo, chat)
+	_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET told_to = max(told_to, ?) WHERE id = ?`, upTo, chat)
 }
 
 const (
@@ -194,7 +194,7 @@ type caught struct {
 
 // lastWord is when Facebook says that something last happened in a chat, and when the latest message is from that is stored.
 func (s *archive) lastWord(chat int64) (kind table.ThreadType, activity, newest int64, err error) {
-	err = s.db.QueryRow(`SELECT c.type, c.activity, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) FROM orbit_chats c WHERE c.id = ?`, chat).Scan(&kind, &activity, &newest)
+	err = s.db.QueryRow(`SELECT c.type, c.activity, coalesce((SELECT max(ts) FROM glassenger_messages WHERE chat = c.id AND state = 0), 0) FROM glassenger_chats c WHERE c.id = ?`, chat).Scan(&kind, &activity, &newest)
 	return
 }
 
@@ -246,7 +246,7 @@ func (e *Engine) catchUp(chat int64) {
 
 // hasHole reports whether messages are known to be missing in the middle of a normal chat, see hole.
 func (e *Engine) hasHole(chat int64) (is bool) {
-	return chat != 0 && e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_holes WHERE chat = ?)`, chat).Scan(&is) == nil && is
+	return chat != 0 && e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM glassenger_holes WHERE chat = ?)`, chat).Scan(&is) == nil && is
 }
 
 // expectMore writes down that something may lie before the messages of an answer that tells only the end of each chat. Facebook mostly says so
@@ -287,7 +287,7 @@ func (e *Engine) expectMore(news *table.LSTable) {
 
 // isMuted reports whether somebody wants to hear nothing of a chat.
 func (s *archive) isMuted(chat int64) (is bool) {
-	_ = s.db.QueryRow(`SELECT muted < 0 OR muted > ? FROM orbit_chats WHERE id = ?`, time.Now().UnixMilli(), chat).Scan(&is)
+	_ = s.db.QueryRow(`SELECT muted < 0 OR muted > ? FROM glassenger_chats WHERE id = ?`, time.Now().UnixMilli(), chat).Scan(&is)
 	return
 }
 
@@ -350,7 +350,7 @@ const mostPages = 6 // of a hole at a time; the rest follows when the chat is op
 func (e *Engine) fillHole(ctx context.Context, chat int64) {
 	for range mostPages {
 		task := &socket.FetchMessagesTask{ThreadKey: chat, SyncGroup: 1}
-		if e.store.db.QueryRow(`SELECT before, id FROM orbit_holes WHERE chat = ?`, chat).Scan(&task.ReferenceTimestampMs, &task.ReferenceMessageId) != nil {
+		if e.store.db.QueryRow(`SELECT before, id FROM glassenger_holes WHERE chat = ?`, chat).Scan(&task.ReferenceTimestampMs, &task.ReferenceMessageId) != nil {
 			return
 		}
 		if client, _ := e.clients(); client != nil {
@@ -364,9 +364,9 @@ func (e *Engine) fillHole(ctx context.Context, chat int64) {
 		}
 		e.take(news)
 		var now int64
-		if e.store.db.QueryRow(`SELECT before FROM orbit_holes WHERE chat = ?`, chat).Scan(&now) == nil && now >= from { // nothing came
+		if e.store.db.QueryRow(`SELECT before FROM glassenger_holes WHERE chat = ?`, chat).Scan(&now) == nil && now >= from { // nothing came
 			e.writing.Lock()
-			_, _ = e.store.db.Exec(`DELETE FROM orbit_holes WHERE chat = ?`, chat)
+			_, _ = e.store.db.Exec(`DELETE FROM glassenger_holes WHERE chat = ?`, chat)
 			e.writing.Unlock()
 			return
 		}
@@ -395,7 +395,7 @@ func (e *Engine) ownRead(news *events.Receipt) {
 	chat := number(news.Chat.User)
 	for _, id := range news.MessageIDs {
 		var at int64
-		if e.store.db.QueryRow(`SELECT ts FROM orbit_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&at) == nil {
+		if e.store.db.QueryRow(`SELECT ts FROM glassenger_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&at) == nil {
 			upTo = max(upTo, at)
 		}
 	}
@@ -429,7 +429,7 @@ func (e *Engine) readThere(chat, upTo int64) {
 		return
 	}
 	e.writing.Lock()
-	done, err := e.store.db.Exec(`UPDATE orbit_chats SET read_to = ?1 WHERE id = ?2 AND read_to < ?1`, upTo, chat)
+	done, err := e.store.db.Exec(`UPDATE glassenger_chats SET read_to = ?1 WHERE id = ?2 AND read_to < ?1`, upTo, chat)
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not store what was read elsewhere")

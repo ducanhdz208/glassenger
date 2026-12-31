@@ -2,12 +2,12 @@
 // shows, in words that are all known beforehand, and presses its buttons. CallPage has the labels and reads the answer.
 // Remembering the connections, and finding buttons by their labels, is from Pigeon (github.com/DavidScann/pigeon), GNU AGPL 3.0.
 (function () {
-  if (window.orbitPage) return;
+  if (window.glassengerPage) return;
 
   // Tells CallBrowser that something has changed, so that it need not wait for its next look. At once, but not all the time.
   var told = 0, telling = null;
-  function tell() { telling = null; told = Date.now(); try { orbitStir.stir(); } catch (e) {} }
-  var stir = window.orbitStirs = function () {
+  function tell() { telling = null; told = Date.now(); try { glassengerStir.stir(); } catch (e) {} }
+  var stir = window.glassengerStirs = function () {
     if (telling) return;
     var wait = 60 - (Date.now() - told);
     if (wait <= 0) tell(); else telling = setTimeout(tell, wait);
@@ -16,7 +16,7 @@
   addEventListener('load', stir);
 
   // The page's connections, whose state no language changes.
-  var calls = window.orbitCalls = [], Own = window.RTCPeerConnection;
+  var calls = window.glassengerCalls = [], Own = window.RTCPeerConnection;
   if (Own) {
     var Kept = function (a, b) {
       var call = new Own(a, b);
@@ -64,7 +64,7 @@
     if (!from || one.srcObject || asked === from || !(one.loop || one.duration > 2)) return;
     asked = from;
     // Only from where Facebook keeps its files, or what the page has made itself, and only a sound of a size that such a one has.
-    var may = window.orbitSaid && orbitSaid.sounds;
+    var may = window.glassengerSaid && glassengerSaid.sounds;
     if (!may || !may.test(from)) return;
     fetch(from).then(function (answer) {
       var kind = answer.headers.get('content-type') || '', size = +answer.headers.get('content-length') || 0;
@@ -78,8 +78,8 @@
     }).catch(function () {});
   }
   function hush(one) {
-    if (one.srcObject) { if (one.orbitHushed) { one.orbitHushed = false; one.muted = false; } }
-    else if (!one.muted) { one.orbitHushed = true; one.muted = true; }
+    if (one.srcObject) { if (one.glassengerHushed) { one.glassengerHushed = false; one.muted = false; } }
+    else if (!one.muted) { one.glassengerHushed = true; one.muted = true; }
   }
   HTMLMediaElement.prototype.play = function () {
     if (this instanceof HTMLAudioElement) {
@@ -136,7 +136,7 @@
     return count;
   }
 
-  window.orbitPage = {
+  window.glassengerPage = {
     // [said] has the labels, as CallPage knows them. [name] is the button that counts in a page of Messenger, a whole chat with buttons of
     // older calls, and null in the page of the call. [asked] is whether that button is part of a question.
     look: function (said, name, asked) {
@@ -151,11 +151,11 @@
       });
       return {
         start: !!start, end: !!at('end'), redial: !!at('redial'), rings: !!rings,
-        muted: !!at('unmute'), camera: !!(at('cameraOff') || (window.orbitVideo && orbitVideo.active && orbitVideo.active())), cameraReady: !!(at('cameraOn') || at('cameraOff')),
+        muted: !!at('unmute'), camera: !!(at('cameraOff') || (window.glassengerVideo && glassengerVideo.active && glassengerVideo.active())), cameraReady: !!(at('cameraOn') || at('cameraOff')),
         login: !!document.querySelector('input[type=password][name=pass],input[type=password]#pass'),
         on: calls.some(function (call) { return call.connectionState === 'connected'; }),
         text: document.body && !name ? document.body.innerText.slice(0, 400) : '',
-        video: window.orbitVideo ? orbitVideo.look() : {},
+        video: window.glassengerVideo ? glassengerVideo.look() : {},
         door: door(name ? at(name, asked) : start), aside: !!aside(all, said),
         live: calls.filter(function (call) { return call.connectionState !== 'closed'; }).length, states: states(), mic: mic,
         host: location.hostname, lang: document.documentElement.lang || '', loaded: document.readyState === 'complete', fetched: fetched(),

@@ -34,13 +34,13 @@ func TestADetourIsNoPicture(t *testing.T) {
 
 func TestOldDetoursAreMoved(t *testing.T) {
 	e := open(t)
-	_, _ = e.store.db.Exec(`INSERT INTO orbit_people (id, picture, asked) VALUES (200, '/messaging/lightspeed/media_fallback/?a=1', 77)`)
+	_, _ = e.store.db.Exec(`INSERT INTO glassenger_people (id, picture, asked) VALUES (200, '/messaging/lightspeed/media_fallback/?a=1', 77)`)
 	if _, err := e.store.db.Exec(askAgain); err != nil {
 		t.Fatal(err)
 	}
 	var picture, detour string
 	var asked int64
-	_ = e.store.db.QueryRow(`SELECT picture, detour, asked FROM orbit_people WHERE id = 200`).Scan(&picture, &detour, &asked)
+	_ = e.store.db.QueryRow(`SELECT picture, detour, asked FROM glassenger_people WHERE id = 200`).Scan(&picture, &detour, &asked)
 	if picture != "" || !strings.HasPrefix(detour, detourPath) || asked != 0 {
 		t.Error(picture, detour, asked)
 	}
@@ -72,7 +72,7 @@ func TestAGroupKeepsItsLatestDetour(t *testing.T) {
 		e.take(inbox(&table.LSDeleteThenInsertThread{ThreadKey: 900, ThreadType: table.GROUP_THREAD, FolderName: "inbox", LastActivityTimestampMs: 5, ThreadPictureUrl: detourPath + path}))
 	}
 	var detour string
-	_ = e.store.db.QueryRow(`SELECT detour FROM orbit_chats WHERE id = 900`).Scan(&detour)
+	_ = e.store.db.QueryRow(`SELECT detour FROM glassenger_chats WHERE id = 900`).Scan(&detour)
 	if detour != detourPath+"?a=new" {
 		t.Error(detour)
 	}

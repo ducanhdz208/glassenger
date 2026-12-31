@@ -33,8 +33,8 @@ func (e *Engine) Reacted(since int64) (string, error) {
 	rows, err := e.store.db.Query(`
 		SELECT * FROM (
 			SELECT r.chat, r.id, r.person, coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, ''), r.emoji, coalesce(nullif(m.text, ''), m.kind), r.ts
-			FROM orbit_reactions r JOIN orbit_messages m ON m.chat = r.chat AND m.id = r.id
-				LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = r.chat AND n.person = r.person
+			FROM glassenger_reactions r JOIN glassenger_messages m ON m.chat = r.chat AND m.id = r.id
+				LEFT JOIN glassenger_people p ON p.id = r.person LEFT JOIN glassenger_members n ON n.chat = r.chat AND n.person = r.person
 			WHERE r.ts > ?1 AND r.emoji <> '' AND m.sender = ?2 AND r.person <> ?2 AND m.kind <> ?3 ORDER BY r.ts DESC, r.person LIMIT ?4
 		) ORDER BY ts, person`, since, e.store.self.Load(), kindUnsent, mostReacted)
 	if err != nil {
@@ -87,7 +87,7 @@ func mentionsIn(self int64, jids []string) bool {
 	return false
 }
 
-const keepNamed = `INSERT OR IGNORE INTO orbit_named (chat, id) VALUES (?, ?)`
+const keepNamed = `INSERT OR IGNORE INTO glassenger_named (chat, id) VALUES (?, ?)`
 
 func (a *applier) named(chat int64, m *table.WrappedMessage) {
 	if mentions(a.self, m.MentionIds, m.MentionTypes) {
@@ -98,19 +98,19 @@ func (a *applier) named(chat int64, m *table.WrappedMessage) {
 // quietMentions takes over where the person does not even want to hear that they were mentioned. Messenger has a switch of its own for that.
 func (a *applier) quietMentions(news *table.LSTable) {
 	for _, t := range news.LSUpdateOrInsertThread {
-		a.run(`UPDATE orbit_chats SET muted_mentions = ? WHERE id = ?`, t.MuteMentionExpireTimeMs, a.chat(t.ThreadKey))
+		a.run(`UPDATE glassenger_chats SET muted_mentions = ? WHERE id = ?`, t.MuteMentionExpireTimeMs, a.chat(t.ThreadKey))
 	}
 }
 
 // named are the messages of a chat that mention the person by name. None, where they do not want to hear of it.
 func (s *archive) named(chat int64) (map[string]bool, error) {
 	var muted, here int64
-	if err := s.db.QueryRow(`SELECT muted_mentions, names_muted FROM orbit_chats WHERE id = ?`, chat).Scan(&muted, &here); err != nil && err != sql.ErrNoRows {
+	if err := s.db.QueryRow(`SELECT muted_mentions, names_muted FROM glassenger_chats WHERE id = ?`, chat).Scan(&muted, &here); err != nil && err != sql.ErrNoRows {
 		return nil, err
 	} else if namesMuted(muted, here, time.Now().UnixMilli()) {
 		return nil, nil
 	}
-	rows, err := s.db.Query(`SELECT id FROM orbit_named WHERE chat = ?`, chat)
+	rows, err := s.db.Query(`SELECT id FROM glassenger_named WHERE chat = ?`, chat)
 	if err != nil {
 		return nil, err
 	}

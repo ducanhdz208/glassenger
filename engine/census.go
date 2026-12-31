@@ -15,7 +15,7 @@ func (e *Engine) census() string {
 		return "chats: " + plain(err)
 	}
 	rows, err := e.store.db.Query(`
-		SELECT CASE WHEN activity = 0 THEN 'silent ' ELSE '' END || folder || ' type ' || type, count(*) FROM orbit_chats c
+		SELECT CASE WHEN activity = 0 THEN 'silent ' ELSE '' END || folder || ' type ' || type, count(*) FROM glassenger_chats c
 		WHERE activity = 0 OR (folder IN ` + hidden + ` AND NOT ` + lonely + `) OR type NOT IN (0, 1, 2, 3, 5, 7, 8, 13, 15, 16, 18, 21, 23, 26, 27, 102, 150, 152, 154, 201) GROUP BY 1 ORDER BY 2 DESC LIMIT 14`)
 	if err != nil {
 		return "chats: " + plain(err)
@@ -45,7 +45,7 @@ func (e *Engine) census() string {
 // carried counts what lies in messages besides words, and what is known of it: whether Facebook names addresses, lengths and loudness.
 func (e *Engine) carried() string {
 	rows, err := e.store.db.Query(`
-		SELECT m.kind, count(*), sum(m.play <> '' OR k.data IS NOT NULL), sum(m.duration > 0), sum(m.wave <> '') FROM orbit_messages m LEFT JOIN orbit_media k ON k.chat = m.chat AND k.id = m.id
+		SELECT m.kind, count(*), sum(m.play <> '' OR k.data IS NOT NULL), sum(m.duration > 0), sum(m.wave <> '') FROM glassenger_messages m LEFT JOIN glassenger_media k ON k.chat = m.chat AND k.id = m.id
 		WHERE m.kind IN ('GIF', 'Video', 'Voice message', 'File') GROUP BY 1 ORDER BY 1`)
 	if err != nil {
 		return ""

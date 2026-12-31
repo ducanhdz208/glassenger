@@ -113,7 +113,7 @@ func (e *Engine) countRequests(ctx context.Context) {
 
 // newRequests are those requests that the person has not seen in their list. Whom they have blocked does not count.
 func (s *archive) newRequests() (count int) {
-	rows, err := s.db.Query(`SELECT c.type FROM orbit_chats c LEFT JOIN orbit_people p ON p.id = c.id
+	rows, err := s.db.Query(`SELECT c.type FROM glassenger_chats c LEFT JOIN glassenger_people p ON p.id = c.id
 		WHERE c.folder = 'pending' AND c.activity > 0 AND c.knocked = 0 AND coalesce(p.blocked, 0) = 0 AND NOT ` + deleted)
 	if err != nil {
 		return 0
@@ -139,7 +139,7 @@ func (e *Engine) knock() {
 
 func (e *Engine) settle() {
 	e.writing.Lock()
-	_, err := e.store.db.Exec(`UPDATE orbit_chats SET knocked = 1 WHERE folder = 'pending' AND knocked = 0`)
+	_, err := e.store.db.Exec(`UPDATE glassenger_chats SET knocked = 1 WHERE folder = 'pending' AND knocked = 0`)
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not note that the requests were seen")
@@ -150,7 +150,7 @@ func (e *Engine) settle() {
 // asideList is the list beside the chats that a chat lies in, see asideOf.
 func (s *archive) asideList(chat int64) string {
 	var folder string
-	_ = s.db.QueryRow(`SELECT folder FROM orbit_chats WHERE id = ?`, chat).Scan(&folder)
+	_ = s.db.QueryRow(`SELECT folder FROM glassenger_chats WHERE id = ?`, chat).Scan(&folder)
 	return asideOf(folder)
 }
 
@@ -173,7 +173,7 @@ func (e *Engine) Accept(chat string) error {
 	if _, err = e.once("accepting a request", &socket.AcceptMessageRequestTask{ThreadKey: key, SyncGroup: group}); err != nil {
 		return err
 	}
-	return e.here(id, `UPDATE orbit_chats SET folder = 'inbox' WHERE id = ?`, id)
+	return e.here(id, `UPDATE glassenger_chats SET folder = 'inbox' WHERE id = ?`, id)
 }
 
 // letIn accepts a request because it is being answered. If that fails the answer is tried all the same, and says itself how it went.

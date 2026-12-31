@@ -1,4 +1,4 @@
-module github.com/ducanhdz208/orbit/engine
+module github.com/ducanhdz208/glassenger/engine
 
 go 1.27.5
 

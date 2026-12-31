@@ -175,7 +175,7 @@ func (e *Engine) olderSecret(ctx context.Context, client *messagix.Client, chat 
 		return false, errors.New(Locked)
 	}
 	var from, end int64
-	_ = e.store.db.QueryRow(`SELECT archive_to, archive_end FROM orbit_chats WHERE id = ?`, chat).Scan(&from, &end)
+	_ = e.store.db.QueryRow(`SELECT archive_to, archive_end FROM glassenger_chats WHERE id = ?`, chat).Scan(&from, &end)
 	if end != 0 {
 		return false, nil
 	} else if from == 0 {
@@ -227,7 +227,7 @@ func (e *Engine) olderSecret(ctx context.Context, client *messagix.Client, chat 
 }
 
 func (e *Engine) readTo(chat, to int64, end bool) error {
-	_, err := e.store.db.Exec(`UPDATE orbit_chats SET archive_to = ?, archive_end = ? WHERE id = ?`, to, end, chat)
+	_, err := e.store.db.Exec(`UPDATE glassenger_chats SET archive_to = ?, archive_end = ? WHERE id = ?`, to, end, chat)
 	return err
 }
 
@@ -269,7 +269,7 @@ func (e *Engine) recentSecret(ctx context.Context, client *messagix.Client, chat
 	// Only initialize archive_to if pagination has never started; never overwrite an older cursor.
 	if err == nil && page.Range != nil {
 		more := page.Range.HasMoreBefore != nil && *page.Range.HasMoreBefore && page.Range.Before < from
-		_, _ = e.store.db.Exec(`UPDATE orbit_chats SET archive_to = ?, archive_end = ? WHERE id = ? AND archive_to = 0 AND archive_end = 0`, page.Range.Before, !more, chat)
+		_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET archive_to = ?, archive_end = ? WHERE id = ? AND archive_to = 0 AND archive_end = 0`, page.Range.Before, !more, chat)
 	}
 	e.writing.Unlock()
 	if err != nil {
@@ -368,7 +368,7 @@ func openArchived(entry *waArmadilloBackupMessage.BackupMessage) *events.FBMessa
 // One chat after the other and with pauses: a person who scrolls would not be faster.
 func (e *Engine) fillChats(ctx context.Context, client *messagix.Client) {
 	rows, err := e.store.db.Query(`
-		SELECT id, type FROM orbit_chats
+		SELECT id, type FROM glassenger_chats
 		WHERE type IN (15, 16) AND archive_to = 0 AND archive_end = 0 AND folder NOT IN ` + hidden + `
 		ORDER BY activity DESC LIMIT 40`)
 	if err != nil {
@@ -404,7 +404,7 @@ var errRefusedOne = errors.New("Messenger does not give out these messages")
 // encrypted chat to a new device, but the backup has them. A few people each time, slowly, and nobody twice in a month.
 func (e *Engine) searchChats(ctx context.Context, client *messagix.Client) {
 	rows, err := e.store.db.Query(`
-		SELECT p.id FROM orbit_tray t JOIN orbit_people p ON p.id = t.person LEFT JOIN orbit_chats c ON c.id = p.id
+		SELECT p.id FROM glassenger_tray t JOIN glassenger_people p ON p.id = t.person LEFT JOIN glassenger_chats c ON c.id = p.id
 		WHERE p.id <> ? AND p.searched < ? AND (c.id IS NULL OR c.activity = 0) ORDER BY t.rank LIMIT 40`, e.store.self.Load(), time.Now().UnixMilli()-30*day)
 	if err != nil {
 		return
@@ -428,9 +428,9 @@ func (e *Engine) searchChats(ctx context.Context, client *messagix.Client) {
 			break // it is written down there already
 		}
 		looked++
-		_, _ = e.store.db.Exec(`UPDATE orbit_people SET searched = ? WHERE id = ?`, time.Now().UnixMilli(), id)
+		_, _ = e.store.db.Exec(`UPDATE glassenger_people SET searched = ? WHERE id = ?`, time.Now().UnixMilli(), id)
 		var there int
-		if _ = e.store.db.QueryRow(`SELECT count(*) FROM orbit_chats WHERE id = ? AND activity > 0`, id).Scan(&there); there > 0 {
+		if _ = e.store.db.QueryRow(`SELECT count(*) FROM glassenger_chats WHERE id = ? AND activity > 0`, id).Scan(&there); there > 0 {
 			found++
 		}
 		time.Sleep(600 * time.Millisecond)
@@ -456,7 +456,7 @@ func (e *Engine) fetchPictures(ctx context.Context, client *messagix.Client) {
 		return
 	}
 	var own int64 // the person's own picture stands for the account
-	if e.store.db.QueryRow(`SELECT id FROM orbit_people WHERE id = ? AND picture = '' AND asked < ?`, e.store.self.Load(), time.Now().UnixMilli()-day).Scan(&own) == nil {
+	if e.store.db.QueryRow(`SELECT id FROM glassenger_people WHERE id = ? AND picture = '' AND asked < ?`, e.store.self.Load(), time.Now().UnixMilli()-day).Scan(&own) == nil {
 		ids = append([]int64{own}, ids...)
 	}
 	for _, id := range ids {
@@ -466,15 +466,15 @@ func (e *Engine) fetchPictures(ctx context.Context, client *messagix.Client) {
 	}
 	e.findGroups(ctx, client)
 	var all, with int
-	_ = e.store.db.QueryRow(`SELECT count(*), count(nullif(picture, '')) FROM orbit_people WHERE id IN (SELECT id FROM orbit_chats)`).Scan(&all, &with)
+	_ = e.store.db.QueryRow(`SELECT count(*), count(nullif(picture, '')) FROM glassenger_people WHERE id IN (SELECT id FROM glassenger_chats)`).Scan(&all, &with)
 	e.log.Info().Msg("Pictures known: " + strconv.Itoa(with) + " of " + strconv.Itoa(all))
 }
 
 // askFor asks for one person, as Facebook's own page does, and leaves it a moment before the next. Only an answer
 // counts as asked: after an error the person has their turn again with the next connection.
 func (e *Engine) askFor(ctx context.Context, client *messagix.Client, id int64) bool {
-	if e.find(ctx, client, "orbit_people", id) == nil {
-		_, _ = e.store.db.Exec(`UPDATE orbit_people SET asked = ? WHERE id = ?`, time.Now().UnixMilli(), id)
+	if e.find(ctx, client, "glassenger_people", id) == nil {
+		_, _ = e.store.db.Exec(`UPDATE glassenger_people SET asked = ? WHERE id = ?`, time.Now().UnixMilli(), id)
 		e.listener.Changed("chats", "")
 		time.Sleep(150 * time.Millisecond)
 		return true
@@ -485,10 +485,10 @@ func (e *Engine) askFor(ctx context.Context, client *messagix.Client, id int64) 
 		return false
 	}
 	e.take(news)
-	if err = e.find(ctx, client, "orbit_people", id); err != nil && !errors.Is(err, errNoDetour) {
+	if err = e.find(ctx, client, "glassenger_people", id); err != nil && !errors.Is(err, errNoDetour) {
 		e.log.Err(err).Msg("Could not find the picture of somebody")
 	}
-	_, _ = e.store.db.Exec(`INSERT INTO orbit_people (id, asked) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET asked = ?2`, id, time.Now().UnixMilli())
+	_, _ = e.store.db.Exec(`INSERT INTO glassenger_people (id, asked) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET asked = ?2`, id, time.Now().UnixMilli())
 	time.Sleep(200 * time.Millisecond)
 	return true
 }
@@ -523,15 +523,15 @@ func (e *Engine) NoPicture(chat, why string) {
 	}
 	if strings.Contains(why, "HTTP 4") || strings.Contains(why, "FileNotFound") { // it is gone, and not only out of reach
 		e.writing.Lock()
-		_, _ = e.store.db.Exec(`UPDATE orbit_people SET picture = '' WHERE id = ?`, id)
-		_, _ = e.store.db.Exec(`UPDATE orbit_chats SET picture = '' WHERE id = ?`, id)
+		_, _ = e.store.db.Exec(`UPDATE glassenger_people SET picture = '' WHERE id = ?`, id)
+		_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET picture = '' WHERE id = ?`, id)
 		e.writing.Unlock()
 	}
 	go e.guard("pictures", func() {
 		ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
 		defer cancel()
 		if kind, _ := e.store.chatType(id); kind == table.GROUP_THREAD || kind == table.ENCRYPTED_OVER_WA_GROUP {
-			_ = e.find(ctx, client, "orbit_chats", id)
+			_ = e.find(ctx, client, "glassenger_chats", id)
 			e.listener.Changed("chats", "")
 			return
 		}

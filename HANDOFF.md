@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 1.12.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 2.0.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -34,18 +34,18 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 ./gradlew :app:testDebugUnitTest :app:assembleDemo
 ```
 
-The demo APK lands in `~/Library/Caches/orbit-build/app/outputs/apk/demo/`. It needs no login. Empty files in
-`Android/data/io.github.ducanhdz208.orbit.demo/files` switch things on, after the app has run once: `real` the real engine, `ring`
+The demo APK lands in `~/Library/Caches/glassenger-build/app/outputs/apk/demo/`. It needs no login. Empty files in
+`Android/data/io.github.ducanhdz208.glassenger.demo/files` switch things on, after the app has run once: `real` the real engine, `ring`
 somebody calls after six seconds (with `video` in it: a video call), `realcall` Facebook's real call page.
 
 ## Release
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
-2. `scripts/release.sh 1.1.0 1.0.1 notes.md "Orbit 1.1.0: …"`
+2. `scripts/release.sh 1.1.0 1.0.1 notes.md "Glassenger 1.1.0: …"`
 
-The key and its properties lie in `~/.android/` (`orbit-release.jks`, `orbit-release.properties`) and must never get into the
-repository. Without this key no installed Orbit can be updated, so keep a backup. The script also needs
-`~/.android/orbit-private-words`.
+The key and its properties lie in `~/.android/` (`glassenger-release.jks`, `glassenger-release.properties`) and must never get into the
+repository. Without this key no installed Glassenger can be updated, so keep a backup. The script also needs
+`~/.android/glassenger-private-words`.
 
 ## What works
 
@@ -63,13 +63,18 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Reactions, nicknames, read receipts, cards for links, posting and answering notes | demo |
 | Calls, voice and video, both ways, one person in an encrypted chat (0.11.0) | real, but not to everybody at once (see 1.5.2) |
 | Video calls in a small window (1.5.5) | tests and demo |
-| Polls, stickers, GIFs, pinned messages, large emoji, disappearing messages, delivered signs, read receipts on or off, albums, search in a chat, shared media, all emoji, photo editor, app lock, sharing into Orbit, chat bubbles (1.6.0) | tests and demo |
+| Polls, stickers, GIFs, pinned messages, large emoji, disappearing messages, delivered signs, read receipts on or off, albums, search in a chat, shared media, all emoji, photo editor, app lock, sharing into Glassenger, chat bubbles (1.6.0) | tests and demo |
 | Sending pictures, up to ten (0.12.0), from a photo panel in the place of the keyboard that pulls up to the whole screen (`PhotoPanel.kt`, 1.0.0) | demo; no upload to Facebook was tried yet |
 | Replies, mentions, editing, unsending, forwarding, themes, swiping through photos (1.2.0) | tests and demo |
 | Groups: creating, renaming, picture, people, admins; writing to somebody new; search that opens the message (1.5.0) | tests and demo |
-| Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
+| Doubled pictures dropped, Glassenger page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 2.0.0
+
+- **Complete rebrand to `io.github.ducanhdz208.glassenger`**: removed all remaining legacy `applicationId` / package / DB / resource traces (`glassenger.db`, `glassenger_*`, `Theme.Glassenger*`, JS call bridges, build scripts, and docs) so Android App Info, processes, and internals cleanly show Glassenger. Because `applicationId` changed, users on `<= 1.12.0` must uninstall the old app and install `2.0.0` fresh (and log in again).
+- **Removed `SYSTEM_ALERT_WINDOW` ("Display over other apps")**: replaced `Step.OVERLAY` with `Step.POPUPS` in notification setup (`Tell.kt`, `Pages.kt`, `Telling.kt`) to guide OEM users (vivo/Xiaomi/OPPO/Huawei) to enable **Display on lock screen** and **Background pop-ups** in App permissions instead. `Ringer.kt` attempts to wake and open `CallActivity` when locked or in background without gating on `canDrawOverlays`.
 
 ## New in 1.12.0
 
@@ -80,10 +85,7 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 
 ## New in 1.11.0
 
-- **Orbit is called Glassenger now.** Only what people see has changed, and the address of the repository. The package stays `io.github.ducanhdz208.orbit`, as do the key, the tables, `OrbitApp` and `Theme.Orbit`:
-  with another package Android would take it for another app, without updates and without the login. Below, "Orbit" is the same app.
-- **Up to 1.10.1 installed apps ask at the old address** (`/repos/ducanhdz208/orbit/`), and GitHub sends them on. So nobody may ever make a new repository called `orbit` in that account: it would end their updates.
-- **A kind of message carries the name** (`kindOther`) and stands in the database, so `tidyOnce` renames it there once.
+- **Renamed to Glassenger** in what people see and in the repository address (before 2.0.0 completed the package rename).
 - **Chat info** is set smaller (`Type.subhead` for its rows, `LARGE_ORB` 96 dp). Its photos are gone, also from `Info` in the engine, which read up to 90 of them each time a chat was opened.
 - **Restricting somebody** is not offered: no request for it is known. `asideRestricted` only shows who was restricted in Messenger.
 - **Icon** (1.11.2): on white again, in the colours it always had; the bubble is glass, with light along its rim and around the bolt, and nothing around it (`icon_front.xml`). The one of 1.11.0, clear glass on violet, was not liked.
@@ -92,7 +94,7 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 
 What daily use has shown. Seen on the emulator, filmed frame by frame; how smooth it is can only be judged on a phone.
 
-- **The Orbit page is gone.** Its tab holds the calls (`CallsPage.kt`), and the button for them above the chats went with it. Of `core/Field.kt` only `direction` is left, for the colours.
+- **The main floating tab is gone.** Its tab holds the calls (`CallsPage.kt`), and the button for them above the chats went with it. Of `core/Field.kt` only `direction` is left, for the colours.
 - **Searching**: the bar of the tabs turns into the field in its place (`Home.kt`). `rememberLift` takes what stands at the bottom to where the keyboard *will* end, so a keyboard that arrives in one step or grows by a row is no jerk.
   Nothing flies (`LocalFlight`) while there is a search: shared elements are drawn above everything and covered the field.
 - **The field of a chat**: whom to mention lies over the messages and takes no room, camera and microphone come back without swinging.
@@ -108,15 +110,15 @@ phone and a second caller in between), camera, editor, voice, sharing, notificat
 
 - **The contract** between engine and pages for all of this is `core/Further.kt`; `MakeFurther.kt` and `MakeTalk.kt` answer it in the debug app.
 - **Engine**: `mentions.go` (who is named, kept for sending again and editing), `viewonce.go` (opens once, the key goes from the database, never through `Media()`), `incoming.go` (cards, galleries, contacts), `search.go`, `invite.go`, `space.go`.
-  - Search reads `orbit_words`, a narrow table with folded words that triggers keep right ("duc" finds "Đức"). 100,000 messages take 0.4 to 12 ms, FTS5 took up to 128 and needed a build tag. An older database is filled in the background after the update.
+  - Search reads `glassenger_words`, a narrow table with folded words that triggers keep right ("duc" finds "Đức"). 100,000 messages take 0.4 to 12 ms, FTS5 took up to 128 and needed a build tag. An older database is filled in the background after the update.
   - Reactions go out as Messenger has them: one character without U+FE0F, compound ones with it (`onWire`).
   - Words with an encrypted picture still follow as a message: Messenger on the web hides captions there.
   - Whoever hides that they are active doesn't see it of others.
-- **What the library can't do for Messenger**, and Orbit therefore doesn't offer: new encrypted groups, changing the link of a group, joining a group by link (a link into one's own group opens it), sending view-once pictures (`mayOnce` is false), timers in encrypted groups.
+- **What the library can't do for Messenger**, and Glassenger therefore doesn't offer: new encrypted groups, changing the link of a group, joining a group by link (a link into one's own group opens it), sending view-once pictures (`mayOnce` is false), timers in encrypted groups.
 - **Pages**: a chat that was left, blocked or is a request has a bar in place of the field (`ClosedBar`); all links open through `openLink`; formatting is `core/Format.kt`; a call from a card in the chat needs its button, so that nobody is called by a touch in passing.
-- **Notifications**: whether Orbit is looked at goes by paused and resumed (`Front` in `core/Sight.kt`). Before, whatever came in the second after leaving was lost. Quiet hours, a sound for single chats, settings for each account (`core/OwnSettings.kt`, `Settings.of`).
+- **Notifications**: whether Glassenger is looked at goes by paused and resumed (`Front` in `core/Sight.kt`). Before, whatever came in the second after leaving was lost. Quiet hours, a sound for single chats, settings for each account (`core/OwnSettings.kt`, `Settings.of`).
 - **Calls**: with a call of the phone the microphone and the page go silent and come back (`CallAudio.phone`, goes by `MODE_IN_CALL`). Telecom (`ConnectionService`) was left out: it takes over the sound and the way a call starts, which can't be proven without the owner's phone.
-- **Camera**: Orbit's own comes first (`CameraSheet`, now with `camera-video`), the phone's is one button away. On the emulator it stays black for some seconds, because CameraX waits for a front camera that is not there.
+- **Camera**: Glassenger's own comes first (`CameraSheet`, now with `camera-video`), the phone's is one button away. On the emulator it stays black for some seconds, because CameraX waits for a front camera that is not there.
 - **Voice** goes on when the chat is left, with a small player above the pages. The choice HD or data saver is `save data` in `shared_prefs/sending.xml`.
 - **Licenses**: `scripts/licenses.sh` collects those of all Go modules. Run it when one comes or goes.
 - A number inside `LiquidBottomTabs` is tinted away under the glass, so the signs on the tabs are drawn above the bar.
@@ -126,12 +128,12 @@ phone and a second caller in between), camera, editor, voice, sharing, notificat
 Asked for by the owner: the whole app was looked through for what others could misuse. Go tests (race detector) and Kotlin tests, and on an emulator: app lock and notifications, a call with the stand-in page, camera, saving,
 sharing, logging out, and the self-update with a right version, one with another key and one from another address. **Nothing of it was tried with the real Facebook.**
 
-- **Encrypted messages** (`secret.go`, `changes.go`, `store.go`): only one's own account may say in which chat a message belongs (`whereItWent`), and the ID of an encrypted message may not look like one of Facebook's or Orbit's (`reserved`). If messages that were
+- **Encrypted messages** (`secret.go`, `changes.go`, `store.go`): only one's own account may say in which chat a message belongs (`whereItWent`), and the ID of an encrypted message may not look like one of Facebook's or Glassenger's (`reserved`). If messages that were
   sent from another device of one's own stand in the wrong chat, look at `whereItWent` first.
 - **What is fetched** has a limit by the bytes that really come (`capped`, `mostToFetch`), only goes over https (`staysSealed`), and the login is not taken along to anybody else (`redirect.go`). An address from a message can't name a file of the phone: `sorted` in Go,
   `Reach`, `Trust.mayShow` and `Links.mayOpen` in Kotlin.
 - **App lock**: while it is shut, notifications say "New message" and nothing else, without buttons, pictures or a bubble (`Curtain`, `Bell.draw`, `AppLock.veils`). The time runs out by itself (`Shutting`), also when nobody comes back.
-- **On the phone**: the database can only be read by Orbit and what is deleted is written over. It is not encrypted; the owner put that off, because every database would have to be converted. Logging out takes everything of the account along.
+- **On the phone**: the database can only be read by Glassenger and what is deleted is written over. It is not encrypted; the owner put that off, because every database would have to be converted. Logging out takes everything of the account along.
   Other apps only get what lies in `cache/camera`, `cache/shared` and `cache/told`.
 - **Calls** (`CallPage.mayHear`, `cookie`): microphone and camera only for the addresses at which calls run, and the login leaves the browser before its process ends (`Wipes`). In the log, "given: 0 of" means that an address is missing in `CALL_HOSTS`.
 - **Updates** only come from GitHub and are looked at before Android gets them (`Trust`). **Building**: the demo is signed with the debug key and a release without the real key is not signed at all; `engine/build.sh` builds in a folder that says nothing about the
@@ -154,7 +156,7 @@ sharing, logging out, and the self-update with a right version, one with another
 - **`carrier`** fetches and uploads all files: it notices a dead line after 11 s (`SendPingTimeout`), and an encrypted upload that lost its line is tried once more. `WarmUpload` opens the connection when the photos are opened.
 - **`fetchAhead`**: pictures in encrypted chats are fetched when they come in, only on networks that cost nothing, up to 6 MB, never from people who ask to be let in.
 - The log says "uploading … with … KB each second" in the line "pace:", and "A video of 15 s: 90 MB, now 12 MB, in 4 s". **Read these first when sending is slow.**
-- To try it (debug): `orbit.send`, see `Tryout.kt`.
+- To try it (debug): `glassenger.send`, see `Tryout.kt`.
 
 ## New in 1.8.0
 
@@ -171,7 +173,7 @@ Asked for by the owner. Go and Kotlin tests, and the debug and demo apps on an e
   - If the room never works: look at those labels (the button may be called something else, see `Tap.START`), then at the names in the address.
 - **Four more looks**: Ember, Honey, Blossom, Iris (`tinged` in `Looks.kt`: only the accent of a look is seen).
 - **Auto | Light | Dark** is `Plate` (`Parts.kt`): flat, and nothing on it moves; the whole screen fades. `Segments` with its glass is left for "Lock after" and the notes.
-- To try it (debug): `--ez room true` with a ring of `orbit.try`, and `shut`, `stuck` or `selfish` in `trycall`.
+- To try it (debug): `--ez room true` with a ring of `glassenger.try`, and `shut`, `stuck` or `selfish` in `trycall`.
 
 ## New in 1.7.0
 
@@ -203,11 +205,11 @@ Asked for by the owner. Kotlin tests, and seen in the debug app on an emulator. 
 
 ## New in 1.6.4
 
-- **A bubble closed by itself right after it was opened** (reported by the owner, repeated on the emulator). It held the last unread message: Orbit read it and cancelled its own summary "New in 2 chats", and Android cancels everything
-  that hangs on a summary (reason 12 in `logcat -b events`, `notification_canceled`), with that the notification that keeps the bubble. There is no summary and no group of Orbit's own any more; Android puts several together by itself.
+- **A bubble closed by itself right after it was opened** (reported by the owner, repeated on the emulator). It held the last unread message: Glassenger read it and cancelled its own summary "New in 2 chats", and Android cancels everything
+  that hangs on a summary (reason 12 in `logcat -b events`, `notification_canceled`), with that the notification that keeps the bubble. There is no summary and no group of Glassenger's own any more; Android puts several together by itself.
 - **Glass on one colour** (`PlainBackdrop`, from `rememberCardBackdrop`): `LiquidButton`, `GlassBar` and `LiquidBottomTabs` leave out blur, lens and vibrancy there. A button compared pixel by pixel was the same. Real glass is left where a page lies
   behind it: the bottom bar, the header and the field of a chat, menus and sheets.
-- **App icon**: calculated anew; the bolt is the same when it is turned round. The shape is Orbit's own drawing after Messenger's, not Meta's file: that is a trademark, and this repository is public. The same two paths stand in `icon_front.xml`, `icon_mono.xml` and `bell.xml`.
+- **App icon**: calculated anew; the bolt is the same when it is turned round. The shape is Glassenger's own drawing after Messenger's, not Meta's file: that is a trademark, and this repository is public. The same two paths stand in `icon_front.xml`, `icon_mono.xml` and `bell.xml`.
 - To try it (debug): a file `hush` keeps the made-up people quiet. `say` has to be there before the app starts, or its first words are missed.
 
 ## New in 1.6.3
@@ -220,9 +222,9 @@ Asked for by the owner. Kotlin tests, and seen in the debug app on an emulator. 
 ## New in 1.6.2
 
 - **Bubbles**: the owner saw the contents jump aside once while one opened (see 1.6.3 for the reason). What was seen on an emulator is that the chat came piece by piece. Now it comes in one go
-  (`InOneGo` in `BubblePage.kt`): when the words are there and the size of the window has been the same for four frames. The activity has no transition of its own (`Theme.Orbit.Bubble`). If it still jumps, log `onConfigurationChanged` of `BubbleActivity`.
+  (`InOneGo` in `BubblePage.kt`): when the words are there and the size of the window has been the same for four frames. The activity has no transition of its own (`Theme.Glassenger.Bubble`). If it still jumps, log `onConfigurationChanged` of `BubbleActivity`.
   - `Conversation` without `onBack` stands in a bubble: no back button, the header 12 dp from each edge.
-  - **A bubble's picture can't be round where the phone's icon shape is not.** Tried with a square mask: a circle in an adaptive icon gets black corners, a plain round bitmap a white plate. The square one stays. Only windows of Orbit's own (display over other apps) could be round.
+  - **A bubble's picture can't be round where the phone's icon shape is not.** Tried with a square mask: a circle in an adaptive icon gets black corners, a plain round bitmap a white plate. The square one stays. Only windows of Glassenger's own (display over other apps) could be round.
 - **The You page** redrew the glass of every switch in every frame in which it scrolled. `LiquidToggle` is plain while nobody touches it, and glass above one colour (`plain` in `LiquidBottomTabs`) is not blurred. In the same time 59 pictures instead of 46 on the emulator, where Chats has 64 to 80.
 - **Scrolling with a finger on a switch flipped it**, and a tap beside the knob did nothing. A child sees a finger before the page around it, so `inspectDragGestures` asks again in the final pass whether the page has taken it. The whole switch takes the finger now.
 - `Window.swift()` turns off Android's saving on the frame rate (15 and newer). The log has a line "screen: 120 of 60 90 120 Hz, 12 of 3400 pictures too late" (`Frames`). **Read that first when something is said to stutter.**
@@ -243,18 +245,18 @@ Asked for by the owner after using 1.6.0. Go and Kotlin tests, and the debug app
   - The screen goes at once and the page says goodbye out of sight. Lines that are on their way out live beside the next one (`Carriers.going`). The process of calls no longer ends itself: it says `done`, and the main process, which knows what is on its way there, ends it.
   - The engine sends `ring voice/video/mine/over/missed` with "chat time call". `Hearsay` decides whether the end of a call means the one that goes on. In doubt it does not count, and the page says it later.
   - A call is known by its name **and** time (`heardOf`): should Facebook ever use a name again, it still rings. Either clock may say that a ring is new.
-  - The page tells by `orbitStir` that it has changed. While a ring waits for an answer that is ignored, so that the page can load in peace; then it is only read every 0.4 s.
-  - A ring stops when the page has taken its question back for 6 s (answered elsewhere). The camera is opened before the page asks (`orbitVideo.ahead`), and the page loads no pictures. None of the three was seen with the real page.
+  - The page tells by `glassengerStir` that it has changed. While a ring waits for an answer that is ignored, so that the page can load in peace; then it is only read every 0.4 s.
+  - A ring stops when the page has taken its question back for 6 s (answered elsewhere). The camera is opened before the page asks (`glassengerVideo.ahead`), and the page loads no pictures. None of the three was seen with the real page.
   - The head start prepares the kind of call that the person was last called with; the other kind takes about 0.5 s longer.
   - The process of calls must never touch `app.messenger`: `Orb` did, and opened a second engine there.
-- **From the owner's log of 1.6.0** (vivo, Android 17): answer to talking 6.8 s, of which 3.5 s were waiting for the question on `/messages/`; once that took 7 s. The page is the limit, not Orbit.
+- **From the owner's log of 1.6.0** (vivo, Android 17): answer to talking 6.8 s, of which 3.5 s were waiting for the question on `/messages/`; once that took 7 s. The page is the limit, not Glassenger.
   - The news of a call has `server_info_data`, which names the room: see 1.8.0.
   - The encrypted line ended every 66 s for some time at night and came back within about 3 s: the phone sleeps, and no ping goes out. Nothing was lost. Left alone.
   - "invalid media hmac" for four pictures: cause not known.
-- To try it (debug): write `9 some words` into a file `say` in the files folder, and chat 9 says so. Rings: `adb shell am broadcast -a orbit.try --es what '"ring voice"' --es chat 100200300 --es call one`, with an empty file `trycall`.
+- To try it (debug): write `9 some words` into a file `say` in the files folder, and chat 9 says so. Rings: `adb shell am broadcast -a glassenger.try --es what '"ring voice"' --es chat 100200300 --es call one`, with an empty file `trycall`.
   `input swipe` on a busy machine sends only down and up, which is a tap.
 
-Known and open: the picture of the other one can go black for a moment after turning the camera; an ordinary phone call during one of Orbit's is not handled; the emoji grid is empty for a moment the first time.
+Known and open: the picture of the other one can go black for a moment after turning the camera; an ordinary phone call during one of Glassenger's is not handled; the emoji grid is empty for a moment the first time.
 
 ## New in 1.6.0
 
@@ -275,7 +277,7 @@ App (`core/More.kt` is the interface for all of it):
 - **Info page** (`InfoMore.kt`): search in the chat, media, files and links, disappearing messages, invite link, groups in common, mute for a time.
 - **Photo editor** (`PhotoEditor.kt`, `PhotoInk.kt`, `core/Crop.kt`): crop, turn, mirror, pen, words, emoji, from a chosen picture above the composer. A second edit starts from the flattened copy.
 - **All emoji** with search and skin tones (`EmojiPicker.kt`, `core/EmojiBook.kt`), six own quick reactions.
-- **App lock** (`core/Lock.kt`, `ui/AppLock.kt`): bubbles stand behind it too. **Sharing into Orbit** (`share/`, `SharePage.kt`), people as direct targets. **Bubbles** (`BubbleActivity.kt`, `notify/Bubbles.kt`).
+- **App lock** (`core/Lock.kt`, `ui/AppLock.kt`): bubbles stand behind it too. **Sharing into Glassenger** (`share/`, `SharePage.kt`), people as direct targets. **Bubbles** (`BubbleActivity.kt`, `notify/Bubbles.kt`).
 - "Send read receipts" and "Blocked people" under You → Privacy.
 
 Known and open: beside the 640 dp column in landscape a long press reaches the chat list below. In landscape the emoji sheet with the keyboard shows only its head, and the photo in the editor is
@@ -286,10 +288,10 @@ very small. Not tried: fingerprint and face, TalkBack, bubbles and direct target
 - **A video call went blind when its screen was left** (reported by the owner). Repeated on the emulator with a page that stands in for Facebook's: as soon as the window is away the
   browser tells the page that it is hidden, and the camera gives it no more pictures (15 in two seconds before, 0 after), although it stays open. Now:
   - The call goes on in a **small window** above everything else, Android's picture-in-picture (`Floating.kt`): with Home, with Back, and with the arrow to the chats. Both pictures are in it, its
-    buttons are camera, microphone and hang up. The page keeps its size there and is only drawn smaller (`Stage`), or it would lay itself out anew without the buttons that Orbit presses.
+    buttons are camera, microphone and hang up. The page keeps its size there and is only drawn smaller (`Stage`), or it would lay itself out anew without the buttons that Glassenger presses.
   - The page of a video call is not told that its window is away (`Sleepless`), so that the other one goes on seeing something even where the phone does not allow small windows.
   - Whoever closes the small window, or turns the screen off, is not filmed any more: the camera rests and comes back with the screen of the call (`CallActivity.seen`).
-  - A voice call has no small window, only the bar in Orbit and its notification, as before. While the small window is there the bar is not.
+  - A voice call has no small window, only the bar in Glassenger and its notification, as before. While the small window is there the bar is not.
 - **Switches on the notification card stuck** (reported by the owner: "New messages" could be turned on, but not off again). `LiquidToggle` makes its animation once, and that kept asking the first
   `selected` it was given. Where a caller hands over a plain value (`Switch` in `Telling.kt`) a tap therefore always meant the same thing. It now goes by where the knob is, and tells whoever listens now.
 - Dark edges behind the words and buttons of a video call: they could not be seen on a bright picture.
@@ -306,7 +308,7 @@ Unit tests, and seen on an emulator with Android 16. **Not seen on the real phon
   seekable transition, which is not brought to its end when the transition turns round. It is an `animateFloatAsState` of its own now (`Root.kt`, `aside`). Five quick
   swipes in and out of one chat, with 0.15 to 0.2 s between them, brought it about in 5 of 10 rounds with 1.5.3 and in none of 10 since. To repeat that on an emulator, pin the app first
   (`am task lock <task>`), or the swipes leave it.
-- **App icon**: a speech bubble with a bolt, close to Messenger's but drawn for Orbit, in violet (`#A855F7` to `#6D28D9`) on white. `icon_front.xml`, `icon_ground.xml`, `icon_mono.xml` (for themed
+- **App icon**: a speech bubble with a bolt, close to Messenger's but drawn for Glassenger, in violet (`#A855F7` to `#6D28D9`) on white. `icon_front.xml`, `icon_ground.xml`, `icon_mono.xml` (for themed
   icons) and `bell.xml` (status bar and notifications) hold the same two shapes. The orb with its ring is gone from there.
 
 ## New in 1.5.3
@@ -333,8 +335,8 @@ Still open: whether everybody can be called (see 1.5.2), no log of 1.5.2 or late
   - A complaint of the page right after the first press leads there after 1.2 s instead of a second press (`moaned`).
   - The log now has the page's complaint with every word taken out that is not from a list (`CallPage.masked`), and the labels of buttons made only of such words. **Read these first.**
 - **Faster**: in the chat of somebody who was called in the past month the page is opened 1.2 s after the chat, for three minutes (`HeadStart.guess`). Not while saving power.
-- **Ringing**: Facebook's page has a sound for it, which Orbit mutes. `call_page.js` hands the file over (`tune`), and `LineSound.learn` plays it where the call is heard and keeps it for the next call
-  (`files/ringback` on the phone, never in this repository). Until there is one, Orbit's own tune plays. That the real page has such a file is assumed: look for "the page's own ringing came".
+- **Ringing**: Facebook's page has a sound for it, which Glassenger mutes. `call_page.js` hands the file over (`tune`), and `LineSound.learn` plays it where the call is heard and keeps it for the next call
+  (`files/ringback` on the phone, never in this repository). Until there is one, Glassenger's own tune plays. That the real page has such a file is assumed: look for "the page's own ringing came".
 - **Call screen** drawn anew after Messenger's: the person's colours all over, the face above the middle, the buttons in one floating bar.
 - **Forward to** and **Other chats** use `TallSheet`: a little more than half of the screen, drawn up to nearly all of it, never under the clock.
 
@@ -349,7 +351,7 @@ Tested with Kotlin tests and by hand in the debug app on an emulator, films slow
     call by itself, the way that answering already works. Whichever way got through is tried first the next time (`shared_prefs/calls.xml`, `dials`).
   - The log says more: known words of the page's errors (`CallPage.terms`), of its text (`hints`), and how long after the tap each step came. Never the text itself.
 - **The page opens with the call menu** (`HeadStart.kt`), not after the choice. Nothing is pressed, and the page gets no microphone, before somebody calls. About two seconds faster on the emulator.
-- **Sounds** (`Tones.kt`): two quiet beats while a call is on its way, then a small tune while it rings. Both are Orbit's own, calculated, not Messenger's.
+- **Sounds** (`Tones.kt`): two quiet beats while a call is on its way, then a small tune while it rings. Both are Glassenger's own, calculated, not Messenger's.
 - **Holding a message or a chat** flashed on letting go, because the page and the lifted copy changed places a frame apart. Both now read one number while drawing (`ui/parts/Lift.kt`).
 - **Appearance** uses the bottom bar's glass pill (`Segments` on `LiquidBottomTabs`). It stuttered because a picture of the old screen lay over the moving pill: now the pill comes to rest, then the
   screen fades (`Repainter`). Glass is only redrawn for a state it has read, never for a colour handed to it: see `rememberCardBackdrop`.
@@ -367,10 +369,10 @@ Tested with Go (with the race detector) and Kotlin tests, and by hand in the dem
   - A connection that was cut by a change of network looked alive for more than three minutes. `probe` asks for a sign of life when the app is opened, `ForceReconnect` replaces
     both at once with another network, and `Alarm` in `Stay.kt` looks every nine minutes while the phone sleeps.
   - `isBehind` compared whole seconds with thousandths, so nearly every encrypted chat loaded its backup with every message. See `lacks` and `mayCatchUp`.
-  - Holes in the middle of a normal chat after a longer break are remembered (`orbit_holes`) and filled when the chat is opened (`fillHole`).
+  - Holes in the middle of a normal chat after a longer break are remembered (`glassenger_holes`) and filled when the chat is opened (`fillHole`).
   - Where Facebook only announces that something is new (`MessengerOpenWrite`), the list is fetched at once (`announced`). The library waits 3 to 30 s. Its real answer is
-    `NativeMailbox`, which needs the session of the native login; Orbit does not keep that.
-- **Speed**: beginning where the last connection ended (`resume`, note `line` in `orbit_notes`) instead of loading the page, which took about seven seconds; it falls back to the page when
+    `NativeMailbox`, which needs the session of the native login; Glassenger does not keep that.
+- **Speed**: beginning where the last connection ended (`resume`, note `line` in `glassenger_notes`) instead of loading the page, which took about seven seconds; it falls back to the page when
   the kept state is refused, older than a day or silent for 15 s. The encrypted connection no longer waits for the other one. SQLite writes with `synchronous=NORMAL`, except for what is
   delivered only once (`putForGood`, `archive.sure`). Devices of the people in a chat are fetched when it is opened (`warm`). An own message is only pale after 1.5 s.
 - **Sending**: waits up to a minute for a connection, sends once more with the same ID when nothing came back, keeps the order of what was typed quickly (`inTurn`), and outlives the page.
@@ -379,7 +381,7 @@ Tested with Go (with the race detector) and Kotlin tests, and by hand in the dem
 - **Calls** (`CallBrowser.kt`, `Pulse.kt`, `CallActivity.kt`, `Ringer.kt`): a new call took the line of the last one, one network error ended a call, a "call back" button in the chat was
   taken for the end of the call, a call back right after a call was dropped, and an update could install itself during a call (`Updates.needed`). A failed call offers "Call again".
 - **Groups and new chats** (`core/People.kt`, `ui/People.kt`, `ui/GroupSheets.kt`): the pen on the Chats page, and a group's info page.
-- **Search** opens the chat at the message (`OrbitApp.sought`, `goal` in `Conversation.kt`), and so does a tap on what an answer is about, also far up.
+- **Search** opens the chat at the message (`GlassengerApp.sought`, `goal` in `Conversation.kt`), and so does a tap on what an answer is about, also far up.
 - **Glass** (`GlassBar.kt`): `pane` for menus and sheets, `SmallButton` in rows. Overlays look at `LocalUnder`, popups at `LocalPage`. What is part of a page must never look at that page:
   it would draw itself without end. Scrolling a list from `onSizeChanged` crashes: that is still inside the measuring.
 - Small: drafts survive (`drafts.json`), rotating keeps everything, files open, failed media can be sent again, deleting a chat asks once more, portrait videos keep their shape.
@@ -402,7 +404,7 @@ Fixes and UI fluidity pass from real-device testing on 1.4.2 (applying `ibelick/
 ## New in 1.4.2
 
 Fixes from real-device testing on 1.4.1:
-- **Animated GIF / WebP support** (`engine/details.go`, `engine/media.go`, `libs.versions.toml`, `app/build.gradle.kts`, `OrbitApp.kt`, `core/Model.kt`, `ui/media/Carried.kt`, `ui/media/MediaBubbles.kt`, `Conversation.kt`):
+- **Animated GIF / WebP support** (`engine/details.go`, `engine/media.go`, `libs.versions.toml`, `app/build.gradle.kts`, `GlassengerApp.kt`, `core/Model.kt`, `ui/media/Carried.kt`, `ui/media/MediaBubbles.kt`, `Conversation.kt`):
   - Added `coil-gif` (`AnimatedImageDecoder.Factory()`) to the singleton `ImageLoader` so animated `.gif` and `.webp` play natively in `AsyncImage`.
   - Classified `image/gif`, `image/webp`, and `gif-*` attachments as `kindGIF` in both open chats (`details.go`) and E2EE `DocumentMessage`s (`media.go`, preserving `DocLock` -> `whatsmeow.MediaDocument` decryption key).
   - Added `Message.isGif` + inline `GifBubble` so both new GIFs and already-stored `gif-*` `WEBP` file attachments render inline and animate (with muted looping `TextureView` playback for MP4 GIFs, and hiding duplicate filename bubbles).
@@ -435,8 +437,8 @@ Passes Go race tests (`go test -race .`), Kotlin unit tests (`:app:testDebugUnit
 
 ### Phase 1 — Engine fixes
 - **Reply photo preview metadata** (`engine/store.go`, `engine/apply.go`, `engine/media.go`, `engine/history.go`, `engine/reply_test.go`):
-  - Added `reply_url` column in `orbit_messages`, plus `ReplyURL` and `ReplyKind` JSON fields on exported `Message`.
-  - Joined `rm.url` / `rm.kind` in `said()` with fallback to `m.reply_url` (for replies whose parent message isn't stored yet), rewriting detour/expired URLs to `orbit:<replyId>` or `orbit:<id>#reply`.
+  - Added `reply_url` column in `glassenger_messages`, plus `ReplyURL` and `ReplyKind` JSON fields on exported `Message`.
+  - Joined `rm.url` / `rm.kind` in `said()` with fallback to `m.reply_url` (for replies whose parent message isn't stored yet), rewriting detour/expired URLs to `glassenger:<replyId>` or `glassenger:<id>#reply`.
   - Extended `Engine.Media` and `renewed` to handle the `#reply` suffix cleanly alongside `#story`.
   - Fixed `fromArchive()` in `engine/history.go` to preserve `ReplyID` from `Metadata.QuotedMessage.StanzaID`.
 - **Catch up missing messages on chat open** (`engine/unread.go`, `engine/history.go`, `engine/engine.go`):
@@ -464,7 +466,7 @@ Passes Go race tests (`go test -race .`), Kotlin unit tests (`:app:testDebugUnit
 ### Phase 3 — Call fixes & UI polish
 - **Camera-off button fix** (`CallPage.kt`, `call_page.js`, `call_video.js`, `CallActivity.kt`, `CallScreen.kt`):
   - Broadened EN/VI regexes for `CAMERA_ON` / `CAMERA_OFF`.
-  - `call_video.js`: `orbitVideo.allow(false)` immediately disables the track and stops the hardware camera after 450 ms if Facebook's DOM button did not stop it; `orbitVideo.allow(true)` re-enables or re-opens the track cleanly; exposed `orbitVideo.active()`.
+  - `call_video.js`: `glassengerVideo.allow(false)` immediately disables the track and stops the hardware camera after 450 ms if Facebook's DOM button did not stop it; `glassengerVideo.allow(true)` re-enables or re-opens the track cleanly; exposed `glassengerVideo.active()`.
   - Added optimistic `cameraPending` state in `CallActivity` so tapping Camera responds immediately even while Facebook's button label lags.
 - **3D flip & double-tap in video calls** (`call_video.js`, `CallScreen.kt`):
   - Added perspective `rotateY` flip transition on `mine` preview + double-tap on self-preview / full viewfinder to flip cameras + 180° spring spin on the top-right flip icon.
@@ -496,7 +498,7 @@ Passes Go race tests (`go test -race .`), Kotlin unit tests (`:app:testDebugUnit
 
 ### Phase 5b — Chat management, requests, typing, search (`work/manage` merged & wired)
 - **Engine (`work/manage` merged & reconciled)** (`manage.go`, `people.go`, `requests.go`, `search.go`, `typing.go`, `store.go`, `info.go`, `send.go`, `unread.go`, `telling.go`, `secret.go`):
-  - Integrated message requests/spam/archived lists (`Aside`, `FetchAside`, `Accept`), archive/unarchive (`Archive`), delete chat with `orbit_gone` tombstone (`DeleteChat`), mark unread (`Unread` raising both `unread_mark` and `news` for 1.3.0 compatibility, cleared cleanly by `unmark`/`Seen`), block (`Block`), leave group (`Leave`), typing broadcast (`Types`), and accent-insensitive message search (`Search`).
+  - Integrated message requests/spam/archived lists (`Aside`, `FetchAside`, `Accept`), archive/unarchive (`Archive`), delete chat with `glassenger_gone` tombstone (`DeleteChat`), mark unread (`Unread` raising both `unread_mark` and `news` for 1.3.0 compatibility, cleared cleanly by `unmark`/`Seen`), block (`Block`), leave group (`Leave`), typing broadcast (`Types`), and accent-insensitive message search (`Search`).
   - Rebuilt `app/libs/engine.aar` with all Go race tests passing.
 - **UI wiring** (`Model.kt`, `ChatLook.kt`, `EngineMessenger.kt`, `debug/MakeMessenger.kt`, `Conversation.kt`, `HeldChat.kt`, `ChatsPage.kt`, `Home.kt`, `InfoPage.kt`, `Icons.kt`):
   - Live outgoing typing indicator from `Conversation.kt` composer (`sendTyping` throttled 4s, cleared on empty/dispose).
@@ -523,7 +525,7 @@ chats, unless it says otherwise. **None of it has met the real Facebook yet.**
 - **Calls** (`Opener.kt`, `res/raw/call_page.js`): the button to start was pressed once, maybe before the page's scripts had it, and never
   again. Now it waits until the button works, presses up to five times (script and real touch in turn), never once a connection stands,
   and gives up with a sentence. While it hangs, the log says which known buttons, questions, connections and microphone answers there are.
-  Orbit rings and vibrates itself (`RingSound.kt`), has the tones of a call (`Tones.kt`), and a bar leads back to a running one (`CallBar.kt`).
+  Glassenger rings and vibrates itself (`RingSound.kt`), has the tones of a call (`Tones.kt`), and a bar leads back to a running one (`CallBar.kt`).
   To try it without Facebook: a file `trycall` in the files folder of the debug or demo app with `late`, `off`, `finger`, `question`, `deaf`,
   `silent` or `slow` in it (`Stand.kt`), then call from an encrypted chat. That the lost press was the reason is likely, not proven.
 - **Unsending** (`changes.go`): only the author's counts, in the backup too, also when it comes before the message.
@@ -538,7 +540,7 @@ chats, unless it says otherwise. **None of it has met the real Facebook yet.**
   weakly sourced. Contents of bubbles belong inside `InBubble {}`, or they can't be read on some themes.
 - **The heart** (`Hearts.kt`, `Reacted.kt`): one, which flies from the finger into the pill.
 - **Notifications** (`Bell.kt`, `Channels.kt`, `Chime.kt`, `Tell.kt`, `Telling.kt`): a new channel with sound, vibration and lock screen, conversations,
-  own sound where the phone stays silent, reactions to own messages, names only if wanted, a banner while Orbit is open, and a page that
+  own sound where the phone stays silent, reactions to own messages, names only if wanted, a banner while Glassenger is open, and a page that
   leads through the settings with a test. vivo and others have switches of their own that no app can flip or read.
 - **Voice messages play** (`ui/media`, `files.go`). Winding by finger, the earpiece and pausing for a call were not tried.
 - `app/src/release` was left out of the repository by `.gitignore`, so nobody else could build a release. It is in now.
@@ -552,7 +554,7 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 - **Sending** (`send.go`): waits up to 12 seconds for a connection that is just waking up. Community chats use sync group 104.
 - **Replies, mentions, editing, unsending, deleting for oneself, forwarding, who is typing** (`actions.go`, `MessageMenu.kt`,
   `Mentions.kt`): double tap for a heart, long press for the menu, swipe inwards to reply, `@` for people.
-  - Editing is for 15 minutes, as in Messenger. In an encrypted chat no server refuses a later edit, so Orbit has to (`editWindow`).
+  - Editing is for 15 minutes, as in Messenger. In an encrypted chat no server refuses a later edit, so Glassenger has to (`editWindow`).
   - The words of an edit have a field of their own (`rewriting` in `Conversation.kt`), apart from the draft.
   - An edit that comes in for an encrypted message only counts if it is from the one who wrote it (`takeSecret`).
   - With several pictures, the first one carries the reply.
@@ -589,7 +591,7 @@ First thing to do: ask how answering went with 1.8.0 on the real phone (see ther
 - Facebook can name one attachment twice in a message: `once` in `apply.go`.
 - Facebook does not push community messages. They are asked for (`communities.go`).
 - GraphQL document IDs in `notes.go` change from time to time. Pigeon (DavidScann/pigeon) usually has working ones.
-- WebView allows one data directory per process, so a call has its own process, which ends with the call. `OrbitApp.onCreate` returns
+- WebView allows one data directory per process, so a call has its own process, which ends with the call. `GlassengerApp.onCreate` returns
   early there: the engine and its database must never be opened twice.
 - `BackHandler`s of a page that is leaving, or lies below another, must be off.
 - `flying` in `Root.kt` must be null once the orb has landed, or it flies between the tabs.

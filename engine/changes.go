@@ -18,7 +18,7 @@ import (
 // changes holds what came before the message that it is about. The encrypted connection and the backup deliver at the same time, and a
 // message that could not be decrypted comes a second time, maybe after it was taken back. sender is who asked, so that it still only
 // counts for a message of theirs.
-const changes = `CREATE TABLE IF NOT EXISTS orbit_changes (chat INTEGER NOT NULL, id TEXT NOT NULL, sender INTEGER NOT NULL,
+const changes = `CREATE TABLE IF NOT EXISTS glassenger_changes (chat INTEGER NOT NULL, id TEXT NOT NULL, sender INTEGER NOT NULL,
 	gone INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (chat, id, sender));`
 
 // errNotTheirs is no trouble with the storage: the message was not from the one who wanted to change it.
@@ -34,9 +34,9 @@ func reserved(id string) bool {
 // takeBack obeys the author of a message who does not want it to be read any more.
 func takeBack(tx *sql.Tx, chat int64, id string, sender, at int64) error {
 	var author int64
-	switch err := tx.QueryRow(`SELECT sender FROM orbit_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&author); {
+	switch err := tx.QueryRow(`SELECT sender FROM glassenger_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&author); {
 	case errors.Is(err, sql.ErrNoRows):
-		_, err = tx.Exec(`INSERT INTO orbit_changes (chat, id, sender, gone, at) VALUES (?, ?, ?, 1, ?) ON CONFLICT DO UPDATE SET gone = 1, text = '', at = excluded.at`, chat, id, sender, at)
+		_, err = tx.Exec(`INSERT INTO glassenger_changes (chat, id, sender, gone, at) VALUES (?, ?, ?, 1, ?) ON CONFLICT DO UPDATE SET gone = 1, text = '', at = excluded.at`, chat, id, sender, at)
 		return err
 	case err != nil:
 		return err
@@ -49,13 +49,13 @@ func takeBack(tx *sql.Tx, chat int64, id string, sender, at int64) error {
 // erase leaves nothing of a message but the fact that there was one.
 func erase(tx *sql.Tx, chat int64, id string) error {
 	for _, query := range []string{
-		`DELETE FROM orbit_media WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$')`,
-		`DELETE FROM orbit_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$'`, // more pictures of the same message: the sign $ follows on #
-		`DELETE FROM orbit_reactions WHERE chat = ?1 AND id = ?2`,
-		`DELETE FROM orbit_once WHERE chat = ?1 AND id = ?2`,
-		`DELETE FROM orbit_pins WHERE chat = ?1 AND id = ?2`,
-		`UPDATE orbit_messages SET reply_url = '', reply_text = '' WHERE chat = ?1 AND reply_id = ?2`, // nothing of it stays in the answers
-		`UPDATE orbit_messages SET kind = '` + kindUnsent + `', text = '', url = '', link = '', quote = '', about = '', thumb = '', reply_id = '', reply_sender = '', reply_text = '', reply_url = '',
+		`DELETE FROM glassenger_media WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$')`,
+		`DELETE FROM glassenger_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$'`, // more pictures of the same message: the sign $ follows on #
+		`DELETE FROM glassenger_reactions WHERE chat = ?1 AND id = ?2`,
+		`DELETE FROM glassenger_once WHERE chat = ?1 AND id = ?2`,
+		`DELETE FROM glassenger_pins WHERE chat = ?1 AND id = ?2`,
+		`UPDATE glassenger_messages SET reply_url = '', reply_text = '' WHERE chat = ?1 AND reply_id = ?2`, // nothing of it stays in the answers
+		`UPDATE glassenger_messages SET kind = '` + kindUnsent + `', text = '', url = '', link = '', quote = '', about = '', thumb = '', reply_id = '', reply_sender = '', reply_text = '', reply_url = '',
 			width = 0, height = 0, changed = 0, forwarded = 0, big = 0, poll = '', mentions = '', once = 0 WHERE chat = ?1 AND id = ?2`,
 	} {
 		if _, err := tx.Exec(query, chat, id); err != nil {
@@ -69,22 +69,22 @@ func erase(tx *sql.Tx, chat int64, id string) error {
 func rewrite(tx *sql.Tx, chat int64, id string, sender int64, text string, at int64) error {
 	var author int64
 	var kind string
-	err := tx.QueryRow(`SELECT sender, kind FROM orbit_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&author, &kind)
+	err := tx.QueryRow(`SELECT sender, kind FROM glassenger_messages WHERE chat = ? AND id = ?`, chat, id).Scan(&author, &kind)
 	switch {
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return err
 	case err == nil && author != sender:
 		return errNotTheirs
 	case err != nil || kind == kindLocked:
-		_, err = tx.Exec(`INSERT INTO orbit_changes (chat, id, sender, text, at) VALUES (?, ?, ?, ?, ?)
+		_, err = tx.Exec(`INSERT INTO glassenger_changes (chat, id, sender, text, at) VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT DO UPDATE SET text = excluded.text, at = excluded.at WHERE gone = 0 AND excluded.at >= at`, chat, id, sender, text, at)
 		return err
 	}
 	// A card that was made of the words is words again.
-	if _, err = tx.Exec(`UPDATE orbit_messages SET kind = ?1, url = '', link = '' WHERE chat = ?2 AND id = ?3 AND kind = ?4 AND edited <= ?5`, kindText, chat, id, kindLink, at); err != nil {
+	if _, err = tx.Exec(`UPDATE glassenger_messages SET kind = ?1, url = '', link = '' WHERE chat = ?2 AND id = ?3 AND kind = ?4 AND edited <= ?5`, kindText, chat, id, kindLink, at); err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE orbit_messages SET edits = edits + (text <> ?1), text = ?1, edited = ?2 WHERE chat = ?3 AND id = ?4 AND kind <> ?5 AND edited <= ?2`, text, at, chat, id, kindUnsent)
+	_, err = tx.Exec(`UPDATE glassenger_messages SET edits = edits + (text <> ?1), text = ?1, edited = ?2 WHERE chat = ?3 AND id = ?4 AND kind <> ?5 AND edited <= ?2`, text, at, chat, id, kindUnsent)
 	return err
 }
 
@@ -101,7 +101,7 @@ func editedAt(edit *waConsumerApplication.ConsumerApplication_EditMessage, at in
 func asItIs(tx *sql.Tx, m message) (now message, stays bool, err error) {
 	var author, edited int64
 	var kind, text string
-	err = tx.QueryRow(`SELECT sender, kind, text, edited FROM orbit_messages WHERE chat = ? AND id = ?`, m.Chat, m.ID).Scan(&author, &kind, &text, &edited)
+	err = tx.QueryRow(`SELECT sender, kind, text, edited FROM glassenger_messages WHERE chat = ? AND id = ?`, m.Chat, m.ID).Scan(&author, &kind, &text, &edited)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return m, false, err
 	}
@@ -118,7 +118,7 @@ func asItIs(tx *sql.Tx, m message) (now message, stays bool, err error) {
 		}
 	}
 	var gone bool
-	switch err = tx.QueryRow(`SELECT gone, text, at FROM orbit_changes WHERE chat = ? AND id = ? AND sender = ?`, m.Chat, m.ID, m.Sender).Scan(&gone, &text, &edited); {
+	switch err = tx.QueryRow(`SELECT gone, text, at FROM glassenger_changes WHERE chat = ? AND id = ? AND sender = ?`, m.Chat, m.ID, m.Sender).Scan(&gone, &text, &edited); {
 	case errors.Is(err, sql.ErrNoRows):
 		return m, false, nil
 	case err != nil:
@@ -130,7 +130,7 @@ func asItIs(tx *sql.Tx, m message) (now message, stays bool, err error) {
 	case edited >= m.Edited && m.Kind != kindUnsent:
 		m.Text, m.Edited = text, edited
 	}
-	_, err = tx.Exec(`DELETE FROM orbit_changes WHERE chat = ? AND id = ?`, m.Chat, m.ID)
+	_, err = tx.Exec(`DELETE FROM glassenger_changes WHERE chat = ? AND id = ?`, m.Chat, m.ID)
 	return m, false, err
 }
 
@@ -155,7 +155,7 @@ type place struct {
 // partsOf are a message and the other pictures, videos and files that were sent in the same one.
 func partsOf(tx *sql.Tx, chat int64, id string) []place {
 	parts := []place{{chat, id}}
-	rows, err := tx.Query(`SELECT id FROM orbit_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$'`, chat, id)
+	rows, err := tx.Query(`SELECT id FROM glassenger_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$'`, chat, id)
 	if err != nil {
 		return parts
 	}
@@ -181,7 +181,7 @@ func (e *Engine) forgetFiles(gone []place) {
 
 // nothingNew takes a chat out of the unread ones when all that was new in it is gone. at is when the latest of it was said.
 func nothingNew(tx *sql.Tx, self, chat, at int64) error {
-	_, err := tx.Exec(`UPDATE orbit_chats SET news = read_to WHERE id = ?1 AND news > read_to AND news - ?2 < ?3
-		AND NOT EXISTS (SELECT 1 FROM orbit_messages WHERE chat = ?1 AND ts > orbit_chats.read_to AND sender <> ?4 AND kind <> ?5)`, chat, at, sameMoment, self, kindInfo)
+	_, err := tx.Exec(`UPDATE glassenger_chats SET news = read_to WHERE id = ?1 AND news > read_to AND news - ?2 < ?3
+		AND NOT EXISTS (SELECT 1 FROM glassenger_messages WHERE chat = ?1 AND ts > glassenger_chats.read_to AND sender <> ?4 AND kind <> ?5)`, chat, at, sameMoment, self, kindInfo)
 	return err
 }

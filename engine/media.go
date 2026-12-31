@@ -26,7 +26,7 @@ import (
 
 // secretURL marks a picture that the app has to ask Media for.
 const (
-	secretURL = "orbit:"
+	secretURL = "glassenger:"
 	replyMark = "#reply"
 )
 
@@ -212,7 +212,7 @@ func (e *Engine) Media(chat, id string) (string, error) {
 		} else if base, reply := strings.CutSuffix(id, replyMark); reply {
 			of, col = base, "reply_url"
 		}
-		if e.store.db.QueryRow(`SELECT `+col+` FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), of).Scan(&address) != nil || address == "" || strings.HasPrefix(address, secretURL) {
+		if e.store.db.QueryRow(`SELECT `+col+` FROM glassenger_messages WHERE chat = ? AND id = ?`, number(chat), of).Scan(&address) != nil || address == "" || strings.HasPrefix(address, secretURL) {
 			return "", errors.New("this picture is not known")
 		}
 		m = &media{Detour: address}
@@ -235,7 +235,7 @@ func (e *Engine) Media(chat, id string) (string, error) {
 // known is how something encrypted can be opened, or nil where nothing is.
 func (e *Engine) known(chat, id string) (*media, error) {
 	var text string
-	if e.store.db.QueryRow(`SELECT data FROM orbit_media WHERE chat = ? AND id = ?`, number(chat), id).Scan(&text) != nil {
+	if e.store.db.QueryRow(`SELECT data FROM glassenger_media WHERE chat = ? AND id = ?`, number(chat), id).Scan(&text) != nil {
 		return nil, nil
 	}
 	m := &media{}
@@ -330,7 +330,7 @@ func (e *Engine) resign(ctx context.Context, client *messagix.Client, chat, id s
 	}
 	var ts int64
 	of, _, _ := strings.Cut(strings.TrimSuffix(id, thumbMark), "#") // the backup knows the message, not its parts
-	if err = e.store.db.QueryRow(`SELECT ts FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), of).Scan(&ts); err != nil {
+	if err = e.store.db.QueryRow(`SELECT ts FROM glassenger_messages WHERE chat = ? AND id = ?`, number(chat), of).Scan(&ts); err != nil {
 		return false, err
 	}
 	path, err := client.GetSecureHistoryClient().ResignAttachmentPath(ctx, device, chat, of, m.Object, m.Kind, time.UnixMilli(ts))
@@ -339,7 +339,7 @@ func (e *Engine) resign(ctx context.Context, client *messagix.Client, chat, id s
 	}
 	m.Path = onlyPath(path)
 	if text, err := json.Marshal(m); err == nil {
-		_, _ = e.store.db.Exec(`UPDATE orbit_media SET data = ? WHERE chat = ? AND id = ?`, string(text), number(chat), id)
+		_, _ = e.store.db.Exec(`UPDATE glassenger_media SET data = ? WHERE chat = ? AND id = ?`, string(text), number(chat), id)
 	}
 	return true, nil
 }

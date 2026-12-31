@@ -18,29 +18,29 @@ import (
 // What can be done with a chat besides talking in it: archive, delete, mark as unread, mute, block, leave. Facebook is asked once.
 // What it refuses is taken back here, and the person is told.
 
-// orbit_gone remembers when a chat was deleted here, so that neither the backup nor a list of groups brings its past back.
+// glassenger_gone remembers when a chat was deleted here, so that neither the backup nor a list of groups brings its past back.
 //
 // A chat that is archived comes back by itself when something is said in it. In an encrypted one Facebook does not tell so, hence
 // archived_at: how far the chat had come when it was put away.
 const manageSchema = `
-CREATE TABLE IF NOT EXISTS orbit_gone (chat INTEGER PRIMARY KEY, at INTEGER NOT NULL);
-DROP TRIGGER IF EXISTS orbit_put_away; -- up to 1.4.6 a chat that had come back with something new went away again when Facebook named its folder
-CREATE TRIGGER IF NOT EXISTS orbit_put_away_again AFTER UPDATE OF folder ON orbit_chats WHEN NEW.folder = 'archived' AND (OLD.folder <> 'archived' OR NEW.news <= NEW.read_to) BEGIN
-	UPDATE orbit_chats SET archived_at = NEW.activity WHERE id = NEW.id;
+CREATE TABLE IF NOT EXISTS glassenger_gone (chat INTEGER PRIMARY KEY, at INTEGER NOT NULL);
+DROP TRIGGER IF EXISTS glassenger_put_away; -- up to 1.4.6 a chat that had come back with something new went away again when Facebook named its folder
+CREATE TRIGGER IF NOT EXISTS glassenger_put_away_again AFTER UPDATE OF folder ON glassenger_chats WHEN NEW.folder = 'archived' AND (OLD.folder <> 'archived' OR NEW.news <= NEW.read_to) BEGIN
+	UPDATE glassenger_chats SET archived_at = NEW.activity WHERE id = NEW.id;
 END;
-CREATE TRIGGER IF NOT EXISTS orbit_put_away_new AFTER INSERT ON orbit_chats WHEN NEW.folder = 'archived' BEGIN
-	UPDATE orbit_chats SET archived_at = NEW.activity WHERE id = NEW.id;
+CREATE TRIGGER IF NOT EXISTS glassenger_put_away_new AFTER INSERT ON glassenger_chats WHEN NEW.folder = 'archived' BEGIN
+	UPDATE glassenger_chats SET archived_at = NEW.activity WHERE id = NEW.id;
 END;
-CREATE TRIGGER IF NOT EXISTS orbit_gone_again AFTER INSERT ON orbit_chats WHEN EXISTS (SELECT 1 FROM orbit_gone WHERE chat = NEW.id) BEGIN
-	UPDATE orbit_chats SET archive_end = 1 WHERE id = NEW.id;
+CREATE TRIGGER IF NOT EXISTS glassenger_gone_again AFTER INSERT ON glassenger_chats WHEN EXISTS (SELECT 1 FROM glassenger_gone WHERE chat = NEW.id) BEGIN
+	UPDATE glassenger_chats SET archive_end = 1 WHERE id = NEW.id;
 END;
-UPDATE orbit_chats SET archived_at = activity WHERE folder = 'archived' AND archived_at = 0; -- from before 1.3.0
+UPDATE glassenger_chats SET archived_at = activity WHERE folder = 'archived' AND archived_at = 0; -- from before 1.3.0
 `
 
 // Which chats the list shows, and which lie beside it.
 const (
 	putAway = `(c.folder = 'archived' AND c.activity <= c.archived_at)`
-	deleted = `EXISTS (SELECT 1 FROM orbit_gone g WHERE g.chat = c.id AND g.at >= c.activity)`
+	deleted = `EXISTS (SELECT 1 FROM glassenger_gone g WHERE g.chat = c.id AND g.at >= c.activity)`
 	listed  = `(c.folder NOT IN ` + hidden + ` OR ` + lonely + ` OR c.folder = 'archived' AND c.activity > c.archived_at) AND NOT ` + deleted
 	beside  = `(c.folder IN ('pending', 'other', 'spam', 'restricted', 'salsa_restricted') OR ` + putAway + `) AND NOT ` + deleted
 )
@@ -50,7 +50,7 @@ func (s *archive) adorn(list []Chat) error {
 	rows, err := s.db.Query(`
 		SELECT c.id, CASE WHEN c.folder = 'archived' AND NOT ` + putAway + ` THEN 'inbox' ELSE c.folder END, c.unread_mark >= c.activity, c.muted, c.read_to, c.left_at > 0, coalesce(p.blocked, 0), CASE WHEN c.type IN (15, 16) THEN c.timer ELSE 0 END,
 			c.muted_calls, c.muted_mentions, c.names_muted
-		FROM orbit_chats c LEFT JOIN orbit_people p ON p.id = c.id WHERE c.activity > 0`)
+		FROM glassenger_chats c LEFT JOIN glassenger_people p ON p.id = c.id WHERE c.activity > 0`)
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func (e *Engine) Aside() (string, error) {
 // manage stores what Facebook tells about chats and people beyond their messages. It runs after the chats themselves are stored.
 func (a *applier) manage(news *table.LSTable) {
 	into := func(folder string, key int64) {
-		a.run(`UPDATE orbit_chats SET folder = ? WHERE id = ?`, folder, a.chat(key))
+		a.run(`UPDATE glassenger_chats SET folder = ? WHERE id = ?`, folder, a.chat(key))
 	}
 	for _, t := range news.LSDeleteThenInsertThread {
 		if t.FolderName == "" && t.ParentThreadKey == keyArchived {
@@ -130,41 +130,41 @@ func (a *applier) manage(news *table.LSTable) {
 	}
 	for _, t := range news.LSMoveThreadToInboxAndUpdateParent {
 		// Only for these: what else it is sent for is not known, and a request stays one until it is accepted.
-		a.run(`UPDATE orbit_chats SET folder = 'inbox' WHERE id = ? AND folder = 'archived'`, a.chat(t.ThreadKey))
+		a.run(`UPDATE glassenger_chats SET folder = 'inbox' WHERE id = ? AND folder = 'archived'`, a.chat(t.ThreadKey))
 	}
 	for _, t := range news.LSMarkThreadRead {
-		a.run(`UPDATE orbit_chats SET unread_mark = 0 WHERE id = ? AND activity <= ?`, a.chat(t.ThreadKey), t.LastReadWatermarkTimestampMs)
+		a.run(`UPDATE glassenger_chats SET unread_mark = 0 WHERE id = ? AND activity <= ?`, a.chat(t.ThreadKey), t.LastReadWatermarkTimestampMs)
 	}
 	for _, t := range news.LSMarkThreadReadV2 {
-		a.run(`UPDATE orbit_chats SET unread_mark = 0 WHERE id = ? AND activity <= ?`, a.chat(t.ThreadKey), t.LastReadWatermarkTimestampMs)
+		a.run(`UPDATE glassenger_chats SET unread_mark = 0 WHERE id = ? AND activity <= ?`, a.chat(t.ThreadKey), t.LastReadWatermarkTimestampMs)
 	}
 	for _, m := range news.LSAddParticipantIdToGroupThread {
 		chat := a.chat(m.ThreadKey)
-		a.run(`UPDATE orbit_members SET admin = ? WHERE chat = ? AND person = ?`, m.IsAdmin || m.IsSuperAdmin, chat, m.ContactId)
+		a.run(`UPDATE glassenger_members SET admin = ? WHERE chat = ? AND person = ?`, m.IsAdmin || m.IsSuperAdmin, chat, m.ContactId)
 		if m.ContactId == a.self {
-			a.run(`UPDATE orbit_chats SET left_at = 0 WHERE id = ?`, chat)
+			a.run(`UPDATE glassenger_chats SET left_at = 0 WHERE id = ?`, chat)
 		}
 	}
 	for _, m := range news.LSRemoveParticipantFromThread {
 		if m.ParticipantId == a.self {
-			a.run(`UPDATE orbit_chats SET left_at = ? WHERE id = ?`, time.Now().UnixMilli(), a.chat(m.ThreadKey))
+			a.run(`UPDATE glassenger_chats SET left_at = ? WHERE id = ?`, time.Now().UnixMilli(), a.chat(m.ThreadKey))
 		}
 	}
 	for _, m := range news.LSOverwriteAllThreadParticipantsAdminStatus {
-		a.run(`UPDATE orbit_members SET admin = ? WHERE chat = ?`, m.IsAdmin, a.chat(m.ThreadKey))
+		a.run(`UPDATE glassenger_members SET admin = ? WHERE chat = ?`, m.IsAdmin, a.chat(m.ThreadKey))
 	}
 	for _, m := range news.LSUpdateThreadParticipantAdminStatus {
-		a.run(`UPDATE orbit_members SET admin = ? WHERE chat = ? AND person = ?`, m.IsAdmin, a.chat(m.ThreadKey), m.ContactId)
+		a.run(`UPDATE glassenger_members SET admin = ? WHERE chat = ? AND person = ?`, m.IsAdmin, a.chat(m.ThreadKey), m.ContactId)
 	}
 	for _, p := range news.LSSetThreadImageURL {
 		picture, detour := sorted(p.ImageURL, p.ImageFallbackURL)
-		a.run(`UPDATE orbit_chats SET picture = ?, detour = ?, no_picture = 0 WHERE id = ?`, picture, detour, a.chat(p.ThreadKey))
+		a.run(`UPDATE glassenger_chats SET picture = ?, detour = ?, no_picture = 0 WHERE id = ?`, picture, detour, a.chat(p.ThreadKey))
 	}
 	invite := func(key int64, link string) {
 		if !fromAnywhere(link) {
 			link = ""
 		}
-		a.run(`UPDATE orbit_chats SET invite = ? WHERE id = ?`, link, a.chat(key))
+		a.run(`UPDATE glassenger_chats SET invite = ? WHERE id = ?`, link, a.chat(key))
 	}
 	for _, t := range news.LSDeleteThenInsertThread {
 		if t.ThreadInviteLink != "" {
@@ -177,7 +177,7 @@ func (a *applier) manage(news *table.LSTable) {
 		}
 	}
 	for _, t := range news.LSUpdateThreadApprovalMode {
-		a.run(`UPDATE orbit_chats SET asks = ? WHERE id = ?`, t.Value, a.chat(t.ThreadKey))
+		a.run(`UPDATE glassenger_chats SET asks = ? WHERE id = ?`, t.Value, a.chat(t.ThreadKey))
 	}
 	for _, t := range news.LSUpdateThreadInviteLinksInfo {
 		if t.ThreadInvitesEnabled == 0 {
@@ -185,7 +185,7 @@ func (a *applier) manage(news *table.LSTable) {
 		}
 		invite(t.ThreadKey, t.ThreadInviteLink)
 	}
-	block := func(person int64, on bool) { a.run(`UPDATE orbit_people SET blocked = ? WHERE id = ?`, on, person) }
+	block := func(person int64, on bool) { a.run(`UPDATE glassenger_people SET blocked = ? WHERE id = ?`, on, person) }
 	for _, p := range news.LSDeleteThenInsertContact {
 		block(p.Id, p.BlockedByViewerStatus != 0)
 	}
@@ -250,7 +250,7 @@ func (e *Engine) place(chat int64) (key, group int64, err error) {
 		return chat, 1, nil
 	}
 	if fbKey == 0 {
-		_ = e.store.db.QueryRow(`SELECT fb_key FROM orbit_keys WHERE chat = ? AND fb_key <> chat LIMIT 1`, chat).Scan(&fbKey)
+		_ = e.store.db.QueryRow(`SELECT fb_key FROM glassenger_keys WHERE chat = ? AND fb_key <> chat LIMIT 1`, chat).Scan(&fbKey)
 	}
 	if fbKey == 0 && kind == table.ENCRYPTED_OVER_WA_ONE_TO_ONE && chat != e.store.self.Load() {
 		if fbKey, err = e.openSecret(chat); err != nil {
@@ -268,7 +268,7 @@ func (e *Engine) place(chat int64) (key, group int64, err error) {
 func (e *Engine) placeQuietly(chat int64) (key, group int64, err error) {
 	if kind, fbKey := e.store.chatType(chat); kind.IsWhatsApp() && fbKey == 0 && e.store.isRequest(chat) {
 		var known bool
-		_ = e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_keys WHERE chat = ? AND fb_key <> chat)`, chat).Scan(&known)
+		_ = e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM glassenger_keys WHERE chat = ? AND fb_key <> chat)`, chat).Scan(&known)
 		if !known {
 			return 0, 95, errUnknown
 		}
@@ -279,7 +279,7 @@ func (e *Engine) placeQuietly(chat int64) (key, group int64, err error) {
 // openSecret has Facebook list an encrypted chat with somebody, as its own page does for a new one, and tells the key it has there.
 func (e *Engine) openSecret(person int64) (key int64, err error) {
 	at := time.Now().UnixMilli()
-	_ = e.store.db.QueryRow(`SELECT activity FROM orbit_chats WHERE id = ? AND activity > 0`, person).Scan(&at)
+	_ = e.store.db.QueryRow(`SELECT activity FROM glassenger_chats WHERE id = ? AND activity > 0`, person).Scan(&at)
 	answer, err := e.once("the key of an encrypted chat", &socket.CreateWhatsAppThreadTask{
 		WAJID: person, OfflineThreadKey: methods.GenerateEpochID(), ThreadType: table.ENCRYPTED_OVER_WA_ONE_TO_ONE, FolderType: table.INBOX, BumpTimestampMS: at,
 	})
@@ -304,10 +304,10 @@ func (e *Engine) openSecret(person int64) (key int64, err error) {
 	e.writing.Lock()
 	defer e.writing.Unlock()
 	return key, e.store.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`INSERT INTO orbit_keys VALUES (?, ?) ON CONFLICT (fb_key) DO UPDATE SET chat = excluded.chat`, key, person); err != nil {
+		if _, err := tx.Exec(`INSERT INTO glassenger_keys VALUES (?, ?) ON CONFLICT (fb_key) DO UPDATE SET chat = excluded.chat`, key, person); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`UPDATE orbit_chats SET fb_key = ? WHERE id = ?`, key, person)
+		_, err := tx.Exec(`UPDATE glassenger_chats SET fb_key = ? WHERE id = ?`, key, person)
 		return err
 	})
 }
@@ -353,12 +353,12 @@ const (
 // Unread marks a chat as unread, until it is opened or something is said in it.
 func (e *Engine) Unread(chat string) error {
 	id := number(chat)
-	if err := e.here(id, `UPDATE orbit_chats SET unread_mark = activity, news = max(news, activity) WHERE id = ?`, id); err != nil {
+	if err := e.here(id, `UPDATE glassenger_chats SET unread_mark = activity, news = max(news, activity) WHERE id = ?`, id); err != nil {
 		return err
 	}
 	key, group, err := e.place(id)
 	var latest int64
-	_ = e.store.db.QueryRow(`SELECT min(c.activity, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id), c.activity)) FROM orbit_chats c WHERE c.id = ?`, id).Scan(&latest)
+	_ = e.store.db.QueryRow(`SELECT min(c.activity, coalesce((SELECT max(ts) FROM glassenger_messages WHERE chat = c.id), c.activity)) FROM glassenger_chats c WHERE c.id = ?`, id).Scan(&latest)
 	if err == nil {
 		_, err = e.once("marking as unread", &markUnreadTask{ThreadKey: key, Watermark: latest - 1, SyncGroup: group})
 	}
@@ -371,10 +371,10 @@ func (e *Engine) Unread(chat string) error {
 // unmark takes the mark away when a chat is opened, for Facebook as well.
 func (e *Engine) unmark(chat int64) {
 	var latest int64
-	if e.store.db.QueryRow(`SELECT activity FROM orbit_chats WHERE id = ? AND unread_mark > 0`, chat).Scan(&latest) != nil {
+	if e.store.db.QueryRow(`SELECT activity FROM glassenger_chats WHERE id = ? AND unread_mark > 0`, chat).Scan(&latest) != nil {
 		return
 	}
-	_ = e.here(chat, `UPDATE orbit_chats SET unread_mark = 0, read_to = max(read_to, news, activity) WHERE id = ?`, chat)
+	_ = e.here(chat, `UPDATE glassenger_chats SET unread_mark = 0, read_to = max(read_to, news, activity) WHERE id = ?`, chat)
 	kind, fbKey := e.store.chatType(chat)
 	go e.guard("reading", func() { e.tellSeen(chat, fbKey, latest, kind, nil) })
 }
@@ -383,14 +383,14 @@ func (e *Engine) unmark(chat int64) {
 func (e *Engine) Archive(chat string, away bool) error {
 	id := number(chat)
 	var before string
-	if err := e.store.db.QueryRow(`SELECT folder FROM orbit_chats WHERE id = ?`, id).Scan(&before); err != nil {
+	if err := e.store.db.QueryRow(`SELECT folder FROM glassenger_chats WHERE id = ?`, id).Scan(&before); err != nil {
 		return errors.New("There is no such chat any more")
 	}
 	folder := "inbox"
 	if away {
 		folder = "archived"
 	}
-	if err := e.here(id, `UPDATE orbit_chats SET folder = ?1, archived_at = CASE WHEN ?1 = 'archived' THEN activity ELSE archived_at END WHERE id = ?2`, folder, id); err != nil {
+	if err := e.here(id, `UPDATE glassenger_chats SET folder = ?1, archived_at = CASE WHEN ?1 = 'archived' THEN activity ELSE archived_at END WHERE id = ?2`, folder, id); err != nil {
 		return err
 	}
 	key, group, err := e.place(id)
@@ -405,11 +405,11 @@ func (e *Engine) Archive(chat string, away bool) error {
 		_, err = e.once("archiving", task)
 	}
 	if err != nil {
-		_ = e.here(id, `UPDATE orbit_chats SET folder = ? WHERE id = ?`, before, id)
+		_ = e.here(id, `UPDATE glassenger_chats SET folder = ? WHERE id = ?`, before, id)
 		return err
 	}
 	// The answer may name the folder that it was in before.
-	return e.here(id, `UPDATE orbit_chats SET folder = ? WHERE id = ?`, folder, id)
+	return e.here(id, `UPDATE glassenger_chats SET folder = ? WHERE id = ?`, folder, id)
 }
 
 // DeleteChat deletes a chat for oneself, at Facebook and on this phone. The others keep theirs.
@@ -439,7 +439,7 @@ func (e *Engine) DeleteChat(chat string) error {
 // forget deletes what was said in a chat, and tells which messages may have left files. Who is in it stays, for when somebody writes there again.
 func (s *archive) forget(chat int64) (gone []place, err error) {
 	err = s.write(func(tx *sql.Tx) error {
-		rows, err := tx.Query(`SELECT id FROM orbit_messages WHERE chat = ? AND (kind NOT IN (?, ?) OR thumb <> '' OR reply_url <> '')`, chat, kindText, kindInfo)
+		rows, err := tx.Query(`SELECT id FROM glassenger_messages WHERE chat = ? AND (kind NOT IN (?, ?) OR thumb <> '' OR reply_url <> '')`, chat, kindText, kindInfo)
 		if err != nil {
 			return err
 		}
@@ -450,16 +450,16 @@ func (s *archive) forget(chat int64) (gone []place, err error) {
 			}
 		}
 		_ = rows.Close()
-		if _, err := tx.Exec(`INSERT INTO orbit_gone SELECT ?1, max(coalesce((SELECT activity FROM orbit_chats WHERE id = ?1), 0), coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = ?1), 0), 1)
+		if _, err := tx.Exec(`INSERT INTO glassenger_gone SELECT ?1, max(coalesce((SELECT activity FROM glassenger_chats WHERE id = ?1), 0), coalesce((SELECT max(ts) FROM glassenger_messages WHERE chat = ?1), 0), 1)
 			ON CONFLICT (chat) DO UPDATE SET at = max(at, excluded.at)`, chat); err != nil {
 			return err
 		}
 		for _, name := range []string{"messages", "media", "reactions", "reads", "delivered", "pins"} {
-			if _, err := tx.Exec(`DELETE FROM orbit_`+name+` WHERE chat = ?`, chat); err != nil {
+			if _, err := tx.Exec(`DELETE FROM glassenger_`+name+` WHERE chat = ?`, chat); err != nil {
 				return err
 			}
 		}
-		_, err = tx.Exec(`UPDATE orbit_chats SET activity = 0, snippet = '', pinned = 0, unread_mark = 0, archive_end = 1, folder = 'inbox', knocked = 0 WHERE id = ?`, chat)
+		_, err = tx.Exec(`UPDATE glassenger_chats SET activity = 0, snippet = '', pinned = 0, unread_mark = 0, archive_end = 1, folder = 'inbox', knocked = 0 WHERE id = ?`, chat)
 		return err
 	})
 	return gone, err
@@ -468,10 +468,10 @@ func (s *archive) forget(chat int64) (gone []place, err error) {
 // isGone tells whether a message is from before its chat was deleted here.
 func isGone(tx *sql.Tx, m message) bool {
 	var at int64
-	if tx.QueryRow(`SELECT at FROM orbit_gone WHERE chat = ?`, m.Chat).Scan(&at) == nil && m.TS <= at {
+	if tx.QueryRow(`SELECT at FROM glassenger_gone WHERE chat = ?`, m.Chat).Scan(&at) == nil && m.TS <= at {
 		return true
 	}
-	return tx.QueryRow(`SELECT at FROM orbit_changes WHERE chat = ? AND id = ? AND sender = 0`, m.Chat, m.ID).Scan(&at) == nil // see DeleteForMe
+	return tx.QueryRow(`SELECT at FROM glassenger_changes WHERE chat = ? AND id = ? AND sender = 0`, m.Chat, m.ID).Scan(&at) == nil // see DeleteForMe
 }
 
 // MuteUntil turns the notifications and calls of a chat off until a moment, for ever with -1, or on again with 0. In Messenger as well.
@@ -486,7 +486,7 @@ func (e *Engine) MuteUntil(chat string, until int64) error {
 		&socket.MuteCallsFromThreadTask{ThreadKey: key, MuteCallsExpireTimeMS: until, RequestID: uuid.NewString(), SyncGroup: group}); err != nil {
 		return err
 	}
-	return e.here(id, `UPDATE orbit_chats SET muted = ?1, muted_calls = ?1 WHERE id = ?2`, until, id)
+	return e.here(id, `UPDATE glassenger_chats SET muted = ?1, muted_calls = ?1 WHERE id = ?2`, until, id)
 }
 
 // MuteCalls keeps only the calls of a chat from ringing, for ever, or lets them ring again. In Messenger as well.
@@ -503,7 +503,7 @@ func (e *Engine) MuteCalls(chat string, on bool) error {
 	if _, err = e.once("muting calls", &socket.MuteCallsFromThreadTask{ThreadKey: key, MuteCallsExpireTimeMS: until, RequestID: uuid.NewString(), SyncGroup: group}); err != nil {
 		return err
 	}
-	return e.here(id, `UPDATE orbit_chats SET muted_calls = ? WHERE id = ?`, until, id)
+	return e.here(id, `UPDATE glassenger_chats SET muted_calls = ? WHERE id = ?`, until, id)
 }
 
 // MuteNames keeps quiet about being named in a muted chat, or tells of it again. Messenger's own page has no way that is known here to say
@@ -513,7 +513,7 @@ func (e *Engine) MuteNames(chat string, on bool) error {
 	if on {
 		here = 1
 	}
-	return e.here(id, `UPDATE orbit_chats SET names_muted = ? WHERE id = ?`, here, id)
+	return e.here(id, `UPDATE glassenger_chats SET names_muted = ? WHERE id = ?`, here, id)
 }
 
 // Block keeps somebody from writing and calling, or lets them again.
@@ -535,5 +535,5 @@ func (e *Engine) Block(person string, on bool) error {
 			return errors.New("Messenger refused")
 		}
 	}
-	return e.here(id, `INSERT INTO orbit_people (id, blocked) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET blocked = ?2`, id, on)
+	return e.here(id, `INSERT INTO glassenger_people (id, blocked) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET blocked = ?2`, id, on)
 }

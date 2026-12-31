@@ -49,13 +49,13 @@ func (e *Engine) addGroup(id int64, name string, since time.Time, members []int6
 	defer e.writing.Unlock()
 	err := e.store.write(func(tx *sql.Tx) error {
 		var activity int64
-		if err := tx.QueryRow(`SELECT activity FROM orbit_chats WHERE id = ?`, id).Scan(&activity); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRow(`SELECT activity FROM glassenger_chats WHERE id = ?`, id).Scan(&activity); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		} else if activity > 0 {
 			return nil
 		}
 		at := max(since.UnixMilli(), 1)
-		if _, err := tx.Exec(`INSERT INTO orbit_chats (id, type, name, folder, activity, read_to) VALUES (?1, 16, ?2, 'inbox', ?3, ?3)
+		if _, err := tx.Exec(`INSERT INTO glassenger_chats (id, type, name, folder, activity, read_to) VALUES (?1, 16, ?2, 'inbox', ?3, ?3)
 			ON CONFLICT (id) DO UPDATE SET type = 16, name = CASE WHEN name = '' THEN excluded.name ELSE name END, activity = excluded.activity, read_to = excluded.read_to`, id, name, at); err != nil {
 			return err
 		}
@@ -63,7 +63,7 @@ func (e *Engine) addGroup(id int64, name string, since time.Time, members []int6
 			if person == 0 {
 				continue
 			}
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO orbit_members (chat, person) VALUES (?, ?)`, id, person); err != nil {
+			if _, err := tx.Exec(`INSERT OR IGNORE INTO glassenger_members (chat, person) VALUES (?, ?)`, id, person); err != nil {
 				return err
 			}
 		}
@@ -106,7 +106,7 @@ func (e *Engine) Nickname(chat, person, name string) error {
 		return errors.New("The nickname was not changed")
 	}
 	e.writing.Lock()
-	_, err = e.store.db.Exec(`INSERT INTO orbit_members (chat, person, nick) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET nick = excluded.nick`, id, who, name)
+	_, err = e.store.db.Exec(`INSERT INTO glassenger_members (chat, person, nick) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET nick = excluded.nick`, id, who, name)
 	e.writing.Unlock()
 	if err != nil {
 		return err

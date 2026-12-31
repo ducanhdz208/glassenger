@@ -34,7 +34,7 @@ func search(t *testing.T, e *Engine, words, chat, from, kind string, since, unti
 
 func indexed(t *testing.T, e *Engine) (count int) {
 	t.Helper()
-	if err := e.store.db.QueryRow(`SELECT count(*) FROM orbit_words`).Scan(&count); err != nil {
+	if err := e.store.db.QueryRow(`SELECT count(*) FROM glassenger_words`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
 	return count
@@ -58,7 +58,7 @@ func TestTheSearchFollowsWhatBecomesOfAMessage(t *testing.T) {
 			put1(t, e, mai, "once", mai, 4000, kindOnce, "duc secret")
 			put1(t, e, mai, "locked", mai, 5000, kindLocked, "duc locked")
 			put1(t, e, mai, "seen", mai, 6000, kindPhoto, "duc once only")
-			if _, err := e.store.db.Exec(`UPDATE orbit_messages SET once = 1 WHERE id = 'seen'`); err != nil {
+			if _, err := e.store.db.Exec(`UPDATE glassenger_messages SET once = 1 WHERE id = 'seen'`); err != nil {
 				t.Fatal(err)
 			}
 			e.indexed.Store(whole)
@@ -69,7 +69,7 @@ func TestTheSearchFollowsWhatBecomesOfAMessage(t *testing.T) {
 				}
 			}
 			is("DUC", "b a ")
-			if _, err := e.store.db.Exec(`UPDATE orbit_messages SET text = 'Huế', ts = 9000 WHERE id = 'a'`); err != nil {
+			if _, err := e.store.db.Exec(`UPDATE glassenger_messages SET text = 'Huế', ts = 9000 WHERE id = 'a'`); err != nil {
 				t.Fatal(err)
 			}
 			is("duc", "b ")
@@ -86,14 +86,14 @@ func TestTheSearchFollowsWhatBecomesOfAMessage(t *testing.T) {
 			is("duc", "")
 			// Gone by itself: not told any more, even before it is swept away.
 			put1(t, e, mai, "d", mai, 7000, kindText, "duc soon gone")
-			if _, err := e.store.db.Exec(`UPDATE orbit_messages SET expires = 1 WHERE id = 'd'`); err != nil {
+			if _, err := e.store.db.Exec(`UPDATE glassenger_messages SET expires = 1 WHERE id = 'd'`); err != nil {
 				t.Fatal(err)
 			}
 			is("duc", "")
 			if e.Depth("200", "d") != 0 || e.Depth("200", "c") != 5 {
 				t.Error("depth", e.Depth("200", "d"), e.Depth("200", "c"))
 			}
-			if _, err := e.store.db.Exec(`DELETE FROM orbit_messages WHERE id = 'd'`); err != nil {
+			if _, err := e.store.db.Exec(`DELETE FROM glassenger_messages WHERE id = 'd'`); err != nil {
 				t.Fatal(err)
 			}
 			if n := indexed(t, e); n != 1 {
@@ -153,7 +153,7 @@ func TestASearchCanLeaveThingsOut(t *testing.T) {
 // What an earlier version wrote gets its words in the background, in steps, and can be searched all the while.
 func TestTheWordsOfAnEarlierVersionAreAdded(t *testing.T) {
 	dir := t.TempDir()
-	db, err := sql.Open("sqlite3", filepath.Join(dir, "orbit.db"))
+	db, err := sql.Open("sqlite3", filepath.Join(dir, "glassenger.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,10 +171,10 @@ func TestTheWordsOfAnEarlierVersionAreAdded(t *testing.T) {
 	}
 	forever := time.Now().Add(time.Hour).UnixMilli()
 	if _, err = db.Exec(manageSchema+extras+`
-		INSERT INTO orbit_chats (id, type, folder, activity, muted) VALUES (200, 1, 'inbox', 5000, -1), (300, 1, 'inbox', 4000, ?1), (901, 1, 'pending', 3000, 0);
-		INSERT INTO orbit_people (id, name) VALUES (200, 'Mai Pham'), (300, 'Tuan Le');
-		WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 1199) INSERT INTO orbit_messages (chat, id, sender, ts, kind, text) SELECT 200, 'm' || i, 200, i, 'Text', 'số ' || i FROM n;
-		INSERT INTO orbit_notes VALUES ('self', '100'), ('tidied', '1');`, forever); err != nil {
+		INSERT INTO glassenger_chats (id, type, folder, activity, muted) VALUES (200, 1, 'inbox', 5000, -1), (300, 1, 'inbox', 4000, ?1), (901, 1, 'pending', 3000, 0);
+		INSERT INTO glassenger_people (id, name) VALUES (200, 'Mai Pham'), (300, 'Tuan Le');
+		WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 1199) INSERT INTO glassenger_messages (chat, id, sender, ts, kind, text) SELECT 200, 'm' || i, 200, i, 'Text', 'số ' || i FROM n;
+		INSERT INTO glassenger_notes VALUES ('self', '100'), ('tidied', '1');`, forever); err != nil {
 		t.Fatal(err)
 	}
 	_ = db.Close()
@@ -366,7 +366,7 @@ func TestCallsAndNamesAreMutedAlone(t *testing.T) {
 	}
 	row(0, -1, -1)
 	is(false, true, false, 0)
-	if _, err := e.store.db.Exec(`UPDATE orbit_chats SET names_muted = 0 WHERE id = 900`); err != nil {
+	if _, err := e.store.db.Exec(`UPDATE glassenger_chats SET names_muted = 0 WHERE id = 900`); err != nil {
 		t.Fatal(err)
 	}
 	is(false, true, true, 0)
@@ -377,14 +377,14 @@ func TestCallsAndNamesAreMutedAlone(t *testing.T) {
 func TestAGroupWithoutAPictureIsNotAskedForAgain(t *testing.T) {
 	e := open(t)
 	fill(e)
-	if _, err := e.store.db.Exec(`UPDATE orbit_chats SET detour = ?, picture = '' WHERE id = 900`, detourPath+"?x=1"); err != nil {
+	if _, err := e.store.db.Exec(`UPDATE glassenger_chats SET detour = ?, picture = '' WHERE id = 900`, detourPath+"?x=1"); err != nil {
 		t.Fatal(err)
 	}
-	if e.store.detourOf("orbit_chats", 900) == "" || len(e.store.groupsWithoutPicture()) != 1 {
+	if e.store.detourOf("glassenger_chats", 900) == "" || len(e.store.groupsWithoutPicture()) != 1 {
 		t.Fatal("it is worth a try")
 	}
 	e.noPictureThere(900)
-	if e.store.detourOf("orbit_chats", 900) != "" || len(e.store.groupsWithoutPicture()) != 0 {
+	if e.store.detourOf("glassenger_chats", 900) != "" || len(e.store.groupsWithoutPicture()) != 0 {
 		t.Error("Facebook has answered")
 	}
 	// The same news as at every start change nothing about that; a picture that was set anew does.
@@ -426,7 +426,7 @@ func TestANicknameFindsTheKeyByItself(t *testing.T) {
 	}
 	// Who asks to be let in is not let in by the way.
 	_ = e.store.putMessage(message{Chat: mai, ID: "2", Sender: mai, TS: 5, Kind: kindText, Text: "hi"}, table.ENCRYPTED_OVER_WA_ONE_TO_ONE)
-	if _, err = e.store.db.Exec(`UPDATE orbit_chats SET folder = 'pending' WHERE id = 200`); err != nil {
+	if _, err = e.store.db.Exec(`UPDATE glassenger_chats SET folder = 'pending' WHERE id = 200`); err != nil {
 		t.Fatal(err)
 	}
 	asked = nil
@@ -441,7 +441,7 @@ func TestWhoHidesDoesNotSeeOthers(t *testing.T) {
 	fill(e)
 	at := time.Now().Add(-time.Hour).UnixMilli()
 	e.lastSeen(map[int64]int64{mai: at})
-	if _, err := e.store.db.Exec(`INSERT INTO orbit_tray (person, rank, note, at) VALUES (200, 1, '', 0); UPDATE orbit_chats SET folder = 'pending' WHERE id = 200`); err != nil {
+	if _, err := e.store.db.Exec(`INSERT INTO glassenger_tray (person, rank, note, at) VALUES (200, 1, '', 0); UPDATE glassenger_chats SET folder = 'pending' WHERE id = 200`); err != nil {
 		t.Fatal(err)
 	}
 	seen := func() (all []int64) {
@@ -576,7 +576,7 @@ func TestACallInAGroupIsNotedOnce(t *testing.T) {
 	if len(list) != 2 || list[1].Text != "Video call\n1:00" || list[1].TS != began.UnixMilli() {
 		t.Errorf("%+v", list)
 	}
-	if _, err := e.store.db.Exec(`UPDATE orbit_chats SET muted_calls = -1 WHERE id = 950`); err != nil {
+	if _, err := e.store.db.Exec(`UPDATE glassenger_chats SET muted_calls = -1 WHERE id = 950`); err != nil {
 		t.Fatal(err)
 	}
 	e.takeCall(&events.FBCallEvent{ID: "9", Chat: group, Actor: waTypes.JID{User: "200", Server: waTypes.MessengerServer}, Timestamp: time.Now(), CallType: "voice", EventType: "started"})
@@ -593,11 +593,11 @@ func TestOnlyWhatCanBeFetchedAgainIsCleared(t *testing.T) {
 		if err := e.store.putMessage(m, table.ONE_TO_ONE); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := e.store.db.Exec(`UPDATE orbit_messages SET once = ? WHERE id = ?`, once, id); err != nil {
+		if _, err := e.store.db.Exec(`UPDATE glassenger_messages SET once = ? WHERE id = ?`, once, id); err != nil {
 			t.Fatal(err)
 		}
 		if sealed {
-			if _, err := e.store.db.Exec(`INSERT INTO orbit_media VALUES (200, ?, '{}')`, id); err != nil {
+			if _, err := e.store.db.Exec(`INSERT INTO glassenger_media VALUES (200, ?, '{}')`, id); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -608,11 +608,11 @@ func TestOnlyWhatCanBeFetchedAgainIsCleared(t *testing.T) {
 		}
 	}
 	add("open", kindPhoto, "https://x/a.jpg", stateSent, 0, false)
-	add("sealed", kindVideo, "orbit:sealed", stateSent, 0, true)
-	add("mine", kindPhoto, "orbit:mine", stateSent, 0, false) // Facebook has not said where it is
-	add("sending", kindPhoto, "orbit:sending", stateSending, 0, true)
-	add("failed", kindPhoto, "orbit:failed", stateFailed, 0, true)
-	add("once", kindPhoto, "orbit:once", stateSent, 1, true)
+	add("sealed", kindVideo, "glassenger:sealed", stateSent, 0, true)
+	add("mine", kindPhoto, "glassenger:mine", stateSent, 0, false) // Facebook has not said where it is
+	add("sending", kindPhoto, "glassenger:sending", stateSending, 0, true)
+	add("failed", kindPhoto, "glassenger:failed", stateFailed, 0, true)
+	add("once", kindPhoto, "glassenger:once", stateSent, 1, true)
 	stray := e.pictureFile("200", "nobody")
 	if err := e.keepPicture(stray, []byte("12")); err != nil {
 		t.Fatal(err)

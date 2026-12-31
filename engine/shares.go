@@ -195,19 +195,19 @@ func (e *Engine) lookAgain(chat int64) {
 	}
 	var at int64
 	// Answers to notes and stories were stored up to 1.2.0 as empty cards, or with the number of the story as if it were a message.
-	const empty = `SELECT max(ts) FROM orbit_messages WHERE chat = ? AND (kind = 'Link' AND text = '' OR kind = 'Sticker' OR about = '' AND reply_id <> '' AND reply_id NOT LIKE 'mid.%') AND id LIKE 'mid.%'`
+	const empty = `SELECT max(ts) FROM glassenger_messages WHERE chat = ? AND (kind = 'Link' AND text = '' OR kind = 'Sticker' OR about = '' AND reply_id <> '' AND reply_id NOT LIKE 'mid.%') AND id LIKE 'mid.%'`
 	looked := "looked again " + strconv.FormatInt(chat, 10)
 	if e.store.note(looked) != "" || e.store.db.QueryRow(empty, chat).Scan(&at) != nil || at == 0 {
 		return
 	}
 	thread := chat
 	if kind, _ := e.store.chatType(chat); kind.IsWhatsApp() {
-		_ = e.store.db.QueryRow(`SELECT open_id FROM orbit_chats WHERE id = ?`, chat).Scan(&thread)
+		_ = e.store.db.QueryRow(`SELECT open_id FROM glassenger_chats WHERE id = ?`, chat).Scan(&thread)
 	}
 	var task socket.Task = &socket.CreateThreadTask{ThreadFBID: thread, SyncGroup: 1} // gives the latest ones
 	var next string
 	var nextAt int64
-	if e.store.db.QueryRow(`SELECT id, ts FROM orbit_messages WHERE chat = ? AND ts > ? AND id LIKE 'mid.%' ORDER BY ts LIMIT 1`, chat, at).Scan(&next, &nextAt) == nil {
+	if e.store.db.QueryRow(`SELECT id, ts FROM glassenger_messages WHERE chat = ? AND ts > ? AND id LIKE 'mid.%' ORDER BY ts LIMIT 1`, chat, at).Scan(&next, &nextAt) == nil {
 		task = &socket.FetchMessagesTask{ThreadKey: thread, ReferenceTimestampMs: nextAt, ReferenceMessageId: next, SyncGroup: 1, Cursor: client.GetCursor(1)}
 	}
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)

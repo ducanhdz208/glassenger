@@ -79,19 +79,19 @@ func (a *applier) foundGroup(r *table.LSInsertSearchResult) (Found, bool) {
 		return Found{}, false
 	}
 	id := key
-	if err := a.tx.QueryRow(`SELECT chat FROM orbit_keys WHERE fb_key = ?`, key).Scan(&id); err != nil && err != sql.ErrNoRows {
+	if err := a.tx.QueryRow(`SELECT chat FROM glassenger_keys WHERE fb_key = ?`, key).Scan(&id); err != nil && err != sql.ErrNoRows {
 		a.err = err
 	}
 	var there bool
 	if a.err == nil {
-		a.err = a.tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_chats WHERE id = ? AND type IN (2, 16))`, id).Scan(&there)
+		a.err = a.tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM glassenger_chats WHERE id = ? AND type IN (2, 16))`, id).Scan(&there)
 	}
 	picture, detour := sorted(r.ProfilePicUrl, r.SecondaryProfilePicUrl)
 	if !there {
 		if r.ThreadType != table.GROUP_THREAD || !r.CanViewerMessage {
 			return Found{}, false
 		}
-		a.run(`INSERT INTO orbit_chats (id, type, name, picture, detour, folder) VALUES (?, ?, ?, ?, ?, 'inbox') ON CONFLICT (id) DO NOTHING`,
+		a.run(`INSERT INTO glassenger_chats (id, type, name, picture, detour, folder) VALUES (?, ?, ?, ?, ?, 'inbox') ON CONFLICT (id) DO NOTHING`,
 			id, int64(table.GROUP_THREAD), r.DisplayName, picture, detour)
 	}
 	return Found{ID: strconv.FormatInt(id, 10), Name: r.DisplayName, Picture: picture, About: r.ContextLine, Group: true}, a.err == nil
@@ -103,7 +103,7 @@ func (e *Engine) Meet(person string) error {
 	id := number(person)
 	if kind, _ := e.store.chatType(id); kind != table.UNKNOWN_THREAD_TYPE {
 		var silent bool // a group that a search has found, of which nothing else is known yet
-		_ = e.store.db.QueryRow(`SELECT activity = 0 FROM orbit_chats WHERE id = ?`, id).Scan(&silent)
+		_ = e.store.db.QueryRow(`SELECT activity = 0 FROM glassenger_chats WHERE id = ?`, id).Scan(&silent)
 		if kind == table.GROUP_THREAD && silent {
 			_, err := e.once("a group that was found", &socket.CreateThreadTask{ThreadFBID: id, SyncGroup: 1})
 			return err
@@ -158,14 +158,14 @@ func (e *Engine) CreateGroup(people, name string) (string, error) {
 		if err := ensureChat(tx, id, table.GROUP_THREAD); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`DELETE FROM orbit_chats WHERE id = ?`, own); err != nil {
+		if _, err := tx.Exec(`DELETE FROM glassenger_chats WHERE id = ?`, own); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE orbit_chats SET activity = max(activity, ?1), read_to = max(read_to, ?1) WHERE id = ?2`, time.Now().UnixMilli(), id); err != nil {
+		if _, err := tx.Exec(`UPDATE glassenger_chats SET activity = max(activity, ?1), read_to = max(read_to, ?1) WHERE id = ?2`, time.Now().UnixMilli(), id); err != nil {
 			return err
 		}
 		for _, person := range append(members, e.store.self.Load()) {
-			if _, err := tx.Exec(`INSERT INTO orbit_members (chat, person, admin) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO NOTHING`, id, person, person == e.store.self.Load()); err != nil {
+			if _, err := tx.Exec(`INSERT INTO glassenger_members (chat, person, admin) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO NOTHING`, id, person, person == e.store.self.Load()); err != nil {
 				return err
 			}
 		}
@@ -215,7 +215,7 @@ func (e *Engine) Rename(chat, name string) error {
 	} else if _, err := e.once("naming a group", &socket.RenameThreadTask{ThreadKey: id, ThreadName: name, SyncGroup: 1}); err != nil {
 		return err
 	}
-	return e.here(id, `UPDATE orbit_chats SET name = ? WHERE id = ?`, name, id)
+	return e.here(id, `UPDATE glassenger_chats SET name = ? WHERE id = ?`, name, id)
 }
 
 // GroupPicture gives a group another picture, a JPEG file.
@@ -252,7 +252,7 @@ func (e *Engine) GroupPicture(chat, file string) error {
 	if e.keepPicture(own, data) != nil {
 		return nil
 	}
-	return e.here(id, `UPDATE orbit_chats SET picture = ? WHERE id = ?`, "file://"+own, id)
+	return e.here(id, `UPDATE glassenger_chats SET picture = ? WHERE id = ?`, "file://"+own, id)
 }
 
 // AddPeople brings people into a group. Their IDs are separated by spaces.
@@ -276,7 +276,7 @@ func (e *Engine) AddPeople(chat, people string) error {
 		return err
 	}
 	for _, person := range members {
-		if err := e.here(id, `INSERT INTO orbit_members (chat, person) VALUES (?, ?) ON CONFLICT (chat, person) DO NOTHING`, id, person); err != nil {
+		if err := e.here(id, `INSERT INTO glassenger_members (chat, person) VALUES (?, ?) ON CONFLICT (chat, person) DO NOTHING`, id, person); err != nil {
 			return err
 		}
 	}
@@ -310,11 +310,11 @@ func (e *Engine) RemovePerson(chat, person string) error {
 		return err
 	}
 	if self {
-		if err = e.here(id, `UPDATE orbit_chats SET left_at = ? WHERE id = ?`, time.Now().UnixMilli(), id); err != nil {
+		if err = e.here(id, `UPDATE glassenger_chats SET left_at = ? WHERE id = ?`, time.Now().UnixMilli(), id); err != nil {
 			return err
 		}
 	}
-	return e.here(id, `DELETE FROM orbit_members WHERE chat = ? AND person = ?`, id, who)
+	return e.here(id, `DELETE FROM glassenger_members WHERE chat = ? AND person = ?`, id, who)
 }
 
 // Leave takes the person out of a group.
@@ -343,7 +343,7 @@ func (e *Engine) MakeAdmin(chat, person string, on bool) error {
 			return err
 		}
 	}
-	return e.here(id, `UPDATE orbit_members SET admin = ? WHERE chat = ? AND person = ?`, on, id, who)
+	return e.here(id, `UPDATE glassenger_members SET admin = ? WHERE chat = ? AND person = ?`, on, id, who)
 }
 
 func (e *Engine) changeSecretGroup(chat int64, people []int64, change whatsmeow.ParticipantChange) error {
@@ -403,17 +403,17 @@ func keepGroup(tx *sql.Tx, chat int64, people []waTypes.GroupParticipant) error 
 	if len(people) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(`UPDATE orbit_members SET admin = -1 WHERE chat = ?`, chat); err != nil {
+	if _, err := tx.Exec(`UPDATE glassenger_members SET admin = -1 WHERE chat = ?`, chat); err != nil {
 		return err
 	}
 	for _, p := range people {
 		if id := number(p.JID.User); id != 0 {
-			if _, err := tx.Exec(`INSERT INTO orbit_members (chat, person, admin) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET admin = excluded.admin`, chat, id, p.IsAdmin || p.IsSuperAdmin); err != nil {
+			if _, err := tx.Exec(`INSERT INTO glassenger_members (chat, person, admin) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET admin = excluded.admin`, chat, id, p.IsAdmin || p.IsSuperAdmin); err != nil {
 				return err
 			}
 		}
 	}
-	_, err := tx.Exec(`DELETE FROM orbit_members WHERE chat = ? AND admin = -1`, chat)
+	_, err := tx.Exec(`DELETE FROM glassenger_members WHERE chat = ? AND admin = -1`, chat)
 	return err
 }
 
@@ -440,25 +440,25 @@ func changeGroup(tx *sql.Tx, self, chat int64, news *events.GroupInfo) (err erro
 		}
 	}
 	if news.Name != nil && news.Name.Name != "" {
-		run(`UPDATE orbit_chats SET name = ? WHERE id = ?`, news.Name.Name, chat)
+		run(`UPDATE glassenger_chats SET name = ? WHERE id = ?`, news.Name.Name, chat)
 	}
 	for _, who := range news.Join {
-		run(`INSERT INTO orbit_members (chat, person) VALUES (?, ?) ON CONFLICT (chat, person) DO NOTHING`, chat, number(who.User))
+		run(`INSERT INTO glassenger_members (chat, person) VALUES (?, ?) ON CONFLICT (chat, person) DO NOTHING`, chat, number(who.User))
 		if number(who.User) == self {
-			run(`UPDATE orbit_chats SET left_at = 0 WHERE id = ?`, chat)
+			run(`UPDATE glassenger_chats SET left_at = 0 WHERE id = ?`, chat)
 		}
 	}
 	for _, who := range news.Leave {
-		run(`DELETE FROM orbit_members WHERE chat = ? AND person = ?`, chat, number(who.User))
+		run(`DELETE FROM glassenger_members WHERE chat = ? AND person = ?`, chat, number(who.User))
 		if number(who.User) == self {
-			run(`UPDATE orbit_chats SET left_at = ? WHERE id = ?`, news.Timestamp.UnixMilli(), chat)
+			run(`UPDATE glassenger_chats SET left_at = ? WHERE id = ?`, news.Timestamp.UnixMilli(), chat)
 		}
 	}
 	for _, who := range news.Promote {
-		run(`UPDATE orbit_members SET admin = 1 WHERE chat = ? AND person = ?`, chat, number(who.User))
+		run(`UPDATE glassenger_members SET admin = 1 WHERE chat = ? AND person = ?`, chat, number(who.User))
 	}
 	for _, who := range news.Demote {
-		run(`UPDATE orbit_members SET admin = 0 WHERE chat = ? AND person = ?`, chat, number(who.User))
+		run(`UPDATE glassenger_members SET admin = 0 WHERE chat = ? AND person = ?`, chat, number(who.User))
 	}
 	return
 }

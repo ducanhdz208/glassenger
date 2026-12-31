@@ -235,7 +235,7 @@ func (s *archive) keepThemes(list []Theme, whole bool) error {
 	now := time.Now().UnixMilli()
 	return s.write(func(tx *sql.Tx) error {
 		if whole {
-			if _, err := tx.Exec(`UPDATE orbit_themes SET rank = -1`); err != nil {
+			if _, err := tx.Exec(`UPDATE glassenger_themes SET rank = -1`); err != nil {
 				return err
 			}
 		}
@@ -244,7 +244,7 @@ func (s *archive) keepThemes(list []Theme, whole bool) error {
 			if !whole {
 				rank = -1
 			}
-			if _, err := tx.Exec(`INSERT INTO orbit_themes (id, data, rank, asked) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
+			if _, err := tx.Exec(`INSERT INTO glassenger_themes (id, data, rank, asked) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
 				data = excluded.data, asked = excluded.asked, rank = CASE WHEN excluded.rank < 0 THEN rank ELSE excluded.rank END`, number(t.ID), toJSON(t), rank, now); err != nil {
 				return err
 			}
@@ -255,14 +255,14 @@ func (s *archive) keepThemes(list []Theme, whole bool) error {
 
 func (s *archive) theme(id int64) (t Theme, asked int64, known bool) {
 	var data string
-	if s.db.QueryRow(`SELECT data, asked FROM orbit_themes WHERE id = ?`, id).Scan(&data, &asked) != nil || data == "" {
+	if s.db.QueryRow(`SELECT data, asked FROM glassenger_themes WHERE id = ?`, id).Scan(&data, &asked) != nil || data == "" {
 		return t, asked, false
 	}
 	return t, asked, json.Unmarshal([]byte(data), &t) == nil
 }
 
 func (s *archive) themes() ([]Theme, error) {
-	rows, err := s.db.Query(`SELECT data, rank >= 0 FROM orbit_themes WHERE data <> '' ORDER BY rank < 0, rank, id`)
+	rows, err := s.db.Query(`SELECT data, rank >= 0 FROM glassenger_themes WHERE data <> '' ORDER BY rank < 0, rank, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +286,7 @@ func (s *archive) themes() ([]Theme, error) {
 
 // wear notes the theme of a chat, unless somebody who knows better has told another one.
 func (a *applier) wear(chat, theme, by int64) {
-	a.run(`UPDATE orbit_chats SET theme = ?1, theme_by = ?2 WHERE id = ?3 AND theme_by <= ?2`, theme, by, chat)
+	a.run(`UPDATE glassenger_chats SET theme = ?1, theme_by = ?2 WHERE id = ?3 AND theme_by <= ?2`, theme, by, chat)
 }
 
 // themes reads who has just changed what. Encrypted chats are named by the key that they have in Facebook's own list, see chat.
@@ -294,7 +294,7 @@ func (a *applier) themes(news *table.LSTable) {
 	for _, t := range news.LSUpdateThreadTheme { // somebody has just chosen it: the chat, the theme and its colour
 		id := a.chat(t.ThreadKey)
 		a.wear(id, t.Unknown1, toldByItself)
-		a.run(`UPDATE orbit_chats SET theme_color = ? WHERE id = ?`, t.Unknown2&0xFFFFFFFF, id)
+		a.run(`UPDATE glassenger_chats SET theme_color = ? WHERE id = ?`, t.Unknown2&0xFFFFFFFF, id)
 	}
 	for _, l := range news.LSCreateOpenToE2EEThreadLink {
 		a.inherit(l.ArmadilloThreadID, l.OpenThreadID, toldByOldOne)
@@ -304,7 +304,7 @@ func (a *applier) themes(news *table.LSTable) {
 // inherit gives a chat the theme that was told of the same chat under another number.
 func (a *applier) inherit(chat, from, by int64) {
 	if chat != from {
-		a.run(`UPDATE orbit_chats SET theme = o.theme, theme_by = ?3 FROM (SELECT theme FROM orbit_chats WHERE id = ?2 AND theme <> 0) o WHERE orbit_chats.id = ?1 AND orbit_chats.theme_by < ?3`, chat, from, by)
+		a.run(`UPDATE glassenger_chats SET theme = o.theme, theme_by = ?3 FROM (SELECT theme FROM glassenger_chats WHERE id = ?2 AND theme <> 0) o WHERE glassenger_chats.id = ?1 AND glassenger_chats.theme_by < ?3`, chat, from, by)
 	}
 }
 
@@ -357,7 +357,7 @@ func (e *Engine) fetchThemes(ctx context.Context, client *messagix.Client, theme
 // fetchTheme asks for a single one. The caller holds the desk.
 func (e *Engine) fetchTheme(ctx context.Context, client *messagix.Client, id int64) error {
 	e.writing.Lock()
-	_, err := e.store.db.Exec(`INSERT INTO orbit_themes (id, asked) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET asked = ?2`, id, time.Now().UnixMilli())
+	_, err := e.store.db.Exec(`INSERT INTO glassenger_themes (id, asked) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET asked = ?2`, id, time.Now().UnixMilli())
 	e.writing.Unlock()
 	if err != nil {
 		return err
@@ -365,7 +365,7 @@ func (e *Engine) fetchTheme(ctx context.Context, client *messagix.Client, id int
 	t, err := askTheme(ctx, client, id)
 	if err != nil {
 		if exhttp.IsNetworkError(err) {
-			_, _ = e.store.db.Exec(`UPDATE orbit_themes SET asked = 0 WHERE id = ?`, id)
+			_, _ = e.store.db.Exec(`UPDATE glassenger_themes SET asked = 0 WHERE id = ?`, id)
 		}
 		e.log.Err(err).Msg("Could not ask for a theme")
 		return err
@@ -391,8 +391,8 @@ func (e *Engine) themesAtOnce(ctx context.Context, client *messagix.Client) {
 	case <-time.After(6 * time.Second): // the chats come first
 	}
 	var unknown int
-	_ = e.store.db.QueryRow(`SELECT count(DISTINCT theme) FROM orbit_chats WHERE theme NOT IN (0, ?) AND activity > 0
-		AND theme NOT IN (SELECT id FROM orbit_themes WHERE data <> '')`, classicTheme).Scan(&unknown)
+	_ = e.store.db.QueryRow(`SELECT count(DISTINCT theme) FROM glassenger_chats WHERE theme NOT IN (0, ?) AND activity > 0
+		AND theme NOT IN (SELECT id FROM glassenger_themes WHERE data <> '')`, classicTheme).Scan(&unknown)
 	e.tidyThemes()
 	if unknown == 0 || e.isAway() {
 		return
@@ -404,7 +404,7 @@ func (e *Engine) themesAtOnce(ctx context.Context, client *messagix.Client) {
 func (e *Engine) themeCensus() string {
 	var all, own, lent, special, known int
 	_ = e.store.db.QueryRow(`SELECT count(*), count(*) FILTER (WHERE theme_by = 2), count(*) FILTER (WHERE theme_by = 1), count(*) FILTER (WHERE theme NOT IN (0, ?1)),
-		count(*) FILTER (WHERE theme NOT IN (0, ?1) AND theme IN (SELECT id FROM orbit_themes WHERE data <> '')) FROM orbit_chats WHERE activity > 0`, classicTheme).Scan(&all, &own, &lent, &special, &known)
+		count(*) FILTER (WHERE theme NOT IN (0, ?1) AND theme IN (SELECT id FROM glassenger_themes WHERE data <> '')) FROM glassenger_chats WHERE activity > 0`, classicTheme).Scan(&all, &own, &lent, &special, &known)
 	return fmt.Sprintf("themes: told for %d of %d chats and by an older chat for %d, %d are not the usual one, %d of these known", own, all, lent, special, known)
 }
 
@@ -441,7 +441,7 @@ func (e *Engine) LookAtTheme(chat string) {
 	defer cancel()
 	var theme, asked int64
 	read := func() error {
-		return e.store.db.QueryRow(`SELECT theme, theme_asked FROM orbit_chats WHERE id = ?`, id).Scan(&theme, &asked)
+		return e.store.db.QueryRow(`SELECT theme, theme_asked FROM glassenger_chats WHERE id = ?`, id).Scan(&theme, &asked)
 	}
 	if read() != nil {
 		return
@@ -450,7 +450,7 @@ func (e *Engine) LookAtTheme(chat string) {
 	// opens the chat, and so does Glassenger, once a day at most.
 	now := time.Now().UnixMilli()
 	if task := e.themeQuestion(id); task != nil && now-asked > themesEvery {
-		_, _ = e.store.db.Exec(`UPDATE orbit_chats SET theme_asked = ? WHERE id = ?`, now, id)
+		_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET theme_asked = ? WHERE id = ?`, now, id)
 		if news, err := client.ExecuteTasks(ctx, task); err != nil {
 			e.log.Err(err).Msg("Could not ask what theme a chat has")
 		} else {
@@ -469,7 +469,7 @@ func (e *Engine) LookAtTheme(chat string) {
 func (e *Engine) themeQuestion(chat int64) *socket.CreateThreadTask {
 	var kind table.ThreadType
 	var key, old, by int64
-	if e.store.db.QueryRow(`SELECT type, fb_key, open_id, theme_by FROM orbit_chats WHERE id = ?`, chat).Scan(&kind, &key, &old, &by) != nil || by >= toldByItself {
+	if e.store.db.QueryRow(`SELECT type, fb_key, open_id, theme_by FROM glassenger_chats WHERE id = ?`, chat).Scan(&kind, &key, &old, &by) != nil || by >= toldByItself {
 		return nil
 	}
 	switch {
@@ -553,7 +553,7 @@ func (e *Engine) tryOn(chat, theme int64) (settle func(agreed bool), err error) 
 	put := func(theme, by int64, only string, more ...any) error {
 		e.writing.Lock()
 		defer e.writing.Unlock()
-		_, err := e.store.db.Exec(`UPDATE orbit_chats SET theme = ?1, theme_by = ?2 WHERE id = ?3`+only, append([]any{theme, by, chat}, more...)...)
+		_, err := e.store.db.Exec(`UPDATE glassenger_chats SET theme = ?1, theme_by = ?2 WHERE id = ?3`+only, append([]any{theme, by, chat}, more...)...)
 		return err
 	}
 	e.themes.lock.Lock()
@@ -561,7 +561,7 @@ func (e *Engine) tryOn(chat, theme int64) (settle func(agreed bool), err error) 
 	change := e.themes.changes[chat]
 	if change == nil {
 		change = &themeChange{}
-		if err = e.store.db.QueryRow(`SELECT theme, theme_by FROM orbit_chats WHERE id = ?`, chat).Scan(&change.theme, &change.by); err != nil {
+		if err = e.store.db.QueryRow(`SELECT theme, theme_by FROM glassenger_chats WHERE id = ?`, chat).Scan(&change.theme, &change.by); err != nil {
 			return nil, errors.New("Unknown chat")
 		}
 		if e.themes.changes == nil {
@@ -681,7 +681,7 @@ func (e *Engine) tidyThemes() {
 	for _, file := range files {
 		theme, _, _ := strings.Cut(file.Name(), "-")
 		var worn int
-		if e.store.db.QueryRow(`SELECT count(*) FROM orbit_chats WHERE theme = ?`, number(theme)).Scan(&worn) == nil && worn == 0 {
+		if e.store.db.QueryRow(`SELECT count(*) FROM glassenger_chats WHERE theme = ?`, number(theme)).Scan(&worn) == nil && worn == 0 {
 			_ = os.Remove(filepath.Join(e.themeFolder(), file.Name()))
 		}
 	}

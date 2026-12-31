@@ -55,7 +55,7 @@ func TestSeveralPicturesInOneEncryptedMessage(t *testing.T) {
 		}},
 	}}}
 	e.takeSecret(revoke)
-	if list = messages(t, e, mai); len(list) != 1 || list[0].Kind != kindUnsent || kept(t, e, "orbit_media") != 0 {
+	if list = messages(t, e, mai); len(list) != 1 || list[0].Kind != kindUnsent || kept(t, e, "glassenger_media") != 0 {
 		t.Errorf("taken back, nothing stays: %+v", list)
 	}
 }

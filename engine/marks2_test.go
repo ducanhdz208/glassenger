@@ -41,7 +41,7 @@ func TestSomeMessagesOnlyRunOutOnceTheyAreSeen(t *testing.T) {
 	if list = messages(t, e, mai); list[0].Expires < begun+30_000 || list[0].Expires > begun+40_000 || list[1].Expires < begun+afterSeeing*1000 {
 		t.Fatalf("%+v", list)
 	}
-	_, _ = e.store.db.Exec(`UPDATE orbit_messages SET expires = 1 WHERE chat = ? AND id = '1'`, mai)
+	_, _ = e.store.db.Exec(`UPDATE glassenger_messages SET expires = 1 WHERE chat = ? AND id = '1'`, mai)
 	e.vanish()
 	// The backup still has it, and must not bring it back.
 	e.takeSecret(lasting("1", waMsgApplication.MessageApplication_EphemeralSetting_SEEN_BASED_WITH_TIMER, 30))

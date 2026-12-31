@@ -45,7 +45,7 @@ const (
 )
 
 const schema = `
-CREATE TABLE IF NOT EXISTS orbit_chats (
+CREATE TABLE IF NOT EXISTS glassenger_chats (
 	id INTEGER PRIMARY KEY,
 	fb_key INTEGER NOT NULL DEFAULT 0,
 	type INTEGER NOT NULL DEFAULT 0,
@@ -56,15 +56,15 @@ CREATE TABLE IF NOT EXISTS orbit_chats (
 	read_to INTEGER NOT NULL DEFAULT 0,
 	folder TEXT NOT NULL DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS orbit_keys (fb_key INTEGER PRIMARY KEY, chat INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS orbit_people (
+CREATE TABLE IF NOT EXISTS glassenger_keys (fb_key INTEGER PRIMARY KEY, chat INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS glassenger_people (
 	id INTEGER PRIMARY KEY,
 	name TEXT NOT NULL DEFAULT '',
 	first TEXT NOT NULL DEFAULT '',
 	picture TEXT NOT NULL DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS orbit_members (chat INTEGER NOT NULL, person INTEGER NOT NULL, PRIMARY KEY (chat, person));
-CREATE TABLE IF NOT EXISTS orbit_messages (
+CREATE TABLE IF NOT EXISTS glassenger_members (chat INTEGER NOT NULL, person INTEGER NOT NULL, PRIMARY KEY (chat, person));
+CREATE TABLE IF NOT EXISTS glassenger_messages (
 	chat INTEGER NOT NULL,
 	id TEXT NOT NULL,
 	sender INTEGER NOT NULL,
@@ -76,22 +76,22 @@ CREATE TABLE IF NOT EXISTS orbit_messages (
 	state INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (chat, id)
 );
-CREATE INDEX IF NOT EXISTS orbit_messages_by_time ON orbit_messages (chat, ts);
-CREATE INDEX IF NOT EXISTS orbit_messages_by_id ON orbit_messages (id);
-CREATE INDEX IF NOT EXISTS orbit_messages_by_otid ON orbit_messages (otid) WHERE otid <> '';
-CREATE TABLE IF NOT EXISTS orbit_media (chat INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (chat, id));
-CREATE TABLE IF NOT EXISTS orbit_reactions (chat INTEGER NOT NULL, id TEXT NOT NULL, person INTEGER NOT NULL, emoji TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (chat, id, person));
-CREATE INDEX IF NOT EXISTS orbit_reactions_by_time ON orbit_reactions (ts);
-CREATE TABLE IF NOT EXISTS orbit_named (chat INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY (chat, id));
-CREATE TABLE IF NOT EXISTS orbit_reads (chat INTEGER NOT NULL, person INTEGER NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (chat, person));
-CREATE TABLE IF NOT EXISTS orbit_holes (chat INTEGER PRIMARY KEY, after INTEGER NOT NULL, before INTEGER NOT NULL, id TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS orbit_tray (person INTEGER PRIMARY KEY, rank INTEGER NOT NULL, note TEXT NOT NULL, at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS orbit_notes (name TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS orbit_themes (id INTEGER PRIMARY KEY, data TEXT NOT NULL DEFAULT '', rank INTEGER NOT NULL DEFAULT -1, asked INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS glassenger_messages_by_time ON glassenger_messages (chat, ts);
+CREATE INDEX IF NOT EXISTS glassenger_messages_by_id ON glassenger_messages (id);
+CREATE INDEX IF NOT EXISTS glassenger_messages_by_otid ON glassenger_messages (otid) WHERE otid <> '';
+CREATE TABLE IF NOT EXISTS glassenger_media (chat INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (chat, id));
+CREATE TABLE IF NOT EXISTS glassenger_reactions (chat INTEGER NOT NULL, id TEXT NOT NULL, person INTEGER NOT NULL, emoji TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (chat, id, person));
+CREATE INDEX IF NOT EXISTS glassenger_reactions_by_time ON glassenger_reactions (ts);
+CREATE TABLE IF NOT EXISTS glassenger_named (chat INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY (chat, id));
+CREATE TABLE IF NOT EXISTS glassenger_reads (chat INTEGER NOT NULL, person INTEGER NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (chat, person));
+CREATE TABLE IF NOT EXISTS glassenger_holes (chat INTEGER PRIMARY KEY, after INTEGER NOT NULL, before INTEGER NOT NULL, id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS glassenger_tray (person INTEGER PRIMARY KEY, rank INTEGER NOT NULL, note TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS glassenger_notes (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS glassenger_themes (id INTEGER PRIMARY KEY, data TEXT NOT NULL DEFAULT '', rank INTEGER NOT NULL DEFAULT -1, asked INTEGER NOT NULL DEFAULT 0);
 `
 
 func openStore(dir string) (*archive, error) {
-	file := filepath.Join(dir, "orbit.db")
+	file := filepath.Join(dir, "glassenger.db")
 	if err := keepPrivate(dir, file); err != nil {
 		return nil, fmt.Errorf("could not prepare the database: %w", err)
 	}
@@ -147,117 +147,109 @@ func keepPrivate(dir, file string) error {
 
 // What came after 0.1.0. A phone that is updated keeps its database, so every column is added on its own.
 var laterColumns = []struct{ table, column, kind string }{
-	{"orbit_chats", "muted", "INTEGER NOT NULL DEFAULT 0"},      // until when, -1 for ever
-	{"orbit_chats", "emoji", "TEXT NOT NULL DEFAULT ''"},        // the one that the people in it have chosen
-	{"orbit_chats", "pinned", "INTEGER NOT NULL DEFAULT 0"},     // when it was pinned, in Glassenger only
-	{"orbit_chats", "open_id", "INTEGER NOT NULL DEFAULT 0"},    // the chat before it was encrypted
-	{"orbit_chats", "archive_to", "INTEGER NOT NULL DEFAULT 0"}, // how far back the locked history was read
-	{"orbit_chats", "archive_end", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_members", "nick", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_messages", "width", "INTEGER NOT NULL DEFAULT 0"}, // of a picture, so that its room is known before it is loaded
-	{"orbit_messages", "height", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_messages", "link", "TEXT NOT NULL DEFAULT ''"},  // where a card leads
-	{"orbit_messages", "quote", "TEXT NOT NULL DEFAULT ''"}, // the note that was answered
-	{"orbit_tray", "story", "TEXT NOT NULL DEFAULT ''"},     // by which a note is answered, empty where that is not wanted
-	{"orbit_tray", "ends", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_tray", "audience", "TEXT NOT NULL DEFAULT ''"},    // of the own note, as far as it is known
-	{"orbit_people", "seen", "INTEGER NOT NULL DEFAULT 0"},    // when somebody was certainly there the last time
-	{"orbit_chats", "parent", "INTEGER NOT NULL DEFAULT 0"},   // the community
-	{"orbit_chats", "sync_seq", "INTEGER NOT NULL DEFAULT 0"}, // how much of a community chat Facebook has given out
-	{"orbit_chats", "sync_at", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_people", "detour", "TEXT NOT NULL DEFAULT ''"}, // a path that leads to the picture, see detour.go
-	{"orbit_chats", "detour", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_people", "searched", "INTEGER NOT NULL DEFAULT 0"}, // when the backup was last looked through for a chat with them
-	{"orbit_people", "asked", "INTEGER NOT NULL DEFAULT 0"},    // when Facebook was last asked for the picture
-	{"orbit_chats", "theme_color", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_messages", "reply_id", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_messages", "reply_sender", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_messages", "reply_text", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_messages", "reply_url", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_chats", "muted_mentions", "INTEGER NOT NULL DEFAULT 0"}, // until when, as with muted
-	{"orbit_chats", "theme", "INTEGER NOT NULL DEFAULT 0"},          // see themes.go
-	{"orbit_chats", "theme_by", "INTEGER NOT NULL DEFAULT 0"},       // who told it
-	{"orbit_chats", "theme_asked", "INTEGER NOT NULL DEFAULT 0"},    // when Facebook was asked for it
-	{"orbit_messages", "duration", "INTEGER NOT NULL DEFAULT 0"},    // of a voice message or a video, and what follows of files as well: see details.go
-	{"orbit_messages", "size", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_messages", "mime", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_messages", "name", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_messages", "wave", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_messages", "play", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_messages", "about", "TEXT NOT NULL DEFAULT ''"}, // whether the answer is to a note, a story or a post
-	{"orbit_messages", "thumb", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_messages", "edited", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_chats", "told_to", "INTEGER NOT NULL DEFAULT 0"},     // up to where Facebook knows that it was read
-	{"orbit_chats", "news", "INTEGER NOT NULL DEFAULT 0"},        // see unread.go
-	{"orbit_chats", "unread_mark", "INTEGER NOT NULL DEFAULT 0"}, // how far it had come when the person marked it as unread
-	{"orbit_chats", "archived_at", "INTEGER NOT NULL DEFAULT 0"}, // the same for the archive, see manage.go
-	{"orbit_chats", "left_at", "INTEGER NOT NULL DEFAULT 0"},     // when the person left this group
-	{"orbit_members", "admin", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_people", "blocked", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_messages", "changed", "INTEGER NOT NULL DEFAULT 0"}, // this and what follows: see marks.go
-	{"orbit_messages", "forwarded", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_messages", "big", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_messages", "expires", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_messages", "poll", "TEXT NOT NULL DEFAULT ''"},
-	{"orbit_messages", "source", "TEXT NOT NULL DEFAULT ''"}, // the message that this one passes on, until it is sent
-	{"orbit_chats", "timer", "INTEGER NOT NULL DEFAULT 0"},   // after how many seconds messages disappear
-	{"orbit_chats", "timer_at", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_chats", "invite", "TEXT NOT NULL DEFAULT ''"},        // the link by which others can join a group
-	{"orbit_messages", "mentions", "TEXT NOT NULL DEFAULT ''"},   // who is named in it, see mentions.go
-	{"orbit_messages", "edits", "INTEGER NOT NULL DEFAULT 0"},    // how often the words were changed
-	{"orbit_messages", "once", "INTEGER NOT NULL DEFAULT 0"},     // may be looked at one time: 1, or has been: 2, see viewonce.go
-	{"orbit_messages", "lasting", "INTEGER NOT NULL DEFAULT 0"},  // after how many seconds it disappears once it is seen, see marks.go
-	{"orbit_chats", "muted_calls", "INTEGER NOT NULL DEFAULT 0"}, // until when, as with muted
-	{"orbit_chats", "names_muted", "INTEGER NOT NULL DEFAULT 0"}, // chosen on this phone: 1 muted, -1 not, 0 as Messenger says in muted_mentions
-	{"orbit_chats", "knocked", "INTEGER NOT NULL DEFAULT 0"},     // a request that the person has seen in its list
-	{"orbit_chats", "asks", "INTEGER NOT NULL DEFAULT 0"},        // whether an admin has to let in who comes by the link
-	{"orbit_chats", "no_picture", "INTEGER NOT NULL DEFAULT 0"},  // when Facebook last gave none for this group, see detour.go
+	{"glassenger_chats", "muted", "INTEGER NOT NULL DEFAULT 0"},      // until when, -1 for ever
+	{"glassenger_chats", "emoji", "TEXT NOT NULL DEFAULT ''"},        // the one that the people in it have chosen
+	{"glassenger_chats", "pinned", "INTEGER NOT NULL DEFAULT 0"},     // when it was pinned, in Glassenger only
+	{"glassenger_chats", "open_id", "INTEGER NOT NULL DEFAULT 0"},    // the chat before it was encrypted
+	{"glassenger_chats", "archive_to", "INTEGER NOT NULL DEFAULT 0"}, // how far back the locked history was read
+	{"glassenger_chats", "archive_end", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_members", "nick", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_messages", "width", "INTEGER NOT NULL DEFAULT 0"}, // of a picture, so that its room is known before it is loaded
+	{"glassenger_messages", "height", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_messages", "link", "TEXT NOT NULL DEFAULT ''"},  // where a card leads
+	{"glassenger_messages", "quote", "TEXT NOT NULL DEFAULT ''"}, // the note that was answered
+	{"glassenger_tray", "story", "TEXT NOT NULL DEFAULT ''"},     // by which a note is answered, empty where that is not wanted
+	{"glassenger_tray", "ends", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_tray", "audience", "TEXT NOT NULL DEFAULT ''"},    // of the own note, as far as it is known
+	{"glassenger_people", "seen", "INTEGER NOT NULL DEFAULT 0"},    // when somebody was certainly there the last time
+	{"glassenger_chats", "parent", "INTEGER NOT NULL DEFAULT 0"},   // the community
+	{"glassenger_chats", "sync_seq", "INTEGER NOT NULL DEFAULT 0"}, // how much of a community chat Facebook has given out
+	{"glassenger_chats", "sync_at", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_people", "detour", "TEXT NOT NULL DEFAULT ''"}, // a path that leads to the picture, see detour.go
+	{"glassenger_chats", "detour", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_people", "searched", "INTEGER NOT NULL DEFAULT 0"}, // when the backup was last looked through for a chat with them
+	{"glassenger_people", "asked", "INTEGER NOT NULL DEFAULT 0"},    // when Facebook was last asked for the picture
+	{"glassenger_chats", "theme_color", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_messages", "reply_id", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_messages", "reply_sender", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_messages", "reply_text", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_messages", "reply_url", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_chats", "muted_mentions", "INTEGER NOT NULL DEFAULT 0"}, // until when, as with muted
+	{"glassenger_chats", "theme", "INTEGER NOT NULL DEFAULT 0"},          // see themes.go
+	{"glassenger_chats", "theme_by", "INTEGER NOT NULL DEFAULT 0"},       // who told it
+	{"glassenger_chats", "theme_asked", "INTEGER NOT NULL DEFAULT 0"},    // when Facebook was asked for it
+	{"glassenger_messages", "duration", "INTEGER NOT NULL DEFAULT 0"},    // of a voice message or a video, and what follows of files as well: see details.go
+	{"glassenger_messages", "size", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_messages", "mime", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_messages", "name", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_messages", "wave", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_messages", "play", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_messages", "about", "TEXT NOT NULL DEFAULT ''"}, // whether the answer is to a note, a story or a post
+	{"glassenger_messages", "thumb", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_messages", "edited", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_chats", "told_to", "INTEGER NOT NULL DEFAULT 0"},     // up to where Facebook knows that it was read
+	{"glassenger_chats", "news", "INTEGER NOT NULL DEFAULT 0"},        // see unread.go
+	{"glassenger_chats", "unread_mark", "INTEGER NOT NULL DEFAULT 0"}, // how far it had come when the person marked it as unread
+	{"glassenger_chats", "archived_at", "INTEGER NOT NULL DEFAULT 0"}, // the same for the archive, see manage.go
+	{"glassenger_chats", "left_at", "INTEGER NOT NULL DEFAULT 0"},     // when the person left this group
+	{"glassenger_members", "admin", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_people", "blocked", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_messages", "changed", "INTEGER NOT NULL DEFAULT 0"}, // this and what follows: see marks.go
+	{"glassenger_messages", "forwarded", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_messages", "big", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_messages", "expires", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_messages", "poll", "TEXT NOT NULL DEFAULT ''"},
+	{"glassenger_messages", "source", "TEXT NOT NULL DEFAULT ''"}, // the message that this one passes on, until it is sent
+	{"glassenger_chats", "timer", "INTEGER NOT NULL DEFAULT 0"},   // after how many seconds messages disappear
+	{"glassenger_chats", "timer_at", "INTEGER NOT NULL DEFAULT 0"},
+	{"glassenger_chats", "invite", "TEXT NOT NULL DEFAULT ''"},        // the link by which others can join a group
+	{"glassenger_messages", "mentions", "TEXT NOT NULL DEFAULT ''"},   // who is named in it, see mentions.go
+	{"glassenger_messages", "edits", "INTEGER NOT NULL DEFAULT 0"},    // how often the words were changed
+	{"glassenger_messages", "once", "INTEGER NOT NULL DEFAULT 0"},     // may be looked at one time: 1, or has been: 2, see viewonce.go
+	{"glassenger_messages", "lasting", "INTEGER NOT NULL DEFAULT 0"},  // after how many seconds it disappears once it is seen, see marks.go
+	{"glassenger_chats", "muted_calls", "INTEGER NOT NULL DEFAULT 0"}, // until when, as with muted
+	{"glassenger_chats", "names_muted", "INTEGER NOT NULL DEFAULT 0"}, // chosen on this phone: 1 muted, -1 not, 0 as Messenger says in muted_mentions
+	{"glassenger_chats", "knocked", "INTEGER NOT NULL DEFAULT 0"},     // a request that the person has seen in its list
+	{"glassenger_chats", "asks", "INTEGER NOT NULL DEFAULT 0"},        // whether an admin has to let in who comes by the link
+	{"glassenger_chats", "no_picture", "INTEGER NOT NULL DEFAULT 0"},  // when Facebook last gave none for this group, see detour.go
 }
 
 // askAgain forgets once whom 0.2.0 and 0.2.1 had asked for a picture: they noted it even when no answer came.
 const askAgain = `
-UPDATE orbit_people SET asked = 0 WHERE NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'asked again');
-INSERT OR IGNORE INTO orbit_notes VALUES ('asked again', '1');
+UPDATE glassenger_people SET asked = 0 WHERE NOT EXISTS (SELECT 1 FROM glassenger_notes WHERE name = 'asked again');
+INSERT OR IGNORE INTO glassenger_notes VALUES ('asked again', '1');
 -- Up to 0.2.1 encrypted pictures were stored without their keys. The history has them, so it is read once more.
-UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'pictures again')
-	AND id IN (SELECT chat FROM orbit_messages WHERE kind IN ('Photo', 'Sticker') AND url = '');
-INSERT OR IGNORE INTO orbit_notes VALUES ('pictures again', '1');
+UPDATE glassenger_chats SET archive_to = 0, archive_end = 0 WHERE NOT EXISTS (SELECT 1 FROM glassenger_notes WHERE name = 'pictures again')
+	AND id IN (SELECT chat FROM glassenger_messages WHERE kind IN ('Photo', 'Sticker') AND url = '');
+INSERT OR IGNORE INTO glassenger_notes VALUES ('pictures again', '1');
 -- Up to 0.3.1 reactions were left out.
-UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'reactions again');
-INSERT OR IGNORE INTO orbit_notes VALUES ('reactions again', '1');
+UPDATE glassenger_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM glassenger_notes WHERE name = 'reactions again');
+INSERT OR IGNORE INTO glassenger_notes VALUES ('reactions again', '1');
 -- Up to 0.9.0 cards had no words.
-UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'cards again')
-	AND id IN (SELECT chat FROM orbit_messages WHERE kind = 'Link' AND text = '');
-INSERT OR IGNORE INTO orbit_notes VALUES ('cards again', '1');
+UPDATE glassenger_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM glassenger_notes WHERE name = 'cards again')
+	AND id IN (SELECT chat FROM glassenger_messages WHERE kind = 'Link' AND text = '');
+INSERT OR IGNORE INTO glassenger_notes VALUES ('cards again', '1');
 -- Up to 1.2.0 voice messages, videos and files in encrypted chats were stored without their keys.
-UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'voices again')
-	AND id IN (SELECT chat FROM orbit_messages WHERE kind IN ('Voice message', 'Video', 'File'));
-INSERT OR IGNORE INTO orbit_notes VALUES ('voices again', '1');
+UPDATE glassenger_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM glassenger_notes WHERE name = 'voices again')
+	AND id IN (SELECT chat FROM glassenger_messages WHERE kind IN ('Voice message', 'Video', 'File'));
+INSERT OR IGNORE INTO glassenger_notes VALUES ('voices again', '1');
 -- Up to 1.2.0 answers to notes and stories came without the words, and without what they answer.
-UPDATE orbit_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM orbit_notes WHERE name = 'answers again')
-	AND id IN (SELECT chat FROM orbit_messages WHERE kind = 'Text' AND text = 'Answered a story' OR kind = 'Link' AND text LIKE 'Shared something%');
-INSERT OR IGNORE INTO orbit_notes VALUES ('answers again', '1');
+UPDATE glassenger_chats SET archive_to = 0, archive_end = 0 WHERE type IN (15, 16) AND NOT EXISTS (SELECT 1 FROM glassenger_notes WHERE name = 'answers again')
+	AND id IN (SELECT chat FROM glassenger_messages WHERE kind = 'Text' AND text = 'Answered a story' OR kind = 'Link' AND text LIKE 'Shared something%');
+INSERT OR IGNORE INTO glassenger_notes VALUES ('answers again', '1');
 -- Up to 0.8.0 a detour was taken for the address of a picture.
-UPDATE orbit_people SET detour = picture, picture = '', asked = 0 WHERE picture LIKE '/%';
-UPDATE orbit_chats SET detour = picture, picture = '' WHERE picture LIKE '/%';`
+UPDATE glassenger_people SET detour = picture, picture = '', asked = 0 WHERE picture LIKE '/%';
+UPDATE glassenger_chats SET detour = picture, picture = '' WHERE picture LIKE '/%';`
 
 // tidied goes through all messages, so it is done once and not at every start.
 const tidied = `
 -- Up to 0.11.0 a picture that Facebook had named twice was shown twice.
-DELETE FROM orbit_messages WHERE instr(id, '#') > 0 AND url LIKE 'http%' AND EXISTS (SELECT 1 FROM orbit_messages o WHERE o.chat = orbit_messages.chat
-	AND o.id = substr(orbit_messages.id, 1, instr(orbit_messages.id, '#') - 1) AND substr(o.url, 1, instr(o.url || '?', '?')) = substr(orbit_messages.url, 1, instr(orbit_messages.url || '?', '?')));
+DELETE FROM glassenger_messages WHERE instr(id, '#') > 0 AND url LIKE 'http%' AND EXISTS (SELECT 1 FROM glassenger_messages o WHERE o.chat = glassenger_messages.chat
+	AND o.id = substr(glassenger_messages.id, 1, instr(glassenger_messages.id, '#') - 1) AND substr(o.url, 1, instr(o.url || '?', '?')) = substr(glassenger_messages.url, 1, instr(glassenger_messages.url || '?', '?')));
 -- Up to 0.10.0 the thumb was shown as the sticker that it is for Facebook.
-UPDATE orbit_messages SET kind = 'Text', text = '👍', url = '' WHERE kind = 'Sticker' AND (url LIKE '%39178562_1505197616293642%' OR url LIKE '%369239%');`
+UPDATE glassenger_messages SET kind = 'Text', text = '👍', url = '' WHERE kind = 'Sticker' AND (url LIKE '%39178562_1505197616293642%' OR url LIKE '%369239%');`
 
 func (s *archive) tidyOnce() error {
-	// Up to 1.10.1 the app was called Orbit, and this kind of message stands in the database by its name.
-	if s.note("renamed") == "" {
-		if _, err := s.db.Exec(`UPDATE orbit_messages SET kind = ? WHERE kind = ?`, kindOther, "Message Orbit can't show yet"); err != nil {
-			return err
-		} else if err = s.setNote("renamed", "1"); err != nil {
-			return err
-		}
-	}
 	if s.note("tidied") != "" {
 		return nil
 	}
@@ -283,7 +275,7 @@ func addColumns(db *sql.DB) error {
 		case "news":
 			repair = pastIsRead
 		case "muted_calls": // muting has always muted both
-			repair = `UPDATE orbit_chats SET muted_calls = muted`
+			repair = `UPDATE glassenger_chats SET muted_calls = muted`
 		}
 		if repair != "" {
 			if _, err := db.Exec(repair); err != nil {
@@ -295,12 +287,12 @@ func addColumns(db *sql.DB) error {
 }
 
 func (s *archive) note(name string) (value string) {
-	_ = s.db.QueryRow(`SELECT value FROM orbit_notes WHERE name = ?`, name).Scan(&value)
+	_ = s.db.QueryRow(`SELECT value FROM glassenger_notes WHERE name = ?`, name).Scan(&value)
 	return
 }
 
 func (s *archive) setNote(name, value string) error {
-	_, err := s.db.Exec(`INSERT INTO orbit_notes VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value`, name, value)
+	_, err := s.db.Exec(`INSERT INTO glassenger_notes VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value`, name, value)
 	return err
 }
 
@@ -379,18 +371,18 @@ func put(tx *sql.Tx, self int64, m message) error {
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(`INSERT INTO orbit_media VALUES (?, ?, ?) ON CONFLICT (chat, id) DO UPDATE SET data = excluded.data`, m.Chat, m.ID, string(text)); err != nil {
+		if _, err = tx.Exec(`INSERT INTO glassenger_media VALUES (?, ?, ?) ON CONFLICT (chat, id) DO UPDATE SET data = excluded.data`, m.Chat, m.ID, string(text)); err != nil {
 			return err
 		}
 	}
 	if m.OTID != "" && m.Sender == self {
 		m.details.inherit(tx, m.Chat, m.OTID, m.ID)
-		if _, err := tx.Exec(`DELETE FROM orbit_messages WHERE chat = ? AND otid = ? AND otid <> '' AND id <> ?`, m.Chat, m.OTID, m.ID); err != nil {
+		if _, err := tx.Exec(`DELETE FROM glassenger_messages WHERE chat = ? AND otid = ? AND otid <> '' AND id <> ?`, m.Chat, m.OTID, m.ID); err != nil {
 			return err
 		}
 	}
 	_, err = tx.Exec(`
-		INSERT INTO orbit_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height, quote, link, reply_id, reply_sender, reply_text, reply_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO glassenger_messages (chat, id, sender, ts, kind, text, url, otid, state, width, height, quote, link, reply_id, reply_sender, reply_text, reply_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (chat, id) DO UPDATE SET
 			ts = CASE WHEN ts / 1000 = excluded.ts / 1000 THEN ts ELSE excluded.ts END, kind = excluded.kind, text = excluded.text,
 			url = CASE WHEN excluded.kind = 'Text' THEN excluded.url WHEN excluded.url = '' THEN url ELSE excluded.url END,
@@ -411,7 +403,7 @@ func put(tx *sql.Tx, self int64, m message) error {
 		}
 		return arrived(tx, self, m)
 	}
-	if _, err = tx.Exec(`UPDATE orbit_messages SET edited = ? WHERE chat = ? AND id = ?`, m.Edited, m.Chat, m.ID); err != nil {
+	if _, err = tx.Exec(`UPDATE glassenger_messages SET edited = ? WHERE chat = ? AND id = ?`, m.Edited, m.Chat, m.ID); err != nil {
 		return err
 	}
 	if err = m.details.write(tx, m.Chat, m.ID); err != nil {
@@ -434,7 +426,7 @@ func put(tx *sql.Tx, self int64, m message) error {
 	for person, emoji := range m.Reactions {
 		at := max(m.reactedAt[person], m.TS)
 		var known int64 // the backup lags behind what came in live
-		if tx.QueryRow(`SELECT ts FROM orbit_reactions WHERE chat = ? AND id = ? AND person = ?`, m.Chat, m.ID, person).Scan(&known) == nil && known/1000 > at/1000 {
+		if tx.QueryRow(`SELECT ts FROM glassenger_reactions WHERE chat = ? AND id = ? AND person = ?`, m.Chat, m.ID, person).Scan(&known) == nil && known/1000 > at/1000 {
 			continue
 		}
 		if err = react(tx, m.Chat, m.ID, person, emoji, at); err != nil {
@@ -442,7 +434,7 @@ func put(tx *sql.Tx, self int64, m message) error {
 		}
 	}
 	if m.Sender != self && m.Kind != kindInfo {
-		if _, err = tx.Exec(`UPDATE orbit_people SET seen = max(seen, ?) WHERE id = ?`, m.TS, m.Sender); err != nil {
+		if _, err = tx.Exec(`UPDATE glassenger_people SET seen = max(seen, ?) WHERE id = ?`, m.TS, m.Sender); err != nil {
 			return err
 		}
 	}
@@ -460,10 +452,10 @@ func (m message) line() string {
 // ensureChat makes sure that a message has a chat to be in, even if Facebook has not described it yet.
 func ensureChat(tx *sql.Tx, id int64, kind table.ThreadType) error {
 	_, err := tx.Exec(`
-		INSERT INTO orbit_chats (id, type, folder) VALUES (?, ?, 'inbox')
+		INSERT INTO glassenger_chats (id, type, folder) VALUES (?, ?, 'inbox')
 		ON CONFLICT (id) DO UPDATE SET type = CASE WHEN type = 0 THEN excluded.type ELSE type END`, id, int64(kind))
 	if err == nil && kind.IsWhatsApp() { // it was a normal chat so far, and is encrypted from now on
-		_, err = tx.Exec(`UPDATE orbit_chats SET type = ?, open_id = id, fb_key = 0, theme_by = min(theme_by, 1), folder = CASE WHEN folder LIKE 'e2ee_cutover%' THEN 'inbox' ELSE folder END
+		_, err = tx.Exec(`UPDATE glassenger_chats SET type = ?, open_id = id, fb_key = 0, theme_by = min(theme_by, 1), folder = CASE WHEN folder LIKE 'e2ee_cutover%' THEN 'inbox' ELSE folder END
 			WHERE id = ? AND type NOT IN (15, 16)`, int64(kind), id)
 	}
 	return err
@@ -529,7 +521,7 @@ func moment(tx *sql.Tx, chat int64, id string, at int64) int64 {
 		return at
 	}
 	var known, last int64
-	if tx.QueryRow(`SELECT coalesce((SELECT ts FROM orbit_messages WHERE chat = ?1 AND id = ?2), 0), coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = ?1 AND ts >= ?3 AND ts < ?3 + 1000), 0)`,
+	if tx.QueryRow(`SELECT coalesce((SELECT ts FROM glassenger_messages WHERE chat = ?1 AND id = ?2), 0), coalesce((SELECT max(ts) FROM glassenger_messages WHERE chat = ?1 AND ts >= ?3 AND ts < ?3 + 1000), 0)`,
 		chat, id, at).Scan(&known, &last) != nil {
 		return at
 	} else if known/1000 == at/1000 {
@@ -545,44 +537,44 @@ func (s *archive) settle(chat int64, id, newID string, ts int64, state int) erro
 	return s.write(func(tx *sql.Tx) error {
 		ts = moment(tx, chat, id, ts)
 		if ts > 0 && state == stateSent { // up to now it had the time of this phone
-			if _, err := tx.Exec(`UPDATE orbit_chats SET read_to = max(read_to, ?1), activity = CASE WHEN activity = (SELECT ts FROM orbit_messages WHERE chat = ?2 AND id = ?3) THEN max(?1, news) ELSE max(activity, ?1) END
+			if _, err := tx.Exec(`UPDATE glassenger_chats SET read_to = max(read_to, ?1), activity = CASE WHEN activity = (SELECT ts FROM glassenger_messages WHERE chat = ?2 AND id = ?3) THEN max(?1, news) ELSE max(activity, ?1) END
 				WHERE id = ?2`, ts, chat, id); err != nil {
 				return err
 			}
 			for _, name := range []string{"delivered", "reads"} { // another phone may have been faster than this answer
-				if _, err := tx.Exec(`UPDATE orbit_`+name+` SET upto = ?1 WHERE chat = ?2 AND upto = (SELECT ts FROM orbit_messages WHERE chat = ?2 AND id = ?3)`, ts, chat, id); err != nil {
+				if _, err := tx.Exec(`UPDATE glassenger_`+name+` SET upto = ?1 WHERE chat = ?2 AND upto = (SELECT ts FROM glassenger_messages WHERE chat = ?2 AND id = ?3)`, ts, chat, id); err != nil {
 					return err
 				}
 			}
 		}
 		if newID != "" && newID != id {
 			var known int
-			if err := tx.QueryRow(`SELECT count(*) FROM orbit_messages WHERE chat = ? AND id = ?`, chat, newID).Scan(&known); err != nil {
+			if err := tx.QueryRow(`SELECT count(*) FROM glassenger_messages WHERE chat = ? AND id = ?`, chat, newID).Scan(&known); err != nil {
 				return err
 			}
 			if known > 0 { // it has already come back over the live connection
-				_, err := tx.Exec(`DELETE FROM orbit_messages WHERE chat = ? AND id = ?`, chat, id)
+				_, err := tx.Exec(`DELETE FROM glassenger_messages WHERE chat = ? AND id = ?`, chat, id)
 				return err
 			}
 		} else {
 			newID = id
 		}
 		// What somebody has got was sent, even if the answer never came, see wasSent.
-		_, err := tx.Exec(`UPDATE orbit_messages SET id = ?1, state = CASE WHEN ?2 = ?7 AND state = ?8 THEN state ELSE ?2 END, ts = CASE WHEN ?3 > 0 THEN ?3 ELSE ts END,
+		_, err := tx.Exec(`UPDATE glassenger_messages SET id = ?1, state = CASE WHEN ?2 = ?7 AND state = ?8 THEN state ELSE ?2 END, ts = CASE WHEN ?3 > 0 THEN ?3 ELSE ts END,
 			url = CASE WHEN url = ?6 || id THEN ?6 || ?1 ELSE url END WHERE chat = ?4 AND id = ?5`, newID, state, ts, chat, id, secretURL, stateFailed, stateSent)
 		return err
 	})
 }
 
 func (s *archive) markRead(chat, upTo int64) error {
-	_, err := s.db.Exec(`UPDATE orbit_chats SET read_to = max(read_to, ?) WHERE id = ?`, upTo, chat)
+	_, err := s.db.Exec(`UPDATE glassenger_chats SET read_to = max(read_to, ?) WHERE id = ?`, upTo, chat)
 	return err
 }
 
 // interrupted marks what was still on its way when the app was closed. It may or may not have arrived,
 // so it is never sent again by itself.
 func (s *archive) interrupted() error {
-	_, err := s.db.Exec(`UPDATE orbit_messages SET state = ? WHERE state <> 0 AND state = ?`, stateFailed, stateSending) // the first part leads to the index
+	_, err := s.db.Exec(`UPDATE glassenger_messages SET state = ? WHERE state <> 0 AND state = ?`, stateFailed, stateSending) // the first part leads to the index
 	return err
 }
 
@@ -656,12 +648,12 @@ type Message struct {
 
 // A chat between two people that was moved to encryption keeps its number. Facebook does not always send the encrypted one, neither
 // to its own web page nor to Glassenger, so the old one becomes it. moved does that.
-const moved = `UPDATE orbit_chats SET type = 15, open_id = id, fb_key = 0, folder = 'inbox', theme_by = min(theme_by, 1) WHERE type = 1 AND folder = 'e2ee_cutover'`
+const moved = `UPDATE glassenger_chats SET type = 15, open_id = id, fb_key = 0, folder = 'inbox', theme_by = min(theme_by, 1) WHERE type = 1 AND folder = 'e2ee_cutover'`
 
 // The groups of a community stand among the other chats, as in the app.
 // A group that is moved to encryption gets another number. The old one is shown as long as the new one is not there.
 const lonely = `(c.folder = 'community' AND c.type IN ` + communityTypes + ` OR c.folder = 'e2ee_cutover' AND c.type = 2 AND NOT EXISTS (
-	SELECT 1 FROM orbit_keys k JOIN orbit_chats o ON o.id = k.chat WHERE k.fb_key = c.id AND o.id <> c.id AND o.activity > 0))`
+	SELECT 1 FROM glassenger_keys k JOIN glassenger_chats o ON o.id = k.chat WHERE k.fb_key = c.id AND o.id <> c.id AND o.activity > 0))`
 
 // hidden folders hold message requests, spam, archived chats and old chats that were replaced by an encrypted one.
 const hidden = `('other', 'spam', 'pending', 'montage', 'hidden', 'legacy', 'disabled', 'blocked', 'community', 'restricted', 'archived', 'e2ee_cutover', 'e2ee_cutover_archived', 'e2ee_cutover_pending', 'e2ee_cutover_other', 'salsa_restricted', 'messenger_marketing_message')`
@@ -675,24 +667,24 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 			coalesce(p.name, ''), coalesce(p.picture, ''), coalesce(p.seen, 0), coalesce(own.nick, ''),
 			coalesce(l.sender, 0), coalesce(l.ts, 0), coalesce(l.kind, ''), coalesce(l.text, ''),
 			coalesce(nullif(ln.nick, ''), nullif(lp.first, ''), lp.name, ''), coalesce(l.state, 0),
-			coalesce((SELECT max(upto) FROM orbit_delivered WHERE chat = c.id), 0), coalesce((SELECT max(upto) FROM orbit_reads WHERE chat = c.id), 0),
+			coalesce((SELECT max(upto) FROM glassenger_delivered WHERE chat = c.id), 0), coalesce((SELECT max(upto) FROM glassenger_reads WHERE chat = c.id), 0),
 			coalesce((SELECT group_concat(called, ', ') FROM (
 				SELECT coalesce(nullif(m.nick, ''), nullif(q.first, ''), q.name) AS called
-				FROM orbit_members m JOIN orbit_people q ON q.id = m.person
+				FROM glassenger_members m JOIN glassenger_people q ON q.id = m.person
 				WHERE m.chat = c.id AND m.person <> ?1 AND q.name <> '' ORDER BY q.name LIMIT 4)), ''),
 			coalesce((SELECT group_concat(picture, ' ') FROM (
-				SELECT q.picture FROM orbit_members m JOIN orbit_people q ON q.id = m.person
+				SELECT q.picture FROM glassenger_members m JOIN glassenger_people q ON q.id = m.person
 				WHERE m.chat = c.id AND m.person <> ?1 AND q.picture <> '' ORDER BY q.name LIMIT 2)), '')
-		FROM orbit_chats c
-			LEFT JOIN orbit_people p ON p.id = c.id
-			LEFT JOIN orbit_chats f ON f.id = c.parent AND c.parent > 0
-			LEFT JOIN orbit_members own ON own.chat = c.id AND own.person = c.id
-			LEFT JOIN orbit_messages l ON l.chat = c.id AND l.id = (
-				SELECT id FROM orbit_messages WHERE chat = c.id ORDER BY ts DESC, id DESC LIMIT 1)
-			LEFT JOIN orbit_people lp ON lp.id = l.sender
-			LEFT JOIN orbit_members ln ON ln.chat = c.id AND ln.person = l.sender
+		FROM glassenger_chats c
+			LEFT JOIN glassenger_people p ON p.id = c.id
+			LEFT JOIN glassenger_chats f ON f.id = c.parent AND c.parent > 0
+			LEFT JOIN glassenger_members own ON own.chat = c.id AND own.person = c.id
+			LEFT JOIN glassenger_messages l ON l.chat = c.id AND l.id = (
+				SELECT id FROM glassenger_messages WHERE chat = c.id ORDER BY ts DESC, id DESC LIMIT 1)
+			LEFT JOIN glassenger_people lp ON lp.id = l.sender
+			LEFT JOIN glassenger_members ln ON ln.chat = c.id AND ln.person = l.sender
 		WHERE `+which+` AND c.activity > 0
-			AND NOT (c.type IN (17, 27) AND EXISTS (SELECT 1 FROM orbit_chats child WHERE child.parent = c.id)) -- the community itself is no chat
+			AND NOT (c.type IN (17, 27) AND EXISTS (SELECT 1 FROM glassenger_chats child WHERE child.parent = c.id)) -- the community itself is no chat
 		ORDER BY c.pinned = 0, c.activity DESC`, s.self.Load())
 	if err != nil {
 		return nil, err
@@ -795,12 +787,12 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 				CASE WHEN m.sender = ?1 THEN m.otid ELSE '' END,
 				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, ''),
 				m.changed > 0 OR m.edited > 0, m.forwarded > 0, m.big, m.expires, m.poll
-			FROM orbit_messages m
-				LEFT JOIN orbit_people p ON p.id = m.sender
-				LEFT JOIN orbit_members n ON n.chat = m.chat AND n.person = m.sender
-				LEFT JOIN orbit_messages rm ON rm.chat = m.chat AND rm.id = m.reply_id AND m.reply_id <> ''
-				LEFT JOIN orbit_people rp ON rp.id = rm.sender
-				LEFT JOIN orbit_members rn ON rn.chat = m.chat AND rn.person = rm.sender
+			FROM glassenger_messages m
+				LEFT JOIN glassenger_people p ON p.id = m.sender
+				LEFT JOIN glassenger_members n ON n.chat = m.chat AND n.person = m.sender
+				LEFT JOIN glassenger_messages rm ON rm.chat = m.chat AND rm.id = m.reply_id AND m.reply_id <> ''
+				LEFT JOIN glassenger_people rp ON rp.id = rm.sender
+				LEFT JOIN glassenger_members rn ON rn.chat = m.chat AND rn.person = rm.sender
 			WHERE m.chat = ?2 AND (m.expires = 0 OR m.expires > ?4) `+only+` ORDER BY m.ts DESC, m.id DESC LIMIT ?3
 		) ORDER BY 3, 1`, s.self.Load(), chat, limit, time.Now().UnixMilli())
 	if err != nil {
@@ -850,14 +842,14 @@ func (s *archive) pin(chat int64, on bool) error {
 	if on {
 		at = time.Now().UnixMilli()
 	}
-	_, err := s.db.Exec(`UPDATE orbit_chats SET pinned = ? WHERE id = ?`, at, chat)
+	_, err := s.db.Exec(`UPDATE glassenger_chats SET pinned = ? WHERE id = ?`, at, chat)
 	return err
 }
 
 // withoutPicture are the people in the chat list whose own picture is not known, and who were not asked for since then.
 func (s *archive) withoutPicture(since int64, limit int) (ids []int64, err error) {
 	rows, err := s.db.Query(`
-		SELECT p.id FROM orbit_people p JOIN orbit_chats c ON c.id = p.id
+		SELECT p.id FROM glassenger_people p JOIN glassenger_chats c ON c.id = p.id
 		WHERE p.picture = '' AND p.asked < ? AND c.activity > 0 AND c.folder NOT IN `+hidden+`
 		ORDER BY c.activity DESC LIMIT ?`, since, limit)
 	if err != nil {
@@ -878,9 +870,9 @@ func (s *archive) withoutPicture(since int64, limit int) (ids []int64, err error
 func (s *archive) facesMissing(chat, since int64, limit int) (ids []int64, err error) {
 	rows, err := s.db.Query(speakers+`
 		SELECT m.who FROM (
-			SELECT person AS who, (SELECT max(ts) FROM orbit_messages WHERE chat = ?1 AND ts > 0 AND sender = speakers.person) AS ts FROM speakers WHERE person IS NOT NULL
-			UNION ALL SELECT person, 0 FROM orbit_members WHERE chat = ?1
-		) m LEFT JOIN orbit_people p ON p.id = m.who
+			SELECT person AS who, (SELECT max(ts) FROM glassenger_messages WHERE chat = ?1 AND ts > 0 AND sender = speakers.person) AS ts FROM speakers WHERE person IS NOT NULL
+			UNION ALL SELECT person, 0 FROM glassenger_members WHERE chat = ?1
+		) m LEFT JOIN glassenger_people p ON p.id = m.who
 		WHERE m.who NOT IN (0, ?2) AND (p.id IS NULL OR p.picture = '' AND p.asked < ?3)
 		GROUP BY m.who ORDER BY max(m.ts) DESC LIMIT ?4`, chat, s.self.Load(), since, limit)
 	if err != nil {
@@ -898,7 +890,7 @@ func (s *archive) facesMissing(chat, since int64, limit int) (ids []int64, err e
 }
 
 func (s *archive) chatType(id int64) (kind table.ThreadType, fbKey int64) {
-	_ = s.db.QueryRow(`SELECT type, fb_key FROM orbit_chats WHERE id = ?`, id).Scan(&kind, &fbKey)
+	_ = s.db.QueryRow(`SELECT type, fb_key FROM glassenger_chats WHERE id = ?`, id).Scan(&kind, &fbKey)
 	return
 }
 
@@ -925,7 +917,7 @@ func firstOf(words ...string) string {
 // tables are all that hold something of the account: Glassenger's own, and those of the encrypted connection with its keys. The one that tells how
 // far the latter were brought up to date stays, or they would be made a second time.
 func (s *archive) tables() (names []string, err error) {
-	rows, err := s.db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'orbit\_%' ESCAPE '\' OR name LIKE 'whatsmeow\_%' ESCAPE '\')
+	rows, err := s.db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'glassenger\_%' ESCAPE '\' OR name LIKE 'whatsmeow\_%' ESCAPE '\')
 		AND name <> 'whatsmeow_version'`)
 	if err != nil {
 		return nil, err

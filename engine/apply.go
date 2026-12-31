@@ -57,7 +57,7 @@ func (a *applier) run(query string, args ...any) {
 func (a *applier) chat(key int64) int64 {
 	id := key
 	if a.err == nil {
-		if err := a.tx.QueryRow(`SELECT chat FROM orbit_keys WHERE fb_key = ?`, key).Scan(&id); err != nil && err != sql.ErrNoRows {
+		if err := a.tx.QueryRow(`SELECT chat FROM glassenger_keys WHERE fb_key = ?`, key).Scan(&id); err != nil && err != sql.ErrNoRows {
 			a.err = err
 		}
 	}
@@ -68,7 +68,7 @@ func (a *applier) chat(key int64) int64 {
 func (a *applier) person(id int64, name, first string, pictures ...string) {
 	picture, detour := sorted(pictures...)
 	a.run(`
-		INSERT INTO orbit_people (id, name, first, picture, detour) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
+		INSERT INTO glassenger_people (id, name, first, picture, detour) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET
 			name = CASE WHEN excluded.name = '' THEN name ELSE excluded.name END,
 			first = CASE WHEN excluded.first = '' THEN first ELSE excluded.first END,
 			detour = CASE WHEN excluded.detour = '' THEN detour ELSE excluded.detour END,
@@ -89,11 +89,11 @@ func (a *applier) keys(news *table.LSTable) {
 		if key == 0 || chat == 0 {
 			return
 		}
-		a.run(`INSERT INTO orbit_keys VALUES (?, ?) ON CONFLICT (fb_key) DO UPDATE SET chat = excluded.chat`, key, chat)
+		a.run(`INSERT INTO glassenger_keys VALUES (?, ?) ON CONFLICT (fb_key) DO UPDATE SET chat = excluded.chat`, key, chat)
 		if key != chat { // the chat may have been stored under the other key already
 			a.inherit(chat, key, toldByItself)
 			a.joined(key, chat)
-			a.run(`UPDATE orbit_chats SET fb_key = ? WHERE id = ?`, key, chat)
+			a.run(`UPDATE glassenger_chats SET fb_key = ? WHERE id = ?`, key, chat)
 		}
 	}
 	for _, k := range news.LSUpdateThreadAuthorityAndMappingWithOTIDFromJID {
@@ -124,13 +124,13 @@ func (a *applier) thread(t thread) {
 		return
 	}
 	var known table.ThreadType
-	if err := a.tx.QueryRow(`SELECT type FROM orbit_chats WHERE id = ?`, id).Scan(&known); err != nil && err != sql.ErrNoRows {
+	if err := a.tx.QueryRow(`SELECT type FROM glassenger_chats WHERE id = ?`, id).Scan(&known); err != nil && err != sql.ErrNoRows {
 		a.err = err
 		return
 	}
 	if known.IsWhatsApp() && !t.kind.IsWhatsApp() {
 		// The same people had this chat before it was encrypted. It lends its picture and its past, and nothing else.
-		a.run(`UPDATE orbit_chats SET open_id = ?, picture = CASE WHEN picture = '' THEN ? ELSE picture END,
+		a.run(`UPDATE glassenger_chats SET open_id = ?, picture = CASE WHEN picture = '' THEN ? ELSE picture END,
 			theme_color = CASE WHEN ? <> 0 THEN ? ELSE theme_color END WHERE id = ?`, t.key, picture, t.themeColor, t.themeColor, id)
 		if t.theme != 0 {
 			a.wear(id, t.theme, toldByOldOne)
@@ -139,7 +139,7 @@ func (a *applier) thread(t thread) {
 	}
 	news, readTo := a.newsIn(t, id, known)
 	a.run(`
-		INSERT INTO orbit_chats (id, fb_key, type, name, picture, detour, snippet, activity, read_to, folder, muted, emoji, parent, theme_color, told_to, news, muted_calls, asks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO glassenger_chats (id, fb_key, type, name, picture, detour, snippet, activity, read_to, folder, muted, emoji, parent, theme_color, told_to, news, muted_calls, asks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			open_id = CASE WHEN excluded.type IN (15, 16) AND type NOT IN (0, 15, 16) THEN id ELSE open_id END,
 			fb_key = excluded.fb_key,
@@ -181,36 +181,36 @@ func (a *applier) chats(news *table.LSTable) {
 			continue
 		}
 		if l.OpenThreadID != l.ArmadilloThreadID {
-			a.run(`INSERT INTO orbit_keys VALUES (?, ?) ON CONFLICT (fb_key) DO UPDATE SET chat = excluded.chat`, l.OpenThreadID, l.ArmadilloThreadID)
+			a.run(`INSERT INTO glassenger_keys VALUES (?, ?) ON CONFLICT (fb_key) DO UPDATE SET chat = excluded.chat`, l.OpenThreadID, l.ArmadilloThreadID)
 		}
-		a.run(`UPDATE orbit_chats SET open_id = ? WHERE id = ?`, l.OpenThreadID, l.ArmadilloThreadID)
+		a.run(`UPDATE glassenger_chats SET open_id = ? WHERE id = ?`, l.OpenThreadID, l.ArmadilloThreadID)
 	}
 	for _, t := range news.LSVerifyThreadExists {
-		a.run(`INSERT INTO orbit_chats (id, fb_key, type, folder) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+		a.run(`INSERT INTO glassenger_chats (id, fb_key, type, folder) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
 			a.chat(t.ThreadKey), t.ThreadKey, int64(t.ThreadType), t.FolderName)
 	}
 	for _, m := range news.LSAddParticipantIdToGroupThread {
-		a.run(`INSERT INTO orbit_members (chat, person, nick) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET nick = excluded.nick`,
+		a.run(`INSERT INTO glassenger_members (chat, person, nick) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET nick = excluded.nick`,
 			a.chat(m.ThreadKey), m.ContactId, m.Nickname)
 	}
 	for _, m := range news.LSRemoveParticipantFromThread {
-		a.run(`DELETE FROM orbit_members WHERE chat = ? AND person = ?`, a.chat(m.ThreadKey), m.ParticipantId)
+		a.run(`DELETE FROM glassenger_members WHERE chat = ? AND person = ?`, a.chat(m.ThreadKey), m.ParticipantId)
 	}
 	for _, t := range news.LSSyncUpdateThreadName {
-		a.run(`UPDATE orbit_chats SET name = ? WHERE id = ?`, t.ThreadName, a.chat(t.ThreadKey))
+		a.run(`UPDATE glassenger_chats SET name = ? WHERE id = ?`, t.ThreadName, a.chat(t.ThreadKey))
 	}
 	for _, t := range news.LSMoveThreadToE2EECutoverFolder {
-		a.run(`UPDATE orbit_chats SET folder = 'e2ee_cutover' WHERE id = ? AND type NOT IN (15, 16)`, a.chat(t.ThreadKey))
+		a.run(`UPDATE glassenger_chats SET folder = 'e2ee_cutover' WHERE id = ? AND type NOT IN (15, 16)`, a.chat(t.ThreadKey))
 	}
 	a.run(moved)
 	for _, s := range news.LSUpdateSelectiveSyncStateV2 {
-		a.run(`UPDATE orbit_chats SET sync_seq = ?, sync_at = max(sync_at, ?) WHERE id = ?`, s.ThreadQueueSequenceID, s.LastSelectiveSyncTimestampMs, s.ThreadKey)
+		a.run(`UPDATE glassenger_chats SET sync_seq = ?, sync_at = max(sync_at, ?) WHERE id = ?`, s.ThreadQueueSequenceID, s.LastSelectiveSyncTimestampMs, s.ThreadKey)
 	}
 	for _, s := range news.LSUpdateSelectiveSyncState {
-		a.run(`UPDATE orbit_chats SET sync_at = ? WHERE id = ?`, s.LastSelectiveSyncTimestampMs, s.ThreadKey)
+		a.run(`UPDATE glassenger_chats SET sync_at = ? WHERE id = ?`, s.LastSelectiveSyncTimestampMs, s.ThreadKey)
 	}
 	for _, s := range news.LSVerifyAndUpsertThreadQueueSequenceID {
-		a.run(`UPDATE orbit_chats SET sync_seq = max(sync_seq, ?) WHERE id = ?`, s.ThreadQueueSequenceID, s.ThreadKey)
+		a.run(`UPDATE glassenger_chats SET sync_seq = max(sync_seq, ?) WHERE id = ?`, s.ThreadQueueSequenceID, s.ThreadKey)
 	}
 	for _, t := range news.LSMarkThreadRead {
 		a.readUpTo(t.ThreadKey, t.LastReadWatermarkTimestampMs)
@@ -224,14 +224,14 @@ func (a *applier) chats(news *table.LSTable) {
 		}
 	}
 	for _, t := range news.LSUpdateThreadMuteSetting {
-		a.run(`UPDATE orbit_chats SET muted = ? WHERE id = ?`, t.MuteExpireTimeMS, a.chat(t.ThreadKey))
+		a.run(`UPDATE glassenger_chats SET muted = ? WHERE id = ?`, t.MuteExpireTimeMS, a.chat(t.ThreadKey))
 	}
 	for _, t := range news.LSDeleteThread {
 		if described[t.ThreadKey] { // it was only replaced
 			continue
 		}
 		// The normal chat that an encrypted one came from has the same number, or leads to it, and may go.
-		a.run(`DELETE FROM orbit_chats WHERE id = ?1 AND (type NOT IN (15, 16) OR fb_key = ?2)`, a.chat(t.ThreadKey), t.ThreadKey)
+		a.run(`DELETE FROM glassenger_chats WHERE id = ?1 AND (type NOT IN (15, 16) OR fb_key = ?2)`, a.chat(t.ThreadKey), t.ThreadKey)
 	}
 }
 
@@ -258,9 +258,9 @@ func (a *applier) messages(news *table.LSTable) {
 	}
 	for _, m := range news.LSEditMessage { // it does not say in which chat
 		var chat int64
-		if a.err == nil && a.tx.QueryRow(`SELECT chat FROM orbit_messages WHERE id = ?`, m.MessageID).Scan(&chat) == nil {
+		if a.err == nil && a.tx.QueryRow(`SELECT chat FROM glassenger_messages WHERE id = ?`, m.MessageID).Scan(&chat) == nil {
 			a.changed[chat] = true
-			a.run(`UPDATE orbit_messages SET text = ?, changed = 1, edits = max(edits, ?) WHERE chat = ? AND id = ? AND kind <> ?`, m.Text, m.EditCount, chat, m.MessageID, kindUnsent)
+			a.run(`UPDATE glassenger_messages SET text = ?, changed = 1, edits = max(edits, ?) WHERE chat = ? AND id = ? AND kind <> ?`, m.Text, m.EditCount, chat, m.MessageID, kindUnsent)
 		}
 	}
 	for _, m := range news.LSDeleteThenInsertMessage { // this is how somebody takes a message back
@@ -289,18 +289,18 @@ func (a *applier) hole(r *table.LSInsertNewMessageRange) {
 	}
 	chat := a.chat(r.ThreadKey)
 	var after, before, last int64
-	if a.tx.QueryRow(`SELECT after, before FROM orbit_holes WHERE chat = ?`, chat).Scan(&after, &before) == nil && r.MinTimestampMs < before && r.MaxTimestampMs > after {
+	if a.tx.QueryRow(`SELECT after, before FROM glassenger_holes WHERE chat = ?`, chat).Scan(&after, &before) == nil && r.MinTimestampMs < before && r.MaxTimestampMs > after {
 		if !r.HasMoreBefore || r.MinTimestampMs <= after {
-			a.run(`DELETE FROM orbit_holes WHERE chat = ?`, chat)
+			a.run(`DELETE FROM glassenger_holes WHERE chat = ?`, chat)
 		} else {
-			a.run(`UPDATE orbit_holes SET before = ?, id = ? WHERE chat = ?`, r.MinTimestampMs, r.MinMessageId, chat)
+			a.run(`UPDATE glassenger_holes SET before = ?, id = ? WHERE chat = ?`, r.MinTimestampMs, r.MinMessageId, chat)
 		}
 		return
 	}
 	var known bool
-	if a.err = a.tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_messages WHERE chat = ?1 AND id = ?2), coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = ?1 AND ts < ?3 AND id LIKE 'mid.%'), 0)`,
+	if a.err = a.tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM glassenger_messages WHERE chat = ?1 AND id = ?2), coalesce((SELECT max(ts) FROM glassenger_messages WHERE chat = ?1 AND ts < ?3 AND id LIKE 'mid.%'), 0)`,
 		chat, r.MinMessageId, r.MinTimestampMs).Scan(&known, &last); a.err == nil && r.HasMoreBefore && !known && last > 0 {
-		a.run(`INSERT INTO orbit_holes VALUES (?, ?, ?, ?) ON CONFLICT (chat) DO UPDATE SET before = excluded.before, id = excluded.id`, chat, last, r.MinTimestampMs, r.MinMessageId)
+		a.run(`INSERT INTO glassenger_holes VALUES (?, ?, ?, ?) ON CONFLICT (chat) DO UPDATE SET before = excluded.before, id = excluded.id`, chat, last, r.MinTimestampMs, r.MinMessageId)
 	}
 }
 
@@ -359,7 +359,7 @@ func (a *applier) message(m *table.WrappedMessage, past bool) {
 	lookedAtOnce(&stored, m, a.self)
 	stored.mentionsJSON = openMentions(m)
 	if stored.mentionsJSON == "" && m.SenderId == a.self && m.OfflineThreadingId != "" { // what was sent from here knows it
-		_ = a.tx.QueryRow(`SELECT mentions FROM orbit_messages WHERE chat = ? AND otid = ?`, chat, m.OfflineThreadingId).Scan(&stored.mentionsJSON)
+		_ = a.tx.QueryRow(`SELECT mentions FROM glassenger_messages WHERE chat = ? AND otid = ?`, chat, m.OfflineThreadingId).Scan(&stored.mentionsJSON)
 	}
 	if a.err = put(a.tx, a.self, stored); errors.Is(a.err, errNotTheirs) {
 		a.err = nil // one strange message must not cost all the others of the table
@@ -367,7 +367,7 @@ func (a *applier) message(m *table.WrappedMessage, past bool) {
 	}
 	a.named(chat, m)
 	if len(m.BlobAttachments) > 0 && a.err == nil { // what was stored of it before may have been more
-		a.run(`DELETE FROM orbit_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$' AND CAST(substr(id, length(?2) + 2) AS INTEGER) >= ?3`, chat, m.MessageId, len(m.BlobAttachments))
+		a.run(`DELETE FROM glassenger_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$' AND CAST(substr(id, length(?2) + 2) AS INTEGER) >= ?3`, chat, m.MessageId, len(m.BlobAttachments))
 	}
 	// Several pictures, videos or files in one message stand below each other.
 	for i := 1; i < len(m.BlobAttachments) && !m.IsUnsent && !m.IsAdminMessage && a.err == nil; i++ {

@@ -93,11 +93,11 @@ func TestSendingAgainAndEditingKeepWhoIsNamed(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 	var named string
-	_ = e.store.db.QueryRow(`SELECT mentions FROM orbit_messages WHERE id = 'local:5'`).Scan(&named)
+	_ = e.store.db.QueryRow(`SELECT mentions FROM glassenger_messages WHERE id = 'local:5'`).Scan(&named)
 	if !strings.Contains(named, `"300"`) || e.Again(fmt.Sprint(tuan), "local:5") != nil {
 		t.Fatal(named)
 	}
-	_, _ = e.store.db.Exec(`UPDATE orbit_messages SET text = 'look' WHERE id = 'local:5'`)
+	_, _ = e.store.db.Exec(`UPDATE glassenger_messages SET text = 'look' WHERE id = 'local:5'`)
 	if m := messages(t, e, tuan)[0]; len(m.Mentions) != 0 {
 		t.Errorf("a name that was taken out names nobody: %+v", m)
 	}

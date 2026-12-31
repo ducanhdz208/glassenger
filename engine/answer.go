@@ -27,7 +27,7 @@ func (e *Engine) AnswerNote(person, words string, reaction bool) error {
 	words = strings.TrimSpace(words)
 	var quoted, story string
 	var ends int64
-	if err := e.store.db.QueryRow(`SELECT note, story, ends FROM orbit_tray WHERE person = ?`, id).Scan(&quoted, &story, &ends); err != nil || story == "" || words == "" {
+	if err := e.store.db.QueryRow(`SELECT note, story, ends FROM glassenger_tray WHERE person = ?`, id).Scan(&quoted, &story, &ends); err != nil || story == "" || words == "" {
 		return errors.New("This note can't be answered")
 	}
 	client, _ := e.clients()
