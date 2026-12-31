@@ -121,13 +121,16 @@ func (e *Engine) hearTimer(chat, at int64, set *waMsgApplication.MessageApplicat
 		return 0, false
 	}
 	since := milliseconds(set.GetEphemeralSettingTimestamp())
-	if since <= 0 {
+	if since <= 0 || since > at { // nobody chose it after they spoke of it, and one from the far future would hold for good
 		since = at
 	}
 	e.writing.Lock()
 	defer e.writing.Unlock()
 	var before, beforeAt int64
 	_ = e.store.db.QueryRow(`SELECT timer, timer_at FROM orbit_chats WHERE id = ?`, chat).Scan(&before, &beforeAt)
+	if beforeAt > time.Now().UnixMilli()+day { // such a time was taken at its word before
+		beforeAt = 0
+	}
 	if since <= beforeAt || before == seconds && beforeAt > 0 {
 		return seconds, false
 	}
@@ -233,7 +236,7 @@ func (e *Engine) vanish() {
 				}
 			}
 			for chat, at := range latest {
-				if err := nothingNew(tx, e.store.self, chat, at); err != nil {
+				if err := nothingNew(tx, e.store.self.Load(), chat, at); err != nil {
 					return err
 				}
 			}
@@ -272,7 +275,7 @@ func (e *Engine) overdue() {
 
 // calledHere is what somebody goes by in a chat.
 func (e *Engine) calledHere(chat, person int64) (name string) {
-	if person == e.store.self {
+	if person == e.store.self.Load() {
 		return "You"
 	}
 	_ = e.store.db.QueryRow(`SELECT coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name) FROM orbit_people p LEFT JOIN orbit_members n ON n.chat = ? AND n.person = p.id WHERE p.id = ?`,

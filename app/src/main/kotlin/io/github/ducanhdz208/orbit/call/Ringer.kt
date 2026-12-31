@@ -261,9 +261,14 @@ class Ringer(private val app: OrbitApp) {
         val answer = PendingIntent.getActivity(app, 2, CallActivity.intent(app, callee, incoming = true, answer = true), FLAGS)
         val decline = PendingIntent.getBroadcast(app, 3, Intent(app, CallReceiver::class.java).setAction(CallReceiver.DECLINED), FLAGS)
         val person = Person.Builder().setName(callee.name).setImportant(true).apply { face?.let { setIcon(IconCompat.createWithBitmap(it)) } }.build()
-        val notice = NotificationCompat.Builder(app, if (plan.system) DISTURBING else RINGING).setSmallIcon(R.drawable.bell).setContentTitle(callee.name).setContentText(if (callee.video) "Video call" else "Voice call")
+        val channel = if (plan.system) DISTURBING else RINGING
+        // Where the lock screen is told to hide what notifications say, it shows this one: without name and face, and still to be answered.
+        val unnamed = NotificationCompat.Builder(app, channel).setSmallIcon(R.drawable.bell).setContentTitle(if (callee.video) "Incoming video call" else "Incoming voice call")
+            .setCategory(NotificationCompat.CATEGORY_CALL).setContentIntent(open).addAction(0, "Decline", decline).addAction(0, "Answer", answer).build()
+        val notice = NotificationCompat.Builder(app, channel).setSmallIcon(R.drawable.bell).setContentTitle(callee.name).setContentText(if (callee.video) "Video call" else "Voice call")
             .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer).setIsVideo(callee.video)).setCategory(NotificationCompat.CATEGORY_CALL)
-            .setPriority(NotificationCompat.PRIORITY_MAX).setContentIntent(open).setFullScreenIntent(open, true).setOngoing(true).setOnlyAlertOnce(true).setTimeoutAfter(PATIENCE + 3_000).build()
+            .setPriority(NotificationCompat.PRIORITY_MAX).setContentIntent(open).setFullScreenIntent(open, true).setOngoing(true).setOnlyAlertOnce(true).setTimeoutAfter(PATIENCE + 3_000)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(unnamed).build()
         if (plan.system) notice.flags = notice.flags or android.app.Notification.FLAG_INSISTENT
         runCatching { manager.notify(ID, notice) }.onFailure { app.note("The ring could not be shown: ${it.javaClass.simpleName}") }
     }

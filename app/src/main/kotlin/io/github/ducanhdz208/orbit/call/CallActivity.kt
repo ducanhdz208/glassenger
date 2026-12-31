@@ -111,6 +111,7 @@ class CallActivity : ComponentActivity() {
         last?.release() // still on its way out
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setShowWhenLocked(true)
+        setRecentsScreenshotEnabled(!orbit.settings.value.lock) // as the rest of Orbit does with the app lock on
         val incoming = intent.getBooleanExtra(INCOMING, false)
         setTurnScreenOn(incoming)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -374,9 +375,12 @@ class CallActivity : ComponentActivity() {
         val line = line
         when (what) {
             CallDeed.CLOSE -> leave()
-            CallDeed.AGAIN -> if (!isFinishing) {
-                finish()
-                startActivity(intent(this, now.callee, incoming = false, answer = false))
+            // To call somebody is more than to answer.
+            CallDeed.AGAIN -> unlocked {
+                if (!isFinishing) {
+                    finish()
+                    startActivity(intent(this, now.callee, incoming = false, answer = false))
+                }
             }
             CallDeed.SETTINGS -> {
                 val page = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -409,6 +413,15 @@ class CallActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Does [then] at once, or asks for the phone to be unlocked first: a call is answered above the lock screen, the rest is not. */
+    private fun unlocked(then: () -> Unit) {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (!keyguard.isKeyguardLocked) return then()
+        keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() = then()
+        })
     }
 
     /** The screen goes dark at the ear, or the cheek would press the buttons. */

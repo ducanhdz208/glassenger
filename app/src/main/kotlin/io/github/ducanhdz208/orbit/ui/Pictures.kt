@@ -46,6 +46,7 @@ import io.github.ducanhdz208.orbit.core.Mention
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Piece
 import io.github.ducanhdz208.orbit.core.Squeeze
+import io.github.ducanhdz208.orbit.core.copyAtMost
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.media.squeeze
@@ -192,8 +193,11 @@ private suspend fun shrink(app: OrbitApp, uri: Uri, picked: Picked, most: Long, 
 private fun copy(app: OrbitApp, uri: Uri, picked: Picked, most: Long, to: File): String? {
     val large = "File is larger than ${Measure.size(most)}"
     if (picked.bytes > most) return large
-    val size = runCatching { app.contentResolver.openInputStream(uri)?.use { input -> to.outputStream().use { input.copyTo(it, 256 * 1024) } } }.getOrNull() ?: 0
-    return if (size <= 0) "Could not read that file" else if (size > most) large else null
+    // What a provider says of the size need not be so, so the copy stops by itself where the file is too large.
+    val size = runCatching { app.contentResolver.openInputStream(uri)?.use { input -> to.outputStream().use { input.copyAtMost(it, most) } } }.getOrNull() ?: 0
+    if (size > 0) return null
+    to.delete()
+    return if (size < 0) large else "Could not read that file"
 }
 
 private fun look(app: OrbitApp, uri: Uri): Picked {

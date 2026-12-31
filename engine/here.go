@@ -222,7 +222,7 @@ func (e *Engine) listen(ctx context.Context, client *messagix.Client) error {
 		return err
 	}
 	defer conn.CloseNow()
-	return e.converse(websocket.NetConn(ctx, conn, websocket.MessageBinary), hello(e.store.self, session, page.device))
+	return e.converse(websocket.NetConn(ctx, conn, websocket.MessageBinary), hello(e.store.self.Load(), session, page.device))
 }
 
 // converse says hello, asks who is there, waits for the whole list and hangs up.
@@ -317,7 +317,7 @@ func (e *Engine) takePresence(data []byte) (people, active int, whole bool, err 
 	e.presentAt = time.Now()
 	for _, one := range news.List {
 		id := number(one.User.String())
-		if id == 0 || id == e.store.self {
+		if id == 0 || id == e.store.self.Load() {
 			continue
 		}
 		people++
@@ -378,7 +378,7 @@ func (e *Engine) showHere(list []Chat) error {
 	e.lock.Unlock()
 	groups := make(map[string]bool)
 	if len(present) > 0 {
-		rows, err := e.store.db.Query(`SELECT chat, person FROM orbit_members WHERE person <> ?`, e.store.self)
+		rows, err := e.store.db.Query(`SELECT chat, person FROM orbit_members WHERE person <> ?`, e.store.self.Load())
 		if err != nil {
 			return err
 		}

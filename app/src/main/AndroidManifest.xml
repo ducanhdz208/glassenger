@@ -145,6 +145,9 @@
             android:name=".notify.DeedReceiver"
             android:exported="false" />
         <receiver
+            android:name=".ui.Shutting"
+            android:exported="false" />
+        <receiver
             android:name=".update.InstallReceiver"
             android:exported="false" />
         <provider

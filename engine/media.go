@@ -139,7 +139,8 @@ func openMedia(content *waConsumerApplication.ConsumerApplication_Content, files
 	if found.Kind == mediaFile {
 		lowerMime := strings.ToLower(found.Mime)
 		lowerName := strings.ToLower(found.Name)
-		if lowerMime == "image/gif" || lowerMime == "image/webp" || (strings.HasPrefix(lowerName, "gif-") && (lowerMime == "" || strings.HasPrefix(lowerMime, "image/"))) {
+		moves := lowerMime == "image/gif" || lowerMime == "image/webp" || strings.HasPrefix(lowerName, "gif-") && (lowerMime == "" || strings.HasPrefix(lowerMime, "image/"))
+		if moves && found.Size <= largestPicture { // a larger one stays a file, which does not have to fit into the memory
 			found.Kind = mediaGIF
 			found.DocLock = true
 			if found.Mime == "" {
@@ -248,7 +249,7 @@ func (e *Engine) downloadPicture(ctx context.Context, chat, id string, m *media)
 	if secret == nil || !secret.WaitForConnection(15*time.Second) {
 		return nil, errors.New("encrypted chats are not connected")
 	}
-	data, err := secret.DownloadMediaWithPath(ctx, m.Poster.Path, m.Poster.Enc, m.Poster.SHA, m.Poster.Key, m.Poster.lock(), "", false)
+	data, err := unseal(ctx, secret, m.Poster)
 	if err != nil && len(m.Still) > 0 {
 		return m.Still, nil
 	}
@@ -289,11 +290,26 @@ func (e *Engine) download(ctx context.Context, chat, id string, m *media) ([]byt
 	if secret == nil || !secret.WaitForConnection(15*time.Second) {
 		return nil, errors.New("encrypted chats are not connected")
 	}
-	data, err := secret.DownloadMediaWithPath(ctx, m.Path, m.Enc, m.SHA, m.Key, m.lock(), "", false)
+	data, err := unseal(ctx, secret, m)
 	if again, resignErr := e.resign(ctx, client, chat, id, m, err); !again {
 		return data, resignErr
 	}
+	return unseal(ctx, secret, m)
+}
+
+// sealing is what encryption adds to a file on its way, and some room.
+const sealing = 64
+
+// unseal fetches something encrypted into the memory. The length that its sender names is only their word, so what comes is counted.
+func unseal(ctx context.Context, secret *whatsmeow.Client, m *media) ([]byte, error) {
+	ctx = context.WithValue(ctx, atMost{}, int64(largestPicture+sealing))
 	return secret.DownloadMediaWithPath(ctx, m.Path, m.Enc, m.SHA, m.Key, m.lock(), "", false)
+}
+
+// unsealInto does the same for what goes to the storage.
+func unsealInto(ctx context.Context, secret *whatsmeow.Client, m *media, to whatsmeow.File) error {
+	ctx = context.WithValue(ctx, atMost{}, int64(mostToFetch+sealing))
+	return secret.DownloadMediaWithPathToFile(ctx, m.Path, m.Enc, m.SHA, m.Key, m.lock(), "", false, to)
 }
 
 // resign looks why a download failed. Addresses expire, and the backup, once it was unlocked, gives out a new one: then it says true.
@@ -332,6 +348,9 @@ const largestPicture = 24 << 20
 
 // fetchPlain loads a picture that needs no login.
 func fetchPlain(ctx context.Context, address string) ([]byte, error) {
+	if !strings.HasPrefix(address, "https://") {
+		return nil, errors.New("there is no address for it")
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err

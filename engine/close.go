@@ -25,7 +25,7 @@ func (s *archive) closest(now time.Time) map[int64]float64 {
 	}
 	rows, err := s.db.Query(`
 		SELECT chat, sender = ?1, (?2 - ts) / 86400000 AS days, count(*) FROM orbit_messages
-		WHERE ts > ?2 - ?3 * 86400000 AND kind <> ?4 GROUP BY 1, 2, 3`, s.self, now.UnixMilli(), closeDays, kindInfo)
+		WHERE ts > ?2 - ?3 * 86400000 AND kind <> ?4 GROUP BY 1, 2, 3`, s.self.Load(), now.UnixMilli(), closeDays, kindInfo)
 	if err != nil {
 		return s.close.list
 	}

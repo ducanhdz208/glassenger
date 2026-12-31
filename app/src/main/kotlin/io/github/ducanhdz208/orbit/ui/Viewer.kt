@@ -464,10 +464,10 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
                     val mime = current.message.mime.ifBlank { if (current.film) "video/mp4" else "image/jpeg" }
                     val name = if (current.film) current.message.name else ""
                     val what = if (current.film) "video" else "photo"
-                    Chrome({ touches++; scope.launch { whole()?.let { shareMedia(context, it, mime, name) } } }, photo, "Share $what", chrome) { Icon(Icons.Share, null, size = 19.dp, color = Color.White) }
+                    Chrome({ touches++; scope.launch { whole()?.let { shareMedia(context, it, mime, name, chosen = current.chat.isEmpty()) } } }, photo, "Share $what", chrome) { Icon(Icons.Share, null, size = 19.dp, color = Color.White) }
                     if (gallery.items.size > 1) Strip(gallery.items, pager, scrubbing, chrome, Modifier.weight(1f)) { touches++ } else Spacer(Modifier.weight(1f))
                     // Saving goes on when the viewer is closed. What is to be shared is of no use any more then.
-                    Chrome({ touches++; app.scope.launch(Dispatchers.Main) { whole()?.let { saveMediaToDevice(app, it, mime, name) } } }, photo, "Save $what", chrome) { Icon(Icons.Save, null, size = 19.dp, color = Color.White) }
+                    Chrome({ touches++; app.scope.launch(Dispatchers.Main) { whole()?.let { saveMediaToDevice(app, it, mime, name, chosen = current.chat.isEmpty()) } } }, photo, "Save $what", chrome) { Icon(Icons.Save, null, size = 19.dp, color = Color.White) }
                 }
             }
         }

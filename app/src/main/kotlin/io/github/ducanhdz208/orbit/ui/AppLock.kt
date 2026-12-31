@@ -1,8 +1,13 @@
 package io.github.ducanhdz208.orbit.ui
 
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.KeyguardManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
@@ -67,6 +72,14 @@ import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.ground
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * The app lock of the phone's side: it asks the phone to make sure of the person, and hears what [Lock] needs to know. Calls have a
@@ -82,9 +95,54 @@ class AppLock(private val app: OrbitApp) : ActivityCompat.PermissionCompatDelega
 
     private var asking: CancellationSignal? = null
 
+    private val curtain = MutableStateFlow(veils())
+
+    /** Follows [veils], for what has to change when it does. */
+    val veiled: StateFlow<Boolean> = curtain.asStateFlow()
+    private var closing: Job? = null
+
     fun secure(): Boolean = app.getSystemService(KeyguardManager::class.java).isDeviceSecure
 
-    fun left() = lock.left(SystemClock.elapsedRealtime())
+    /**
+     * Whether nothing of the chats may be seen outside the app either, in notifications above all: the lock is on and shut. Unlike
+     * [shut] this does not wait until somebody comes back.
+     */
+    fun veils(): Boolean = app.settings.value.let { it.lock && lock.due(SystemClock.elapsedRealtime(), it.lockAfter) == 0L }
+
+    /** Looks again whether the lock has shut by now, and if it has not, comes back when it will have. */
+    @Synchronized
+    fun look() {
+        val settings = app.settings.value
+        val wait = if (settings.lock) lock.due(SystemClock.elapsedRealtime(), settings.lockAfter) else null
+        curtain.value = wait == 0L
+        closing?.cancel()
+        closing = null
+        if (wait != null && wait > 0) {
+            closing = app.scope.launch {
+                delay(wait)
+                look()
+            }
+            Shutting.at(app, wait) // the coroutine stands still while the phone sleeps, and the process may be gone
+        } else Shutting.none(app)
+    }
+
+    /** From the start of the app on. A phone that wakes up is looked at before anybody reads what stands on it. */
+    fun watch() {
+        val woke = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = look()
+        }
+        val news = IntentFilter(Intent.ACTION_SCREEN_ON).apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        app.registerReceiver(woke, news, Context.RECEIVER_NOT_EXPORTED)
+        app.scope.launch { app.settings.state.map { it.lock to it.lockAfter }.distinctUntilChanged().collect { look() } }
+    }
+
+    fun left() {
+        lock.left(SystemClock.elapsedRealtime())
+        look()
+    }
 
     fun back() {
         check()
@@ -101,6 +159,7 @@ class AppLock(private val app: OrbitApp) : ActivityCompat.PermissionCompatDelega
     private fun tell() {
         shut = lock.shut
         Snapshot.sendApplyNotifications()
+        look()
     }
 
     /** Somebody who has taken the screen lock off the phone must not be locked out: there would be nothing to unlock with. */
@@ -161,6 +220,24 @@ class AppLock(private val app: OrbitApp) : ActivityCompat.PermissionCompatDelega
     fun dismiss() {
         asking?.cancel()
         asking = null
+    }
+}
+
+/** The time of the lock has run out while nobody looked. What stands outside the app must not give anything away from now on. */
+class Shutting : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        context.orbit.lock.look()
+        context.orbit.bell.draw() // here and now: the process may be gone again in a moment
+    }
+
+    companion object {
+        private fun way(context: Context) = PendingIntent.getBroadcast(context, 0, Intent(context, Shutting::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        fun at(context: Context, wait: Long) {
+            runCatching { context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + wait, way(context)) }
+        }
+
+        fun none(context: Context) = context.getSystemService(AlarmManager::class.java).cancel(way(context))
     }
 }
 

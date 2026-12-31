@@ -25,8 +25,8 @@ android {
         applicationId = "io.github.ducanhdz208.orbit"
         minSdk = 33 // Liquid Glass bends light with AGSL shaders, which need Android 13.
         targetSdk = 36
-        versionCode = 49
-        versionName = "1.9.0"
+        versionCode = 50
+        versionName = "1.9.1"
         // -PtryVersion=9.9.9 makes a newer one, for trying out an update.
         providers.gradleProperty("tryVersion").orNull?.let { versionName = it; versionCode = 9999 }
         ndk { abiFilters += "arm64-v8a" }
@@ -48,12 +48,15 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // Without the key the APK stays unsigned. A key that everybody has must never stand in for it.
+            signingConfig = signingConfigs.findByName("release")
         }
         // The release with made-up chats, for pictures and for measuring speed without an account.
         create("demo") {
             initWith(getByName("release"))
             applicationIdSuffix = ".demo"
+            // It listens to the computer for trying things out, so it doesn't get the key that people's phones trust.
+            signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
             // A stand-in for GitHub on the computer, for trying out an update.
             buildConfigField("String", "UPDATE_SERVER", "\"http://127.0.0.1:8765\"")

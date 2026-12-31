@@ -1,6 +1,8 @@
 package io.github.ducanhdz208.orbit.update
 
 import io.github.ducanhdz208.orbit.BuildConfig
+import io.github.ducanhdz208.orbit.core.Scrub
+import io.github.ducanhdz208.orbit.core.Trust
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -22,6 +24,7 @@ object Releases {
 
     private const val LATEST = "/repos/ducanhdz208/orbit/releases/latest"
     private const val LARGEST = 100_000_000L
+    private const val HOPS = 5
     private val json = Json { ignoreUnknownKeys = true }
 
     /** The newest release, or null when there is none that a phone could install. */
@@ -41,7 +44,7 @@ object Releases {
 
     /** Fetches the APK and makes sure that it is, byte for byte, the one GitHub speaks of. */
     suspend fun download(release: Release, to: File, onShare: (Float) -> Unit) = withContext(Dispatchers.IO) {
-        val connection = open(release.apk)
+        val connection = follow(release.apk)
         try {
             if (connection.responseCode != 200) throw IOException("GitHub said ${connection.responseCode}")
             val digest = MessageDigest.getInstance("SHA-256")
@@ -81,6 +84,23 @@ object Releases {
         val sha256 = apk.digest?.removePrefix("sha256:")?.takeIf { it.length == 64 } ?: return null
         if (apk.size !in 1..LARGEST) return null
         return Release(answer.tag.removePrefix("v"), apk.url, apk.size, sha256.lowercase(), answer.notes.orEmpty())
+    }
+
+    /**
+     * Opens [address], and what it sends on to. Each of them has to be one of GitHub's, see [Trust.mayLoad]: the answer that names the
+     * file could name any place.
+     */
+    private fun follow(address: String): HttpURLConnection {
+        var next = address
+        repeat(HOPS) {
+            if (!Trust.mayLoad(next, BuildConfig.UPDATE_SERVER)) throw IOException("Not an address of GitHub: ${Scrub.site(next)}")
+            val connection = open(next).apply { instanceFollowRedirects = false }
+            if (connection.responseCode !in 300..399) return connection
+            val to = connection.getHeaderField("Location")
+            connection.disconnect()
+            next = URL(URL(next), to ?: throw IOException("Sent on to nowhere")).toString()
+        }
+        throw IOException("Sent on too often")
     }
 
     private fun open(address: String) = (URL(address).openConnection() as HttpURLConnection).apply {

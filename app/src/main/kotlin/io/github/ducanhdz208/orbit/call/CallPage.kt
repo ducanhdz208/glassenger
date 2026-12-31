@@ -89,6 +89,21 @@ object CallPage {
             h == "meta.com" || h.endsWith(".meta.com")
     }
 
+    /** Where calls run: Facebook's page at either of its addresses, and Messenger's. */
+    private val CALL_HOSTS = setOf("facebook.com", "www.facebook.com", "web.facebook.com", "m.facebook.com", "messenger.com", "www.messenger.com")
+
+    /** Whether a page at this address may have the microphone and the camera: fewer than it may go to. */
+    fun mayHear(scheme: String?, host: String?, port: Int): Boolean = scheme == "https" && (port == -1 || port == 443) && host.orEmpty().lowercase().trimEnd('.') in CALL_HOSTS
+
+    /** The cookies that Facebook itself keeps from the scripts of its pages. Its others, such as the number of the account, are read by them. */
+    private val HIDDEN = setOf("xs", "datr", "sb", "fr")
+
+    /** One cookie of the login as the browser takes it, or null where its name or its value would say more than that. */
+    fun cookie(name: String, value: String): String? {
+        if (name.isEmpty() || name.any { it in ";=\r\n" } || value.any { it in ";\r\n" }) return null
+        return "$name=$value; Domain=.facebook.com; Path=/; Secure" + if (name in HIDDEN) "; HttpOnly" else ""
+    }
+
     /** An empty page of our own at an address of Facebook that makes the same note there: the call may open at either. */
     fun seeds(nonce: String): String = "<!DOCTYPE html><link rel=icon href=\"data:,\"><body bgcolor=black><script>${seedE2ee(nonce)}</script>"
 
@@ -192,10 +207,13 @@ object CallPage {
 
     private fun said(label: String) = "/^($label)$/i"
 
+    /** From where `call_page.js` may fetch the page's own ringing: Facebook's servers, and what the page has made itself. A regular expression, also for JavaScript. */
+    const val SOUNDS = "^(?:blob:|data:|https:\\/\\/(?:[a-z0-9-]+\\.)*(?:fbcdn\\.net|facebook\\.com|messenger\\.com)(?::443)?\\/)"
+
     /** The labels, for `call_page.js`. Run before it. */
     val WORDS: String = "window.orbitSaid={" + Tap.entries.joinToString("") { "${it.key}:${said(it.label)}," } + "redial:${said(REDIAL)},close:${said(CLOSE)},noted:${said(NOTED)}," +
         "call:${said(listOf(Tap.START, Tap.END, Tap.ACCEPT, Tap.DECLINE).joinToString("|") { it.label })}," +
-        "signs:{" + (Tap.entries.map { it.key to it.label } + SIGNS.toList()).joinToString(",") { (name, label) -> "$name:${said(label)}" } + "}};"
+        "signs:{" + (Tap.entries.map { it.key to it.label } + SIGNS.toList()).joinToString(",") { (name, label) -> "$name:${said(label)}" } + "},sounds:/$SOUNDS/i};"
 
     /** [door] is the button that counts in one of Messenger's pages, a question where it is to accept, and null in the page of the call. */
     fun look(door: Tap?): String {
@@ -336,7 +354,20 @@ object CallPage {
     /** The page's own sound of a phone that rings, as `call_page.js` hands it over: what kind of file, and what is in it. */
     fun tune(json: String?): ByteArray? {
         val said = Regex("\"([A-Za-z0-9+/]{200,}={0,2})\"").matchEntire(json.orEmpty())?.groupValues?.get(1) ?: return null
-        return runCatching { java.util.Base64.getDecoder().decode(said) }.getOrNull()?.takeIf { it.size in 500..3_000_000 }
+        return runCatching { java.util.Base64.getDecoder().decode(said) }.getOrNull()?.takeIf { it.size in 500..3_000_000 && isSound(it) }
+    }
+
+    /**
+     * Whether a file begins like a sound that the phone plays: Ogg, MP3, MP4, WAV or WebM. The page could hand over anything, and it goes to the
+     * phone's player.
+     */
+    fun isSound(file: ByteArray): Boolean {
+        fun at(from: Int, mark: String) = file.size >= from + mark.length && mark.indices.all { file[from + it] == mark[it].code.toByte() }
+        if (file.size < 12) return false
+        // An MP3 without a note about itself begins with its first frame: eleven bits that are set, then a version and a layer that there are.
+        val second = file[1].toInt() and 0xFF
+        val frame = file[0] == 0xFF.toByte() && second and 0xE0 == 0xE0 && second and 0x18 != 0x08 && second and 0x06 != 0
+        return frame || at(0, "OggS") || at(0, "ID3") || at(4, "ftyp") || at(0, "RIFF") && at(8, "WAVE") || at(0, "\u001A\u0045\u00DF\u00A3")
     }
 
     /** Asks for that sound. Until it is there the answer is nothing. */

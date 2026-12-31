@@ -4,11 +4,14 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageInstaller.SessionParams
 import android.content.pm.PackageManager
 import android.util.Log
 import io.github.ducanhdz208.orbit.BuildConfig
+import io.github.ducanhdz208.orbit.core.Stamp
+import io.github.ducanhdz208.orbit.core.Trust
 import io.github.ducanhdz208.orbit.data.JsonStore
 import io.github.ducanhdz208.orbit.orbit
 import kotlinx.coroutines.CancellationException
@@ -152,8 +155,7 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
     }
 
     private fun handOver(apk: File) {
-        val info = context.packageManager.getPackageArchiveInfo(apk.path, PackageManager.PackageInfoFlags.of(0))
-        if (info?.packageName != context.packageName) throw IOException("Not Orbit")
+        inspect(apk)
         val installer = context.packageManager.packageInstaller
         // A question that nobody answered is out of date now.
         for (old in installer.mySessions) installer.abandonSession(old.sessionId)
@@ -176,6 +178,26 @@ class Updates(private val context: Context, private val scope: CoroutineScope) {
             open.commit(report.intentSender)
         }
         apk.delete()
+    }
+
+    /** Looks at the file before Android is given it, see [Trust.refusal]. */
+    private fun inspect(apk: File) {
+        val packages = context.packageManager
+        val signed = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+        // Without the signatures where they can't be read, which some phones make of the whole answer.
+        val next = packages.getPackageArchiveInfo(apk.path, signed) ?: packages.getPackageArchiveInfo(apk.path, PackageManager.PackageInfoFlags.of(0))
+            ?: throw IOException("Not an app")
+        val no = Trust.refusal(stamp(packages.getPackageInfo(context.packageName, signed)), stamp(next)) ?: return
+        context.orbit.note("Update not installed: $no")
+        apk.delete()
+        throw IOException(no)
+    }
+
+    private fun stamp(info: PackageInfo): Stamp {
+        val signing = info.signingInfo
+        val now = signing?.apkContentsSigners.orEmpty().mapTo(HashSet()) { it.toCharsString() }
+        val before = if (signing == null || signing.hasMultipleSigners()) emptyList() else signing.signingCertificateHistory.orEmpty().map { it.toCharsString() }
+        return Stamp(info.packageName, info.longVersionCode, now, before.toHashSet())
     }
 
     /** Android's report on an installation. */

@@ -140,6 +140,8 @@ type Engine struct {
 
 	writing sync.Mutex // news are stored in the order in which they come
 
+	cardsNoted atomic.Int32 // how many are in cards
+
 	discreet atomic.Bool // others do not learn what was read, see SetReceipts
 	toGo     *time.Timer // for the next message that disappears, see vanish
 	finds    sync.Map    // stickers and GIFs that were found lately
@@ -159,10 +161,11 @@ func Open(dir string, listener Listener) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.self, _ = strconv.ParseInt(s.note("self"), 10, 64)
+	self, _ := strconv.ParseInt(s.note("self"), 10, 64)
+	s.self.Store(self)
 	lines := &journal{}
 	log := zerolog.New(lines).Level(zerolog.InfoLevel)
-	devices := sqlstore.NewWithDB(s.db, "sqlite3", waLog.Zerolog(log))
+	devices := keys(s.db, log)
 	if err = devices.Upgrade(context.Background()); err != nil {
 		s.shut()
 		return nil, fmt.Errorf("could not prepare the keys: %w", err)
@@ -180,6 +183,11 @@ func Open(dir string, listener Listener) (*Engine, error) {
 	e.vanish()
 	go e.tidyPictures()
 	return e, nil
+}
+
+// keys is where the encrypted connection keeps its own.
+func keys(db *sql.DB, log zerolog.Logger) *sqlstore.Container {
+	return sqlstore.NewWithDB(db, "sqlite3", waLog.Zerolog(log))
 }
 
 // Start connects with the cookies of a login. It returns at once; State tells how it goes.
@@ -279,7 +287,7 @@ func verdict(err error) (result status, again bool) {
 	switch {
 	case errors.Is(err, httpclient.ErrCheckpointRequired), errors.Is(err, httpclient.ErrChallengeRequired),
 		errors.Is(err, httpclient.ErrConsentRequired), errors.Is(err, httpclient.ErrAccountSuspended):
-		return status{State: StateCheck, URL: httpclient.GetErrorRedirectURL(err)}, false
+		return status{State: StateCheck, URL: checkPage(httpclient.GetErrorRedirectURL(err))}, false
 	case errors.Is(err, httpclient.ErrTokenInvalidated):
 		return status{State: StateLogin}, false
 	case errors.As(err, &refused):
@@ -299,7 +307,7 @@ func (e *Engine) online(ctx context.Context, client *messagix.Client, me types.U
 		})
 		return
 	}
-	e.store.self = id
+	e.store.self.Store(id)
 	if err := e.store.setNote("self", strconv.FormatInt(id, 10)); err != nil {
 		e.log.Err(err).Msg("Could not store the account")
 	}
@@ -517,35 +525,46 @@ func (e *Engine) Forget() error {
 		}
 	}
 	e.Stop()
-	if device := e.device(ctx); device != nil {
-		_ = e.devices.DeleteDevice(ctx, device)
-	}
-	e.store.self = 0
+	e.joining.Lock() // a line that was being made is done with it, and writes no more keys
+	defer e.joining.Unlock()
+	e.store.self.Store(0)
 	_ = os.RemoveAll(e.pictures)
-	names, err := e.store.tables()
+	e.writing.Lock()
+	err := e.store.wipe()
 	if err == nil {
-		err = e.store.write(func(tx *sql.Tx) error {
-			for _, name := range names {
-				if _, err := tx.Exec("DELETE FROM " + name); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
+		if left := e.store.scrub(); left != nil {
+			e.log.Warn().Err(left).Msg("What was deleted may still be in the database file")
+		}
 	}
-	// What was asked for already would not be asked for again by the next login.
-	for _, known := range []*sync.Map{&e.visited, &e.caughtUp, &e.seenAgain, &e.lost, &e.askedFor, &e.finds, &e.lookedInto, &e.reached} {
+	e.writing.Unlock()
+	e.devices = keys(e.store.db, e.log) // the old one remembers some of what it had read
+	e.unremember()
+	e.listener.Changed("chats", "")
+	return err
+}
+
+// unremember drops what is known of the account beside the database. What was asked for already would not be asked for again by the next login.
+func (e *Engine) unremember() {
+	e.under.Range(func(_, stop any) bool {
+		stop.(context.CancelFunc)()
+		return true
+	})
+	for _, known := range []*sync.Map{&e.visited, &e.caughtUp, &e.seenAgain, &e.lost, &e.askedFor, &e.finds, &e.lookedInto, &e.reached,
+		&e.warmed, &e.cards, &e.opening, &e.under} {
 		known.Clear()
 	}
+	e.cardsNoted.Store(0)
 	e.store.closeLock.Lock()
 	e.store.close = closeness{}
 	e.store.closeLock.Unlock()
+	e.themes.lock.Lock()
+	e.themes.changes = nil
+	e.themes.lock.Unlock()
 	e.lock.Lock()
-	e.jar, e.present = nil, nil
+	defer e.lock.Unlock()
+	e.jar, e.present, e.typists, e.calls, e.turns, e.reads, e.readsSince = nil, nil, nil, nil, nil, 0, time.Time{}
+	e.presentAt, e.lookedAt, e.settings, e.settingsFor = time.Time{}, time.Time{}, pageSettings{}, nil
 	e.now.History = HistoryUnknown
-	e.lock.Unlock()
-	e.listener.Changed("chats", "")
-	return err
 }
 
 // ---- Small parts ----

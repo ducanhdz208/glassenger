@@ -147,6 +147,9 @@ func (a *applier) manage(news *table.LSTable) {
 		a.run(`UPDATE orbit_chats SET picture = ?, detour = ? WHERE id = ?`, picture, detour, a.chat(p.ThreadKey))
 	}
 	invite := func(key int64, link string) {
+		if !fromAnywhere(link) {
+			link = ""
+		}
 		a.run(`UPDATE orbit_chats SET invite = ? WHERE id = ?`, link, a.chat(key))
 	}
 	for _, t := range news.LSDeleteThenInsertThread {
@@ -227,7 +230,7 @@ func (e *Engine) place(chat int64) (key, group int64, err error) {
 	if fbKey == 0 {
 		_ = e.store.db.QueryRow(`SELECT fb_key FROM orbit_keys WHERE chat = ? AND fb_key <> chat LIMIT 1`, chat).Scan(&fbKey)
 	}
-	if fbKey == 0 && kind == table.ENCRYPTED_OVER_WA_ONE_TO_ONE && chat != e.store.self {
+	if fbKey == 0 && kind == table.ENCRYPTED_OVER_WA_ONE_TO_ONE && chat != e.store.self.Load() {
 		if fbKey, err = e.openSecret(chat); err != nil {
 			return 0, 95, err
 		}
@@ -452,7 +455,7 @@ func (e *Engine) MuteUntil(chat string, until int64) error {
 // Block keeps somebody from writing and calling, or lets them again.
 func (e *Engine) Block(person string, on bool) error {
 	id := number(person)
-	if id == 0 || id == e.store.self {
+	if id == 0 || id == e.store.self.Load() {
 		return errors.New("Nobody to block")
 	}
 	task := &socket.SetUserBlockStatusTask{BlockeeID: id, RequestID: uuid.NewString()}

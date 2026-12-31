@@ -43,7 +43,7 @@ data class Incoming(val text: String, val files: List<Uri>, val chat: String? = 
     }
 }
 
-private fun mayTake(context: Context, uri: Uri): Boolean =
+internal fun mayTake(context: Context, uri: Uri): Boolean =
     mayTake(uri.scheme, uri.authority, context.packageName) &&
         // Also one of Orbit's own that goes by another name.
         context.packageManager.resolveContentProvider(uri.authority.orEmpty().substringAfterLast('@'), 0)?.packageName != context.packageName

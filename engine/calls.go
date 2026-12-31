@@ -109,16 +109,16 @@ func (e *Engine) takeCall(news *events.FBCallEvent) bool {
 			return true
 		}
 		what := "ring voice"
-		if caller == e.store.self { // from here, or from another device
+		if caller == e.store.self.Load() { // from here, or from another device
 			what = "ring mine"
 		} else if video {
 			what = "ring video"
 		}
-		if caller != e.store.self {
+		if caller != e.store.self.Load() {
 			e.log.Info().Msg("Somebody calls: " + makings(news))
 		}
 		word := callWord(chat, call, at)
-		if caller != e.store.self {
+		if caller != e.store.self.Load() {
 			word += wayIn(news.ServerInfoData)
 		}
 		e.listener.Changed(what, word)
@@ -133,8 +133,8 @@ func (e *Engine) takeCall(news *events.FBCallEvent) bool {
 		e.log.Info().Str("kind", kindOfCall(news.EventType)).Msg("News of a call that Orbit does not know")
 		return true
 	}
-	words := callName(video, news.EventType == "missed" && caller != e.store.self)
-	if news.EventType == "missed" && caller == e.store.self {
+	words := callName(video, news.EventType == "missed" && caller != e.store.self.Load())
+	if news.EventType == "missed" && caller == e.store.self.Load() {
 		words += "\nNo answer"
 	} else if news.EventType == "ended" && news.Duration > 0 {
 		words += "\n" + length(news.Duration)

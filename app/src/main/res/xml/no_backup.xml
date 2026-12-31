@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Nothing goes to a cloud backup. Moving to a new phone by cable or Wi-Fi still brings the rules along. -->
+<!-- Nothing goes to a cloud backup, and nothing moves to a new phone by cable or Wi-Fi: the login and the chats stay on this one. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" />
@@ -8,4 +8,11 @@
         <exclude domain="sharedpref" />
         <exclude domain="external" />
     </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+        <exclude domain="file" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="external" />
+    </device-transfer>
 </data-extraction-rules>

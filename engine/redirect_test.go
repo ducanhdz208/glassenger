@@ -58,8 +58,8 @@ func TestFacebookRedirectNeverLeaksCookiesOffFacebookOrHTTP(t *testing.T) {
 	} {
 		nextReq, _ := http.NewRequest(http.MethodGet, target, nil)
 		check := wrapFacebookRedirect(func(*http.Request, []*http.Request) error { return nil }, jar)
-		if err := check(nextReq, []*http.Request{origReq}); err != nil {
-			t.Fatalf("unexpected error for %s: %v", target, err)
+		if err := check(nextReq, []*http.Request{origReq}); err != http.ErrUseLastResponse {
+			t.Fatalf("%s must not be followed: %v", target, err)
 		}
 		if got := nextReq.Header.Get("Cookie"); got != "" {
 			t.Fatalf("cookies leaked to %s: %q", target, got)

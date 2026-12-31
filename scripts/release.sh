@@ -1,26 +1,48 @@
 #!/bin/zsh
 # scripts/release.sh <version> <previous version> <notes file> <commit message>
-# Builds, checks the signature, tries the update on an emulator, looks for private words, commits, pushes and publishes.
+# Tests and builds everything anew, checks both signatures, tries the update on an emulator, looks for what must not be public,
+# commits, pushes and publishes. DRY=1 stops before the commit.
 # Set versionCode and versionName in app/build.gradle.kts first. Needs gh, JAVA_HOME, a running emulator (EMULATOR, emulator-5590
 # by default), the signing key, and ~/.android/orbit-private-words: one regular expression with what must never be public.
-set -e
+set -euo pipefail
 V=$1; OLD=$2; NOTES=${3:A}; SAY=$4; APP=io.github.ducanhdz208.orbit; REPO=ducanhdz208/orbit
 SDK=~/Library/Android/sdk; A=($SDK/platform-tools/adb -s ${EMULATOR:-emulator-5590}); WORDS=~/.android/orbit-private-words
 CERT=6934ae875993cfa7fdab8ba637316ab4d7c6b41bc12f78671419f361b153dd81
+stop() { echo "$1"; exit 1 }
 cd ${0:A:h}/..
-[ -s $WORDS ] || { echo "$WORDS is missing"; exit 1; }
-grep -q "versionName = \"$V\"" app/build.gradle.kts
-T=$(mktemp -d)
-./gradlew -q :app:assembleRelease
+[ -s $WORDS ] || stop "$WORDS is missing"
+[ -s $NOTES ] || stop "$NOTES is missing"
+grep -q "versionName = \"$V\"" app/build.gradle.kts || stop "app/build.gradle.kts does not say $V"
+[ "$(git branch --show-current)" = main ] || stop "This is not main"
+T=$(mktemp -d); trap 'rm -rf $T' EXIT
+
+# Only text goes into the repository, apart from these. A key, a database or an app that lies around by mistake stops here.
+git add -A
+ODD=$(git diff --cached --numstat --diff-filter=AM | awk -F'\t' '$1 == "-" { print $3 }' | grep -vE '^(app/src/main/res/|gradle/wrapper/gradle-wrapper\.jar$)' || true)
+[ -z "$ODD" ] || stop "Not text: $ODD"
+# git grep answers 1 when it finds nothing. Everything else is a find, or a mistake in the words.
+FOUND=0; git grep --cached -naiE "$(cat $WORDS)" || FOUND=$?
+[ $FOUND = 1 ] || stop "PRIVATE WORDS FOUND, or they could not be looked for ($FOUND)"
+
+(cd engine && go vet . && go test -race . && ./build.sh)
+./gradlew -q :app:testDebugUnitTest :app:assembleRelease
 cp ~/Library/Caches/orbit-build/app/outputs/apk/release/app-release.apk $T/Orbit-$V.apk
-$SDK/build-tools/36.0.0/apksigner verify --print-certs $T/Orbit-$V.apk | grep -q $CERT
 gh release download v$OLD --repo $REPO --pattern "Orbit-$OLD.apk" --dir $T
+for one in $V $OLD; do
+  $SDK/build-tools/36.0.0/apksigner verify --print-certs $T/Orbit-$one.apk > $T/certs
+  grep -q "SHA-256 digest: $CERT" $T/certs || stop "Orbit $one is not signed with the right key"
+done
+mkdir $T/open; unzip -q $T/Orbit-$V.apk -d $T/open
+if grep -raqF "$HOME" $T/open; then stop "The app says where it was built"; fi
+
 $A uninstall $APP >/dev/null 2>&1 || true
 $A install $T/Orbit-$OLD.apk >/dev/null; $A shell am start -n $APP/$APP.MainActivity >/dev/null; sleep 2
 $A install -r $T/Orbit-$V.apk >/dev/null; $A logcat -c; $A shell am start -n $APP/$APP.MainActivity >/dev/null; sleep 3
-[ -n "$($A shell pidof $APP)" ]; [ "$($A logcat -d | grep -c 'FATAL EXC' || true)" = 0 ]; $A uninstall $APP >/dev/null
+[ -n "$($A shell pidof $APP || true)" ] || stop "$V does not stay open"
+$A logcat -d > $T/log
+if grep -q 'FATAL EXC' $T/log; then stop "$V crashes"; fi
+$A uninstall $APP >/dev/null
 echo "update $OLD -> $V fine"
-git add -A
-if git grep --cached -nIiE "$(cat $WORDS)"; then echo "PRIVATE WORDS FOUND"; exit 1; fi
+[ -z "${DRY:-}" ] || stop "Stopped before the commit, as asked"
 git commit -q -m "$SAY"; git push -q origin main
 gh release create v$V $T/Orbit-$V.apk --repo $REPO --target main --title "Orbit $V" --notes-file $NOTES

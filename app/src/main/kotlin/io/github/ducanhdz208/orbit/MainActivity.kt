@@ -53,7 +53,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         // The leave to read what was shared ends with this page. Here and not later: the next one may have something new by then.
-        if (isFinishing) orbit.incoming.value = null
+        if (isFinishing) {
+            orbit.incoming.value = null
+            orbit.asked.value = null
+        }
         super.onPause()
     }
 
@@ -75,6 +78,7 @@ class MainActivity : ComponentActivity() {
         val chat = intent.getStringExtra(Bell.CHAT) ?: return
         if (orbit.accounts.book.value.list.none { it.key == account }) return
         orbit.incoming.value = null
+        orbit.asked.value = null
         orbit.wanted.value = Wanted(account, chat)
     }
 
@@ -83,7 +87,8 @@ class MainActivity : ComponentActivity() {
         if (shared.empty) return Toast.makeText(this, "Orbit can't share that", Toast.LENGTH_SHORT).show()
         val account = shortcut?.substringBefore('/')
         val there = account != null && '/' in shortcut && orbit.accounts.book.value.list.any { it.key == account }
-        if (there) orbit.accounts.show(account)
+        // Any app can start this. The account that it names is only shown behind the lock, see Root.
+        if (there) orbit.asked.value = account
         orbit.wanted.value = null
         orbit.incoming.value = shared.copy(chat = if (there) shortcut.substringAfter('/') else null)
     }

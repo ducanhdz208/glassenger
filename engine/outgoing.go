@@ -180,6 +180,11 @@ func (p *piece) check(most int64) error {
 	if info.Size() > most {
 		return fmt.Errorf("Messenger takes at most %d MB here", most/1_000_000)
 	}
+	if p.Poster != "" { // it is read into the memory as a whole, and a video can go without it
+		if still, err := os.Stat(p.Poster); err != nil || !still.Mode().IsRegular() || still.Size() > largestPicture {
+			p.Poster = ""
+		}
+	}
 	switch p.Kind {
 	case kindPhoto, kindGIF, kindSticker:
 		file, err := os.Open(p.File)

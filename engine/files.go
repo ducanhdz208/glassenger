@@ -26,8 +26,8 @@ import (
 // Voice messages, videos and files are fetched when somebody taps them. They go straight to the storage of the phone, because they may be
 // larger than the memory that an app gets.
 
-// mostToFetch is where a download ends that would never do so.
-const mostToFetch = 1 << 30
+// mostToFetch is where a download ends that would never do so. Tests make it less.
+var mostToFetch int64 = 1 << 30
 
 // wholeFile is where the voice message, video or file of a message lies, whether it was fetched or is one's own.
 func (e *Engine) wholeFile(chat, id string) string { return e.pictureFile(chat, id) + ".whole" }
@@ -120,6 +120,8 @@ var (
 func whyNot(err error) string {
 	var refused statusError
 	switch {
+	case errors.Is(err, errTooLarge):
+		return "It is too large for Orbit"
 	case errors.Is(err, syscall.ENOSPC):
 		return "There is no room left on this phone"
 	case errors.Is(err, errNotConnected):
@@ -136,7 +138,7 @@ func (e *Engine) fetchSecret(ctx context.Context, chat, id string, m *media, to 
 	if client == nil || secret == nil || !secret.WaitForConnection(15*time.Second) {
 		return errNotConnected
 	}
-	err := secret.DownloadMediaWithPathToFile(ctx, m.Path, m.Enc, m.SHA, m.Key, m.lock(), "", false, to)
+	err := unsealInto(ctx, secret, m, to)
 	again, err := e.resign(ctx, client, chat, id, m, err)
 	if !again {
 		return err
@@ -144,7 +146,7 @@ func (e *Engine) fetchSecret(ctx context.Context, chat, id string, m *media, to 
 	if err = to.anew(); err != nil {
 		return err
 	}
-	return secret.DownloadMediaWithPathToFile(ctx, m.Path, m.Enc, m.SHA, m.Key, m.lock(), "", false, to)
+	return unsealInto(ctx, secret, m, to)
 }
 
 // fetchOpen loads something out of a chat that is not encrypted. Its address may have expired, or may never have been stored.
@@ -275,8 +277,8 @@ const piecesFrom = "video.xx.fbcdn.net"
 const onePiece = 1 << 20
 
 var loader = &http.Client{CheckRedirect: func(request *http.Request, before []*http.Request) error {
-	if request.URL.Scheme != "https" || len(before) > 4 {
-		return errors.New("sent on to a wrong place")
+	if err := staysSealed(request, before); err != nil {
+		return err
 	}
 	if request.URL.Hostname() == piecesFrom {
 		return http.ErrUseLastResponse
@@ -445,7 +447,10 @@ func (c *counted) take(from io.Reader, size int64) error {
 	if size > 0 {
 		c.total = size
 	}
-	got, err := io.Copy(c, io.LimitReader(from, mostToFetch))
+	got, err := io.Copy(c, io.LimitReader(from, mostToFetch+1))
+	if err == nil && got > mostToFetch {
+		return errTooLarge // and not a file that was cut off
+	}
 	if err == nil && size > 0 && got < size {
 		err = io.ErrUnexpectedEOF
 	}

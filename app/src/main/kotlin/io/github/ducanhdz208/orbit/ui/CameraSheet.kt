@@ -124,6 +124,9 @@ fun CameraSheet(
     }
 }
 
+/** Where the cameras put what they take. It is the only part of the cache that the camera of the phone is given a file in. */
+internal fun cameraFolder(context: Context): File = File(context.cacheDir, "camera").apply { mkdirs() }
+
 private enum class ShotMode(val label: String, val extension: Int) {
     STANDARD("Standard", ExtensionMode.NONE),
     AUTO("Auto", ExtensionMode.AUTO),
@@ -313,7 +316,7 @@ private fun CameraContent(
                 delay(90)
                 shutterFlash = false
             }
-            val file = File(context.cacheDir, "cam-${System.nanoTime()}.jpg")
+            val file = File(cameraFolder(context), "cam-${System.nanoTime()}.jpg")
             val metadata = ImageCapture.Metadata().apply {
                 isReversedHorizontal = lensFacing == CameraSelector.LENS_FACING_FRONT
             }
@@ -350,7 +353,7 @@ private fun CameraContent(
     }
 
     val launchSystemCamera: () -> Unit = {
-        val file = File(context.cacheDir, "syscam-${System.nanoTime()}.jpg")
+        val file = File(cameraFolder(context), "syscam-${System.nanoTime()}.jpg")
         val uri = runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", file) }.getOrNull()
         if (uri != null) {
             systemFile = file

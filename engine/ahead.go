@@ -151,7 +151,19 @@ func (e *Engine) upload(ctx context.Context, m message, kind table.ThreadType) (
 
 // carrier fetches and uploads files. A phone changes its network all the time, and what then hangs on the old one is noticed after seconds
 // and not after minutes.
-var carrier = &http.Client{Transport: watching{sturdy(http.DefaultTransport.(*http.Transport).Clone())}}
+var carrier = newCarrier(http.DefaultTransport.(*http.Transport).Clone())
+
+func newCarrier(transport *http.Transport) *http.Client {
+	return &http.Client{Transport: watching{sturdy(transport)}, CheckRedirect: staysSealed}
+}
+
+// staysSealed follows a server that sends on to another address, but never to one where others could read along or change what comes.
+func staysSealed(request *http.Request, before []*http.Request) error {
+	if request.URL.Scheme != "https" || len(before) > 4 {
+		return errors.New("sent on to a wrong place")
+	}
+	return nil
+}
 
 // allSent marks in a context what is to be done when the last byte of an upload has left.
 type allSent struct{}
@@ -163,8 +175,48 @@ func (w watching) RoundTrip(request *http.Request) (*http.Response, error) {
 		request = request.Clone(request.Context())
 		request.Body = &lastByte{request.Body, done}
 	}
-	return w.Transport.RoundTrip(request)
+	answer, err := w.Transport.RoundTrip(request)
+	if most, ok := request.Context().Value(atMost{}).(int64); ok && err == nil {
+		body := &capped{answer.Body, most}
+		if answer.ContentLength > most { // it says itself that it is too much
+			body.left = -1
+		}
+		answer.Body = body
+	}
+	return answer, err
 }
+
+// atMost marks in a context how many bytes an answer may bring. The library reads a whole answer into the memory, whatever its size.
+type atMost struct{}
+
+// capped counts what really comes, and ends with errTooLarge where that is more than allowed.
+type capped struct {
+	io.ReadCloser
+	left int64
+}
+
+func (c *capped) Read(data []byte) (int, error) {
+	if c.left < 0 {
+		return 0, errTooLarge
+	}
+	if int64(len(data))-1 > c.left {
+		data = data[:c.left+1] // one more tells that it does not end there
+	}
+	n, err := c.ReadCloser.Read(data)
+	if c.left -= int64(n); c.left < 0 {
+		return 0, errTooLarge
+	}
+	return n, err
+}
+
+var errTooLarge = tooLarge{}
+
+type tooLarge struct{}
+
+func (tooLarge) Error() string { return "the file is too large" }
+
+// Is lets the library give up at once, as for what was called off. It would ask the next server for the same otherwise.
+func (tooLarge) Is(target error) bool { return target == context.Canceled }
 
 type lastByte struct {
 	io.ReadCloser
@@ -244,7 +296,7 @@ func (e *Engine) SetRoomy(yes bool) { e.roomy.Store(yes) }
 // fetchAhead gets the picture of a message that has just come in. Never for people who still ask to be let in: they must not make the
 // phone load anything.
 func (e *Engine) fetchAhead(m message) {
-	if !e.roomy.Load() || m.Media == nil || m.Past || m.Sender == e.store.self || !m.Media.isPicture() || m.Media.Size > mostAhead || e.store.isRequest(m.Chat) {
+	if !e.roomy.Load() || m.Media == nil || m.Past || m.Sender == e.store.self.Load() || !m.Media.isPicture() || m.Media.Size > mostAhead || e.store.isRequest(m.Chat) {
 		return
 	}
 	go e.guard("picture ahead", func() { _, _ = e.Media(strconv.FormatInt(m.Chat, 10), m.ID) })

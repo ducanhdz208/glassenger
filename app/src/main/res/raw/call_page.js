@@ -63,8 +63,15 @@
     var from = one.currentSrc || one.src;
     if (!from || one.srcObject || asked === from || !(one.loop || one.duration > 2)) return;
     asked = from;
-    fetch(from).then(function (answer) { return answer.blob(); }).then(function (file) {
-      if (file.size > 3000000) return;
+    // Only from where Facebook keeps its files, or what the page has made itself, and only a sound of a size that such a one has.
+    var may = window.orbitSaid && orbitSaid.sounds;
+    if (!may || !may.test(from)) return;
+    fetch(from).then(function (answer) {
+      var kind = answer.headers.get('content-type') || '', size = +answer.headers.get('content-length') || 0;
+      if (!answer.ok || !may.test(answer.url || from) || size > 3000000 || !/^($|audio\/|video\/|application\/(ogg|octet-stream))/i.test(kind)) return null;
+      return answer.blob();
+    }).then(function (file) {
+      if (!file || file.size > 3000000) return;
       var reader = new FileReader();
       reader.onload = function () { tune = String(reader.result).split(',')[1] || ''; stir(); };
       reader.readAsDataURL(file);

@@ -346,12 +346,12 @@ func (e *Engine) fetchPeople(ctx context.Context, client *messagix.Client, every
 func (e *Engine) keepPeople(people []trayPerson, notes map[int64]note, whole bool) error {
 	e.writing.Lock()
 	err := e.store.write(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`UPDATE orbit_tray SET rank = -1 WHERE person <> ?`, e.store.self); err != nil {
+		if _, err := tx.Exec(`UPDATE orbit_tray SET rank = -1 WHERE person <> ?`, e.store.self.Load()); err != nil {
 			return err
 		}
-		a := applier{tx: tx, self: e.store.self}
+		a := applier{tx: tx, self: e.store.self.Load()}
 		for rank, p := range people {
-			if p.id == e.store.self {
+			if p.id == e.store.self.Load() {
 				continue
 			}
 			a.person(p.id, p.name, "", p.picture)
@@ -363,7 +363,7 @@ func (e *Engine) keepPeople(people []trayPerson, notes map[int64]note, whole boo
 				a.run(`INSERT INTO orbit_tray (person, rank, note, at) VALUES (?, ?, '', 0) ON CONFLICT (person) DO UPDATE SET rank = excluded.rank`, p.id, rank)
 			}
 		}
-		a.run(`DELETE FROM orbit_tray WHERE rank = -1 AND person <> ?`, e.store.self)
+		a.run(`DELETE FROM orbit_tray WHERE rank = -1 AND person <> ?`, e.store.self.Load())
 		return a.err
 	})
 	e.writing.Unlock()
@@ -384,7 +384,7 @@ func (e *Engine) keepOwnNote(status *richStatus, audience string) {
 	e.writing.Lock()
 	_, err := e.store.db.Exec(`INSERT INTO orbit_tray (person, rank, note, at, audience) VALUES (?, 0, ?, ?, ?) ON CONFLICT (person) DO UPDATE SET
 		audience = CASE WHEN excluded.audience = '' AND note = excluded.note THEN audience ELSE excluded.audience END, note = excluded.note, at = excluded.at`,
-		e.store.self, text, at, audience)
+		e.store.self.Load(), text, at, audience)
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not store the own note")
@@ -398,7 +398,7 @@ func (e *Engine) People() (string, error) {
 	usual := e.store.note("note audience")
 	rows, err := e.store.db.Query(`
 		SELECT p.id, p.name, p.picture, p.seen, coalesce(t.note, ''), coalesce(t.at, 0), coalesce(t.story, '') <> '', coalesce(t.audience, '') FROM orbit_people p LEFT JOIN orbit_tray t ON t.person = p.id
-		WHERE t.person IS NOT NULL OR p.id = ?1 ORDER BY p.id <> ?1, t.rank`, e.store.self)
+		WHERE t.person IS NOT NULL OR p.id = ?1 ORDER BY p.id <> ?1, t.rank`, e.store.self.Load())
 	if err != nil {
 		return "", err
 	}
@@ -413,7 +413,7 @@ func (e *Engine) People() (string, error) {
 		if err = rows.Scan(&id, &f.Name, &f.Picture, &f.Seen, &f.Note, &f.NoteAt, &f.Answers, &f.Audience); err != nil {
 			return "", err
 		}
-		f.ID, f.Me = strconv.FormatInt(id, 10), id == e.store.self
+		f.ID, f.Me = strconv.FormatInt(id, 10), id == e.store.self.Load()
 		if now-f.NoteAt > noteLasts*1000 {
 			f.Note, f.NoteAt, f.Audience, f.Answers = "", 0, "", false
 		}
@@ -497,6 +497,6 @@ func newNote(text, audience string) map[string]any {
 }
 
 func (e *Engine) noteInput(input map[string]any) map[string]any {
-	input["client_mutation_id"], input["actor_id"] = "1", strconv.FormatInt(e.store.self, 10)
+	input["client_mutation_id"], input["actor_id"] = "1", strconv.FormatInt(e.store.self.Load(), 10)
 	return map[string]any{"input": input}
 }

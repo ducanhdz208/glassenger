@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.view.ViewGroup
 
 /** Whatever carries a call: the page of Facebook, or something made up for pictures. */
@@ -35,6 +36,23 @@ interface CallCarrier {
     fun close(last: Boolean)
 }
 
+/** What is still being taken out of the browser. The process has to stay for it, but never for long: should no word come, it goes all the same. */
+class Wipes(private val longest: Long = 3_000) {
+    private var open = 0
+    private var until = 0L
+
+    fun begins(now: Long) {
+        open++
+        until = now + longest
+    }
+
+    fun done() {
+        if (open > 0) open--
+    }
+
+    fun pending(now: Long): Boolean = open > 0 && now < until
+}
+
 /** The one call of this process, and what is left of the ones before. All of it on the main thread. */
 object Carriers {
     private val main = Handler(Looper.getMainLooper())
@@ -45,6 +63,7 @@ object Carriers {
     var current: CallCarrier? = null
         private set
     var taken = false
+    val wipes = Wipes()
 
     private val busy get() = current != null || going.isNotEmpty() || CallActivity.current != null
 
@@ -98,7 +117,7 @@ object Carriers {
         val app = context.applicationContext
         main.removeCallbacksAndMessages(null)
         main.postDelayed({
-            if (going.isNotEmpty()) leave(app) else if (!busy) {
+            if (going.isNotEmpty() || wipes.pending(SystemClock.elapsedRealtime())) leave(app) else if (!busy) {
                 CallReceiver.done(app)
                 // Where nobody hears that, it goes by itself.
                 main.postDelayed({ if (!busy) Process.killProcess(Process.myPid()) }, UNHEARD)

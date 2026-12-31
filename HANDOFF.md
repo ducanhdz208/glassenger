@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.9.0 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.9.1 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,23 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.9.1
+
+Asked for by the owner: the whole app was looked through for what others could misuse. Go tests (race detector) and Kotlin tests, and on an emulator: app lock and notifications, a call with the stand-in page, camera, saving,
+sharing, logging out, and the self-update with a right version, one with another key and one from another address. **Nothing of it was tried with the real Facebook.**
+
+- **Encrypted messages** (`secret.go`, `changes.go`, `store.go`): only one's own account may say in which chat a message belongs (`whereItWent`), and the ID of an encrypted message may not look like one of Facebook's or Orbit's (`reserved`). If messages that were
+  sent from another device of one's own stand in the wrong chat, look at `whereItWent` first.
+- **What is fetched** has a limit by the bytes that really come (`capped`, `mostToFetch`), only goes over https (`staysSealed`), and the login is not taken along to anybody else (`redirect.go`). An address from a message can't name a file of the phone: `sorted` in Go,
+  `Reach`, `Trust.mayShow` and `Links.mayOpen` in Kotlin.
+- **App lock**: while it is shut, notifications say "New message" and nothing else, without buttons, pictures or a bubble (`Curtain`, `Bell.draw`, `AppLock.veils`). The time runs out by itself (`Shutting`), also when nobody comes back.
+- **On the phone**: the database can only be read by Orbit and what is deleted is written over. It is not encrypted; the owner put that off, because every database would have to be converted. Logging out takes everything of the account along.
+  Other apps only get what lies in `cache/camera`, `cache/shared` and `cache/told`.
+- **Calls** (`CallPage.mayHear`, `cookie`): microphone and camera only for the addresses at which calls run, and the login leaves the browser before its process ends (`Wipes`). In the log, "given: 0 of" means that an address is missing in `CALL_HOSTS`.
+- **Updates** only come from GitHub and are looked at before Android gets them (`Trust`). **Building**: the demo is signed with the debug key and a release without the real key is not signed at all; `engine/build.sh` builds in a folder that says nothing about the
+  computer; `scripts/release.sh` tests and builds everything itself. `DRY=1` stops it before the commit.
+- The picture of whoever wrote sank below the bubble when a reaction landed there (reported by the owner). It makes room as the bubble does.
 
 ## New in 1.9.0
 
@@ -498,7 +515,7 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 
 ## Not there yet
 
-- Real-account verification of outgoing calls in 1.5.2 above all, then of the rest of 1.5.0, then of the 1.4.0 changes (camera extensions/optical lens switching, voice recording, video/file/GIF uploads & playback, message requests/archive/block/leave, lock-screen call overlay, and `keyboardios` IME popup smoothness). Note: `keyboardios` has local fix commit `ebed1f0` on `fixes-after-1.8.0` (not pushed).
+- Real-account verification of outgoing calls in 1.5.2 above all, then of the rest of 1.5.0, then of the 1.4.0 changes (camera extensions/optical lens switching, voice recording, video/file/GIF uploads & playback, message requests/archive/block/leave, lock-screen call overlay).
 - Trying again loses the mentions of a message that failed: they are not stored.
 - Group calls and calls in chats that are not encrypted: they open Messenger.
 - Music in notes and stories.

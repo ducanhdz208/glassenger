@@ -112,6 +112,11 @@ class LineSound(context: Context) {
     /** Plays that file over and over. False when there is none, or none that the phone can play. */
     private fun sing(): Boolean {
         if (!tune.exists()) return false
+        // One that was kept by an earlier version was never looked at.
+        if (!runCatching { CallPage.isSound(tune.readBytes()) }.getOrDefault(false)) {
+            tune.delete()
+            return false
+        }
         val next = MediaPlayer()
         return runCatching {
             next.setAudioAttributes(attributes)

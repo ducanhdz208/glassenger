@@ -107,9 +107,34 @@ object Measure {
         return (own.ifEmpty { mime.substringAfter('/', "").substringBefore(';').substringAfterLast('.').removePrefix("x-") }).takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }?.uppercase(Locale.ROOT).orEmpty()
     }
 
-    /** What Orbit does not open by itself, because it could do anything: apps and what runs like one. */
-    fun runs(name: String, mime: String): Boolean =
-        name.substringAfterLast('.', "").lowercase(Locale.ROOT) in setOf("apk", "apks", "xapk", "apkm", "aab", "dex", "jar", "sh", "so") || mime.lowercase(Locale.ROOT) in setOf("application/vnd.android.package-archive", "application/java-archive", "application/x-sh")
+    /** What Orbit does not open by itself, because it could do anything: apps and what runs like one, also pages of the web with scripts in them. */
+    fun runs(name: String, mime: String): Boolean = suffix(name) in RUNNING_ENDINGS || bare(mime) in RUNNING_KINDS
+
+    /** What a file is handed on as. It goes by the ending, which other apps go by too, and only then by what the sender said. */
+    fun type(name: String, mime: String, byEnding: (String) -> String?): String =
+        suffix(name).takeIf { it.isNotEmpty() }?.let(byEnding) ?: bare(mime).takeIf { '/' in it } ?: "*/*"
+
+    /** A name under which a file can lie in a folder, whatever its sender called it. */
+    fun fileName(name: String): String {
+        // Dots and spaces at the end are left out by some, so they would hide what a file is. A name of dots alone means a folder.
+        val plain = whole(name.trimStart()).replace(Regex("[^A-Za-z0-9._-]"), "_")
+        if (plain.length <= LONGEST_NAME) return plain.ifEmpty { "file" }
+        val tail = plain.substringAfterLast('.', "").let { if (it.isEmpty() || it.length > 16) "" else ".$it" }
+        return plain.take(LONGEST_NAME - tail.length) + tail
+    }
+
+    private fun whole(name: String) = name.trimEnd { it == '.' || it.isWhitespace() }
+    private fun suffix(name: String) = whole(name).substringAfterLast('.', "").lowercase(Locale.ROOT)
+
+    /** A kind of file without what may stand behind it. */
+    fun bare(mime: String): String = mime.substringBefore(';').trim().lowercase(Locale.ROOT)
+
+    private const val LONGEST_NAME = 120
+    private val RUNNING_ENDINGS = setOf("apk", "apks", "xapk", "apkm", "apex", "aab", "dex", "jar", "so", "sh", "js", "mjs", "htm", "html", "shtml", "xht", "xhtml", "mht", "mhtml", "svg", "svgz")
+    private val RUNNING_KINDS = setOf(
+        "application/vnd.android.package-archive", "application/vnd.apk", "application/x-apk", "application/java-archive", "application/x-java-archive", "application/x-sh", "application/x-shellscript", "text/x-sh", "text/x-shellscript",
+        "text/html", "application/xhtml+xml", "image/svg+xml", "multipart/related", "application/x-mimearchive", "text/javascript", "application/javascript", "application/x-javascript",
+    )
 }
 
 /** The next voice message, if nothing else was said in between. */

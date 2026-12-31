@@ -70,6 +70,7 @@ import io.github.ducanhdz208.orbit.call.CallBar
 import io.github.ducanhdz208.orbit.call.callRoom
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Link
+import io.github.ducanhdz208.orbit.core.Links
 import io.github.ducanhdz208.orbit.core.search
 import io.github.ducanhdz208.orbit.login.LoginActivity
 import io.github.ducanhdz208.orbit.orbit
@@ -278,7 +279,7 @@ fun Trouble(modifier: Modifier = Modifier) {
                         when (link.state) {
                             Link.LOGIN -> LoginActivity.open(context)
                             Link.CHECK -> runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url.ifEmpty { "https://www.facebook.com/" })))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url.takeIf(Links::onFacebook) ?: "https://www.facebook.com/")))
                             }
                             else -> messenger.reconnect()
                         }

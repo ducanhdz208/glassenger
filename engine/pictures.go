@@ -33,7 +33,7 @@ func (e *Engine) keepPicture(file string, data []byte) error {
 // outgoing is a message that is about to be sent, still without anything in it.
 func (e *Engine) outgoing(chat int64, kind table.ThreadType, at int64) message {
 	otid := methods.GenerateEpochID()
-	m := message{Chat: chat, Sender: e.store.self, TS: at, State: stateSending}
+	m := message{Chat: chat, Sender: e.store.self.Load(), TS: at, State: stateSending}
 	if kind.IsWhatsApp() {
 		m.ID = strconv.FormatInt(otid&^deviceKindBits, 10)
 		m.Expires = endOf(settingOf(e.timerOf(chat)), at)

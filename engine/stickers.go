@@ -93,7 +93,9 @@ func (e *Engine) StickersIn(pack string) (string, error) {
 		all, err := client.FetchStickerPack(ctx, pack)
 		list := []Picked{}
 		for _, one := range all {
-			list = append(list, Picked{ID: one.ID, Title: one.Label, URL: one.URL, Width: int64(one.Width), Height: int64(one.Height)})
+			if fromFacebook(one.URL) {
+				list = append(list, Picked{ID: one.ID, Title: one.Label, URL: one.URL, Width: int64(one.Width), Height: int64(one.Height)})
+			}
 		}
 		return list, err
 	})
@@ -292,26 +294,27 @@ func fromFacebook(address string) bool {
 		return false
 	}
 	host := strings.ToLower(parsed.Hostname())
-	return strings.HasSuffix(host, ".fbcdn.net") || strings.HasSuffix(host, ".facebook.com")
+	return strings.HasSuffix(host, ".fbcdn.net") || strings.HasSuffix(host, ".fbsbx.com") || strings.HasSuffix(host, ".facebook.com")
 }
 
 // SendSticker puts a sticker into a chat, given as the JSON of a Picked.
 func (e *Engine) SendSticker(chat, sticker, replyToID string) error {
-	return e.sendPicked(chat, sticker, replyToID, func(one Picked, file string) piece {
+	return e.sendPicked(chat, sticker, replyToID, fromFacebook, func(one Picked, file string) piece {
 		return piece{Kind: kindSticker, File: file, Name: one.ID, Width: one.Width, Height: one.Height}
 	})
 }
 
 // SendGIF puts a GIF into a chat, given as the JSON of a Picked.
 func (e *Engine) SendGIF(chat, gif, replyToID string) error {
-	return e.sendPicked(chat, gif, replyToID, func(one Picked, file string) piece {
+	return e.sendPicked(chat, gif, replyToID, fromAnywhere, func(one Picked, file string) piece {
 		return piece{Kind: kindGIF, File: file, Mime: "image/gif", Width: one.Width, Height: one.Height}
 	})
 }
 
-func (e *Engine) sendPicked(chat, picked, replyToID string, make func(one Picked, file string) piece) error {
+// from tells where it may be loaded from.
+func (e *Engine) sendPicked(chat, picked, replyToID string, from func(address string) bool, make func(one Picked, file string) piece) error {
 	var one Picked
-	if json.Unmarshal([]byte(picked), &one) != nil || !fromAnywhere(one.URL) {
+	if json.Unmarshal([]byte(picked), &one) != nil || !from(one.URL) {
 		return errors.New("This can't be sent")
 	}
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 40*time.Second)

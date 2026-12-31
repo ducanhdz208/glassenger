@@ -36,7 +36,7 @@ func (e *Engine) Reacted(since int64) (string, error) {
 			FROM orbit_reactions r JOIN orbit_messages m ON m.chat = r.chat AND m.id = r.id
 				LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = r.chat AND n.person = r.person
 			WHERE r.ts > ?1 AND r.emoji <> '' AND m.sender = ?2 AND r.person <> ?2 AND m.kind <> ?3 ORDER BY r.ts DESC, r.person LIMIT ?4
-		) ORDER BY ts, person`, since, e.store.self, kindUnsent, mostReacted)
+		) ORDER BY ts, person`, since, e.store.self.Load(), kindUnsent, mostReacted)
 	if err != nil {
 		return "", err
 	}

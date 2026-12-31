@@ -46,7 +46,7 @@ func (e *Engine) showsTyping(chat int64, kind table.ThreadType) bool {
 	e.lock.Lock()
 	unseen := e.hidden || e.away || e.now.State != StateOnline
 	e.lock.Unlock()
-	return !unseen && chat != e.store.self && kind != table.UNKNOWN_THREAD_TYPE && !inCommunity(kind) && !e.store.isRequest(chat)
+	return !unseen && chat != e.store.self.Load() && kind != table.UNKNOWN_THREAD_TYPE && !inCommunity(kind) && !e.store.isRequest(chat)
 }
 
 // typingTask is what Messenger's own page sends, see HandleMatrixTyping in mautrix-meta.

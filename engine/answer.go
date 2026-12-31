@@ -107,7 +107,7 @@ func (e *Engine) lasts(chat int64) *waMsgApplication.MessageApplication_Metadata
 }
 
 func (e *Engine) answered(chat int64, id, words, quoted string, at int64) message {
-	return message{Chat: chat, ID: id, Sender: e.store.self, TS: at, Kind: kindText, Text: words, aside: aside{about: aboutNote, quote: quoted}, marks: marks{Expires: endOf(e.lasts(chat).GetChatEphemeralSetting(), at)}}
+	return message{Chat: chat, ID: id, Sender: e.store.self.Load(), TS: at, Kind: kindText, Text: words, aside: aside{about: aboutNote, quote: quoted}, marks: marks{Expires: endOf(e.lasts(chat).GetChatEphemeralSetting(), at)}}
 }
 
 func secretAnswer(words, quoted string, ends int64) *waArmadilloApplication.Armadillo {

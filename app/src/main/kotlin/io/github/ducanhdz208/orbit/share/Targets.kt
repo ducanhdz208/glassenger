@@ -35,7 +35,8 @@ private data class Target(val id: String, val name: String, val short: String, v
  */
 suspend fun followTargets(app: OrbitApp) {
     app.accounts.seat.collectLatest { seat ->
-        combine(seat.messenger.loggedIn, seat.messenger.chats) { loggedIn, chats -> if (loggedIn == true) chats?.let(::closest) else null }
+        // While the app lock is shut no names and faces are offered. Bell takes away those that were.
+        combine(seat.messenger.loggedIn, seat.messenger.chats, app.lock.veiled) { loggedIn, chats, veiled -> if (loggedIn == true && !veiled) chats?.let(::closest) else null }
             // Published anew when something of this changes, and not with every message.
             .distinctUntilChanged { a, b -> a?.map(Target::seen) == b?.map(Target::seen) }
             .collectLatest { closest ->
@@ -62,7 +63,7 @@ private suspend fun publish(app: OrbitApp, account: String, closest: List<Target
     if (others.isNotEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(app, others)
     for ((rank, chat) in closest.withIndex()) {
         val square = Faces.of(app, chat.picture, 5_000) ?: Faces.of(app, chat.spare, 2_000) ?: Faces.ball(chat.id, chat.name)
-        if (!there()) return // logged out while the picture was fetched
+        if (!there() || app.lock.veils()) return // logged out or locked while the picture was fetched
         val id = "$account/${chat.id}"
         val person = Person.Builder().setKey(chat.id).setName(chat.name).setIcon(IconCompat.createWithBitmap(Faces.round(square))).build()
         // The same way into the chat as from a notification, see Bell.

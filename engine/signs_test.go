@@ -401,8 +401,9 @@ func TestNothingBeginsWhileItStops(t *testing.T) {
 
 func TestACutPictureIsNoPicture(t *testing.T) {
 	var size int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(make([]byte, size)) }))
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(make([]byte, size)) }))
 	defer server.Close()
+	trusting(t, server)
 	size = largestPicture
 	if data, err := fetchPlain(t.Context(), server.URL); err != nil || len(data) != size {
 		t.Error(len(data), err)

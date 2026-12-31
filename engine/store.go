@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -25,7 +29,7 @@ import (
 type archive struct {
 	db   *sql.DB
 	sure *sql.DB
-	self int64
+	self atomic.Int64 // whose account this is, which many read while one logs in or out
 
 	closeLock sync.Mutex
 	close     closeness
@@ -84,7 +88,12 @@ CREATE TABLE IF NOT EXISTS orbit_themes (id INTEGER PRIMARY KEY, data TEXT NOT N
 `
 
 func openStore(dir string) (*archive, error) {
-	address := "file:" + filepath.Join(dir, "orbit.db") + "?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_txlock=immediate&_synchronous="
+	file := filepath.Join(dir, "orbit.db")
+	if err := keepPrivate(dir, file); err != nil {
+		return nil, fmt.Errorf("could not prepare the database: %w", err)
+	}
+	// What is deleted is written over, and does not stay in the file until something else happens to need the room.
+	address := "file:" + file + "?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_txlock=immediate&_secure_delete=on&_synchronous="
 	db, err := sql.Open("sqlite3", address+"NORMAL")
 	if err != nil {
 		return nil, err
@@ -111,6 +120,26 @@ func openStore(dir string) (*archive, error) {
 		return nil, fmt.Errorf("could not prepare the database: %w", err)
 	}
 	return &archive{db: db, sure: sure}, nil
+}
+
+// keepPrivate lets nobody but Orbit read the database: the keys of the encrypted chats lie in it. SQLite gives the two files beside it the
+// rights of the first one, so that one is made here. Those of an earlier version are changed.
+func keepPrivate(dir, file string) error {
+	if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
+		made, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			err = made.Close()
+		}
+		if err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	// Where the rights can't be changed, what is there is opened all the same.
+	_ = os.Chmod(dir, 0o700)
+	for _, ending := range []string{"", "-wal", "-shm"} {
+		_ = os.Chmod(file+ending, 0o600)
+	}
+	return nil
 }
 
 // What came after 0.1.0. A phone that is updated keeps its database, so every column is added on its own.
@@ -277,7 +306,9 @@ type message struct {
 	mentioned []string
 	aside     // the note or story that it answers
 	marks
-	choices []string // the answers of a poll in an encrypted chat
+	encrypted bool     // it came from somebody's device or out of the backup, with an ID that its sender chose
+	namesMe   bool     // the person is mentioned in it, see telling.go
+	choices   []string // the answers of a poll in an encrypted chat
 	// Outgoing-only wire metadata (not stored in SQLite).
 	mentionsJSON string
 	load         *load // what it carries, on its way to Facebook, see ahead.go
@@ -286,20 +317,24 @@ type message struct {
 // put stores a message. A message that was sent from here comes back from Facebook with an ID of
 // its own; the two are recognised by their otid and become one.
 func put(tx *sql.Tx, self int64, m message) error {
+	if m.encrypted && reserved(m.ID) {
+		return errNotTheirs
+	}
 	if isGone(tx, m) || m.Expires > 0 && m.Expires <= time.Now().UnixMilli() {
 		return nil
-	}
-	if len(m.choices) > 0 {
-		m.Poll = sealed + m.ID
-		if err := putChoices(tx, m.Poll, m.choices); err != nil {
-			return err
-		}
 	}
 	m, stays, err := asItIs(tx, m)
 	if err != nil {
 		return err
 	} else if stays {
 		return arrived(tx, self, m)
+	}
+	// Only now that it is known to be theirs. The answers of a poll go by chat and message, or one chat could change those of another.
+	if len(m.choices) > 0 {
+		m.Poll = sealed + strconv.FormatInt(m.Chat, 10) + "/" + m.ID
+		if err = putChoices(tx, m.Poll, m.choices); err != nil {
+			return err
+		}
 	}
 	if m.Media != nil {
 		if m.Media.pictured() {
@@ -356,6 +391,11 @@ func put(tx *sql.Tx, self int64, m message) error {
 	}
 	if err = m.aside.put(tx, m); err != nil {
 		return err
+	}
+	if m.namesMe {
+		if _, err = tx.Exec(keepNamed, m.Chat, m.ID); err != nil {
+			return err
+		}
 	}
 	for person, emoji := range m.Reactions {
 		at := max(m.reactedAt[person], m.TS)
@@ -445,7 +485,7 @@ func (s *archive) putInto(tx *sql.Tx, m message, kind table.ThreadType) error {
 	if err := ensureChat(tx, m.Chat, kind); err != nil {
 		return err
 	}
-	return put(tx, s.self, m)
+	return put(tx, s.self.Load(), m)
 }
 
 // moment sets apart what was said in one second. The encrypted connection counts in whole ones, but a message with the time of another
@@ -616,7 +656,7 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 			LEFT JOIN orbit_members ln ON ln.chat = c.id AND ln.person = l.sender
 		WHERE `+which+` AND c.activity > 0
 			AND NOT (c.type IN (17, 27) AND EXISTS (SELECT 1 FROM orbit_chats child WHERE child.parent = c.id)) -- the community itself is no chat
-		ORDER BY c.pinned = 0, c.activity DESC`, s.self)
+		ORDER BY c.pinned = 0, c.activity DESC`, s.self.Load())
 	if err != nil {
 		return nil, err
 	}
@@ -659,8 +699,8 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 		}
 		if lastTS > 0 && (c.Encrypted || lastTS >= c.Activity) {
 			c.Snippet = message{Kind: lastKind, Text: lastText}.line()
-			c.Mine = lastSender == s.self && lastKind != kindInfo
-			if c.Mine && lastKind != kindCall && lastKind != kindUnsent && id != s.self {
+			c.Mine = lastSender == s.self.Load() && lastKind != kindInfo
+			if c.Mine && lastKind != kindCall && lastKind != kindUnsent && id != s.self.Load() {
 				c.Mark = ownMark(lastState, lastTS, delivered, read)
 			}
 			if c.Group && !c.Mine && lastKind != kindInfo {
@@ -668,7 +708,7 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 			}
 		}
 		// Who has the last word has read the rest, unless Facebook knows of something later that is not here yet.
-		c.Unread = c.Unread && (lastSender == 0 || lastSender != s.self || lastState != stateSending && lacks(kind, news, lastTS))
+		c.Unread = c.Unread && (lastSender == 0 || lastSender != s.self.Load() || lastState != stateSending && lacks(kind, news, lastTS))
 		c.Muted = muted < 0 || muted > now
 		c.Pinned = pinned > 0
 		// Where nothing is stored yet, the last sign of life has to do.
@@ -702,6 +742,7 @@ func (s *archive) messages(chat int64, limit int) ([]Message, error) {
 
 // said reads messages of a chat, all of them or those that fit the condition.
 func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
+	limit = max(limit, 0) // to SQLite a negative one is none at all
 	rows, err := s.db.Query(`
 		SELECT * FROM (
 			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state, m.quote, m.about, m.thumb, m.link,
@@ -721,7 +762,7 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 				LEFT JOIN orbit_people rp ON rp.id = rm.sender
 				LEFT JOIN orbit_members rn ON rn.chat = m.chat AND rn.person = rm.sender
 			WHERE m.chat = ?2 AND (m.expires = 0 OR m.expires > ?4) `+only+` ORDER BY m.ts DESC, m.id DESC LIMIT ?3
-		) ORDER BY 3, 1`, s.self, chat, limit, time.Now().UnixMilli())
+		) ORDER BY 3, 1`, s.self.Load(), chat, limit, time.Now().UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -735,7 +776,7 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 			&m.Changed, &m.Forwarded, &m.Big, &m.Expires, &m.Poll); err != nil {
 			return nil, err
 		}
-		m.Mine = sender == s.self
+		m.Mine = sender == s.self.Load()
 		m.From = fmt.Sprint(sender)
 		if strings.HasPrefix(m.URL, detourPath) || expired(m.URL, now) {
 			m.URL = secretURL + m.ID // the engine has to fetch it, as it does with encrypted ones
@@ -801,7 +842,7 @@ func (s *archive) facesMissing(chat, since int64, limit int) (ids []int64, err e
 			UNION ALL SELECT person, 0 FROM orbit_members WHERE chat = ?1
 		) m LEFT JOIN orbit_people p ON p.id = m.who
 		WHERE m.who NOT IN (0, ?2) AND (p.id IS NULL OR p.picture = '' AND p.asked < ?3)
-		GROUP BY m.who ORDER BY max(m.ts) DESC LIMIT ?4`, chat, s.self, since, limit)
+		GROUP BY m.who ORDER BY max(m.ts) DESC LIMIT ?4`, chat, s.self.Load(), since, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -844,9 +885,11 @@ func firstOf(words ...string) string {
 	return ""
 }
 
-// tables are all that Orbit has made. What belongs to the encrypted connection is not among them.
+// tables are all that hold something of the account: Orbit's own, and those of the encrypted connection with its keys. The one that tells how
+// far the latter were brought up to date stays, or they would be made a second time.
 func (s *archive) tables() (names []string, err error) {
-	rows, err := s.db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'orbit\_%' ESCAPE '\'`)
+	rows, err := s.db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'orbit\_%' ESCAPE '\' OR name LIKE 'whatsmeow\_%' ESCAPE '\')
+		AND name <> 'whatsmeow_version'`)
 	if err != nil {
 		return nil, err
 	}
@@ -859,4 +902,35 @@ func (s *archive) tables() (names []string, err error) {
 		names = append(names, name)
 	}
 	return names, rows.Err()
+}
+
+// wipe deletes everything of the account.
+func (s *archive) wipe() error {
+	names, err := s.tables()
+	if err != nil {
+		return err
+	}
+	return s.writeForGood(func(tx *sql.Tx) error {
+		for _, name := range names {
+			if _, err := tx.Exec("DELETE FROM " + name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// scrub leaves nothing of what was deleted in the database or beside it. Building it anew drops the room that was freed before what is
+// deleted was written over, and the log beside it still holds what was there.
+func (s *archive) scrub() error {
+	if _, err := s.db.Exec("VACUUM"); err != nil {
+		return err
+	}
+	var busy, frames, moved int
+	if err := s.db.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &frames, &moved); err != nil {
+		return err
+	} else if busy != 0 {
+		return errors.New("the log of the database is in use")
+	}
+	return nil
 }

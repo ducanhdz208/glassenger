@@ -60,19 +60,25 @@ func twoLines(first, second string) string {
 	return strings.TrimSpace(first + "\n" + second)
 }
 
+// mostDetours is how often a link may be wrapped into Facebook's detour. Once is what happens.
+const mostDetours = 3
+
 // cleanLink leaves out the detour over Facebook that tells it who follows a link, and everything that is no web address.
 func cleanLink(address string) string {
-	if strings.HasPrefix(address, "/") && !strings.HasPrefix(address, "//") {
-		address = site + address
+	for range mostDetours + 1 {
+		if strings.HasPrefix(address, "/") && !strings.HasPrefix(address, "//") {
+			address = site + address
+		}
+		to, err := url.Parse(address)
+		if err != nil || to.Host == "" || (to.Scheme != "https" && to.Scheme != "http") {
+			return ""
+		}
+		if to.Path != "/l.php" || !isFacebookHost(to.Hostname()) {
+			return to.String()
+		}
+		address = to.Query().Get("u")
 	}
-	to, err := url.Parse(address)
-	if err != nil || to.Host == "" || (to.Scheme != "https" && to.Scheme != "http") {
-		return ""
-	}
-	if to.Path == "/l.php" && strings.HasSuffix(to.Hostname(), "facebook.com") {
-		return cleanLink(to.Query().Get("u"))
-	}
-	return to.String()
+	return ""
 }
 
 // describeArmadillo names those messages of the encrypted chats that only Messenger has.

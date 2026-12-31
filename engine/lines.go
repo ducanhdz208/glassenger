@@ -247,7 +247,7 @@ func (e *Engine) resume(ctx context.Context, jar *cookies.Cookies) (bool, error)
 		return false, nil
 	}
 	me, err := client.GetCurrentAccount()
-	if err != nil || me.GetFBID() == 0 || me.GetFBID() != e.store.self {
+	if err != nil || me.GetFBID() == 0 || me.GetFBID() != e.store.self.Load() {
 		e.forgetLine()
 		return false, nil
 	}
@@ -447,7 +447,7 @@ func (e *Engine) warm(chat int64, kind table.ThreadType) {
 	}
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 15*time.Second)
 	defer cancel()
-	people := []waTypes.JID{address(chat, kind), address(e.store.self, table.ENCRYPTED_OVER_WA_ONE_TO_ONE)}
+	people := []waTypes.JID{address(chat, kind), address(e.store.self.Load(), table.ENCRYPTED_OVER_WA_ONE_TO_ONE)}
 	if kind == table.ENCRYPTED_OVER_WA_GROUP {
 		group, err := secret.GetGroupInfo(ctx, address(chat, kind))
 		if err != nil {

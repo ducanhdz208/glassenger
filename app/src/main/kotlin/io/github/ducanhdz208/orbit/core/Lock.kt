@@ -11,33 +11,49 @@ class Lock {
     private var leftAt: Long? = null
     private var errand = false
 
+    @Synchronized
     fun opened() {
         shut = false
         leftAt = null
     }
 
     /** Orbit has opened something that it waits for: the camera, a picker, a question of the phone, the share sheet, the login page. */
+    @Synchronized
     fun errand() {
         errand = true
     }
 
     /** The person is back on the page that opened it. */
+    @Synchronized
     fun done() {
         errand = false
     }
 
     /** Nothing of Orbit is in sight any more. */
+    @Synchronized
     fun left(now: Long) {
         if (!shut) leftAt = now
     }
 
     /** Orbit is in sight again. [after] is how many minutes it may be away. An errand may take longer than that, but not for ever. */
+    @Synchronized
     fun back(now: Long, after: Int) {
-        val away = now - (leftAt ?: return)
+        if (leftAt == null) return
+        if (due(now, after) == 0L) shut = true
         leftAt = null
-        val most = if (errand) maxOf(after, ERRAND) else after
+    }
+
+    /**
+     * In how many milliseconds the lock is shut. 0 when it is, also when nobody has come back to find it so: notifications have to
+     * know before that. Null while Orbit is in sight, where nothing runs out.
+     */
+    @Synchronized
+    fun due(now: Long, after: Int): Long? {
+        if (shut) return 0
+        val away = now - (leftAt ?: return null)
+        val most = (if (errand) maxOf(after, ERRAND) else after) * 60_000L
         // A clock that ran backwards is not the one that was asked before, so better ask the person.
-        if (away < 0 || away >= most * 60_000L) shut = true
+        return if (away < 0 || away >= most) 0 else most - away
     }
 
     private companion object {

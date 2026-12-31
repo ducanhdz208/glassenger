@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <cache-path name="camera" path="." />
+    <!-- Only what another app is meant to have: each kind has a folder of its own in the cache, and nothing else there is handed out. -->
+    <!-- Where the phone's camera app puts what it takes. -->
+    <cache-path name="camera" path="camera/" />
+    <!-- Files of a chat that are opened or shared. -->
+    <cache-path name="shared" path="shared/" />
     <!-- The copies of pictures that stand in notifications, see Snaps. -->
     <cache-path name="told" path="told/" />
 </paths>

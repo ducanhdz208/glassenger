@@ -13,6 +13,14 @@ object Links {
     /** Begins with + or 0, in groups with one sign between them. */
     private val phone = Regex("(?<![\\p{L}\\p{N}+/.,:#-])(?:\\+\\d{1,3}(?:[ .-]?\\(?\\d{1,4}\\)?)(?:[ .-]?\\d{2,4}){1,4}|\\(?0\\d{2,}\\)?(?:[ .-]?\\d{2,4}){0,4})(?![\\p{L}\\p{N}/:]|[.,-]\\d)")
 
+    /** Whether a tap may hand this to another app. A card leads where its sender wants, also to a page of an app that nobody meant to open. */
+    fun mayOpen(target: String): Boolean = target.substringBefore(':', "").lowercase() in setOf("http", "https", "mailto", "tel")
+
+    private val facebook = Regex("(?i)https://(?:[a-z0-9-]+\\.)*facebook\\.com(?::443)?(?:[/?#].*)?", RegexOption.DOT_MATCHES_ALL)
+
+    /** Whether an address is a page of Facebook's own. */
+    fun onFacebook(address: String): Boolean = facebook.matches(address)
+
     fun find(text: String): List<Hit> {
         val hits = ArrayList<Hit>()
         fun add(range: IntRange, target: String) {

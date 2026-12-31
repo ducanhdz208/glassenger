@@ -40,7 +40,7 @@ func open(t *testing.T) *Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.store.self = me
+	e.store.self.Store(me)
 	t.Cleanup(func() {
 		e.store.shut()
 		for range 1000 { // something in the background may still be reading, and the folder is about to go
@@ -262,7 +262,7 @@ func TestSeenClearsUnread(t *testing.T) {
 func TestInterruptedSendingIsMarkedAsFailed(t *testing.T) {
 	dir := t.TempDir()
 	e, _ := Open(dir, &quiet{})
-	e.store.self = me
+	e.store.self.Store(me)
 	_ = e.store.setNote("self", fmt.Sprint(me))
 	_ = e.store.putMessage(message{Chat: mai, ID: "local:1", OTID: "1", Sender: me, TS: 1, Kind: kindText, Text: "a", State: stateSending}, table.ONE_TO_ONE)
 	e.store.shut()
@@ -337,7 +337,7 @@ func TestMeIsKnownWithoutAConnection(t *testing.T) {
 // Two accounts run side by side in one app, each with a folder of its own.
 func TestTwoAccountsDoNotMix(t *testing.T) {
 	one, two := open(t), open(t)
-	two.store.self = tuan
+	two.store.self.Store(tuan)
 	one.take(people())
 	_ = one.store.putMessage(message{Chat: mai, ID: "1", Sender: mai, TS: 1, Kind: kindText, Text: "for one"}, table.ONE_TO_ONE)
 	if len(chats(t, two)) != 0 || len(chats(t, one)) != 1 {

@@ -6,9 +6,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import io.github.ducanhdz208.orbit.notify.Bell
 import io.github.ducanhdz208.orbit.ui.BubblePage
 import io.github.ducanhdz208.orbit.ui.parts.swift
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** One chat in one of Android's bubbles, which Messenger calls chat heads. */
 class BubbleActivity : ComponentActivity() {
@@ -27,6 +31,8 @@ class BubbleActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 34) for (way in listOf(OVERRIDE_TRANSITION_OPEN, OVERRIDE_TRANSITION_CLOSE)) overrideActivityTransition(way, 0, 0)
         window.swift()
         enableEdgeToEdge()
+        // As in the whole app: with the app lock, Android keeps no picture of the chat for its list of recent apps.
+        lifecycleScope.launch { orbit.settings.state.map { it.lock }.distinctUntilChanged().collect { setRecentsScreenshotEnabled(!it) } }
         setContent { BubblePage(here.account, here.chat, ::full) }
     }
 

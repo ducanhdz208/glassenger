@@ -119,7 +119,7 @@ func (s *archive) reactions(chat, since int64) (map[string][]Reaction, error) {
 			list, at = append(list, Reaction{Emoji: emoji}), len(list)
 		}
 		list[at].Count++
-		if person == s.self {
+		if person == s.self.Load() {
 			list[at].Mine = true
 		} else if name != "" {
 			list[at].Who = strings.TrimPrefix(list[at].Who+", "+name, ", ")
@@ -138,12 +138,14 @@ func (e *Engine) React(chat, id, emoji string) error {
 		return errors.New("This message can't have a reaction yet")
 	}
 	var before string
-	_ = e.store.db.QueryRow(`SELECT emoji FROM orbit_reactions WHERE chat = ? AND id = ? AND person = ?`, m.Chat, id, e.store.self).Scan(&before)
+	_ = e.store.db.QueryRow(`SELECT emoji FROM orbit_reactions WHERE chat = ? AND id = ? AND person = ?`, m.Chat, id, e.store.self.Load()).Scan(&before)
 	show := func(emoji string) error {
 		e.writing.Lock()
 		defer e.writing.Unlock()
 		defer e.listener.Changed("messages", chat)
-		return e.store.write(func(tx *sql.Tx) error { return react(tx, m.Chat, id, e.store.self, emoji, time.Now().UnixMilli()) })
+		return e.store.write(func(tx *sql.Tx) error {
+			return react(tx, m.Chat, id, e.store.self.Load(), emoji, time.Now().UnixMilli())
+		})
 	}
 	if err := show(emoji); err != nil {
 		return err
@@ -166,7 +168,7 @@ func (e *Engine) deliverReaction(ctx context.Context, m message, emoji string) e
 		if secret == nil || !secret.WaitForConnection(15*time.Second) {
 			return errors.New("encrypted chats are not connected")
 		}
-		_, err := secret.SendFBMessage(ctx, address(m.Chat, kind), secretReaction(m, kind, e.store.self, emoji), nil,
+		_, err := secret.SendFBMessage(ctx, address(m.Chat, kind), secretReaction(m, kind, e.store.self.Load(), emoji), nil,
 			whatsmeow.SendRequestExtra{ID: strconv.FormatInt(methods.GenerateEpochID()&^deviceKindBits, 10)})
 		return err
 	}
@@ -180,7 +182,7 @@ func (e *Engine) deliverReaction(ctx context.Context, m message, emoji string) e
 		_ = e.store.db.QueryRow(`SELECT open_id FROM orbit_chats WHERE id = ?`, m.Chat).Scan(&key)
 	}
 	answer, err := client.ExecuteTasks(ctx, &socket.SendReactionTask{
-		ThreadKey: key, MessageID: m.ID, Reaction: emoji, ActorID: e.store.self, SyncGroup: 1, SendAttribution: table.MESSENGER_INBOX_IN_THREAD,
+		ThreadKey: key, MessageID: m.ID, Reaction: emoji, ActorID: e.store.self.Load(), SyncGroup: 1, SendAttribution: table.MESSENGER_INBOX_IN_THREAD,
 	})
 	if err != nil {
 		return err

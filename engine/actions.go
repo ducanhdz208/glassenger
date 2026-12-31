@@ -126,7 +126,7 @@ func (e *Engine) messageKey(chat int64, id string, sender int64, kind table.Thre
 		RemoteJID: proto.String(address(chat, kind).String()),
 		ID:        proto.String(id),
 	}
-	if sender == e.store.self {
+	if sender == e.store.self.Load() {
 		key.FromMe = proto.Bool(true)
 	}
 	if kind == table.ENCRYPTED_OVER_WA_GROUP {
@@ -153,7 +153,7 @@ func (e *Engine) Edit(chat, id, text string) error {
 	var at, editedBefore int64
 	var changed bool
 	err := e.store.db.QueryRow(`SELECT sender, text, kind, state, ts, edited, changed > 0 FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&sender, &before, &kindStr, &state, &at, &editedBefore, &changed)
-	if err != nil || sender != e.store.self || state != stateSent || kindStr != kindText {
+	if err != nil || sender != e.store.self.Load() || state != stateSent || kindStr != kindText {
 		return errors.New("This message can't be edited")
 	}
 	if before == text {
@@ -240,7 +240,7 @@ func (e *Engine) Unsend(chat, id string) error {
 	var prevKind, prevText, prevURL string
 	var state int
 	err := e.store.db.QueryRow(`SELECT sender, kind, text, url, state FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&sender, &prevKind, &prevText, &prevURL, &state)
-	if err != nil || sender != e.store.self || state != stateSent || prevKind == kindUnsent {
+	if err != nil || sender != e.store.self.Load() || state != stateSent || prevKind == kindUnsent {
 		return errors.New("This message can't be unsent")
 	}
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
@@ -331,7 +331,7 @@ func (e *Engine) DeleteForMe(chat, id string) error {
 			WHERE id = ?1 AND activity <= ?2 AND type NOT IN (15, 16)`, chatID, at); err != nil {
 			return err
 		}
-		return nothingNew(tx, e.store.self, chatID, at)
+		return nothingNew(tx, e.store.self.Load(), chatID, at)
 	})
 	e.writing.Unlock()
 	if err == nil {

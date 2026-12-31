@@ -6,15 +6,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix"
-	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 )
 
 // For many pictures Facebook only gives a path on its own site. The site sends whoever is logged in on to the picture, so the
@@ -29,7 +30,7 @@ const (
 func sorted(addresses ...string) (real, detour string) {
 	for _, address := range addresses {
 		switch {
-		case strings.HasPrefix(address, "https://"), strings.HasPrefix(address, "file://"):
+		case strings.HasPrefix(address, "https://"): // never a file, which would be one of the phone's
 			real = firstOf(real, address)
 		case strings.HasPrefix(address, detourPath):
 			detour = firstOf(detour, address)
@@ -43,9 +44,14 @@ var (
 	errNoDetour  = errors.New("no detour")
 )
 
+// isDetour tells whether a path leads to a picture on the site and to nothing else there: the login goes along.
+func isDetour(to *url.URL) bool {
+	return strings.HasPrefix(to.Path, detourPath) && !strings.Contains(to.Path, `\`) && !slices.Contains(strings.Split(to.Path, "/"), "..")
+}
+
 // followDetour asks the site where a picture is. It gives its address, or the picture itself if the site hands it out at once.
 func (e *Engine) followDetour(ctx context.Context, client *messagix.Client, detour string) (address string, picture []byte, err error) {
-	if !strings.HasPrefix(detour, detourPath) { // the login goes along, so it goes nowhere else
+	if way, wrong := url.Parse(detour); wrong != nil || !strings.HasPrefix(detour, detourPath) || !isDetour(way) {
 		return "", nil, errElsewhere
 	}
 	target := site + detour
@@ -56,7 +62,7 @@ func (e *Engine) followDetour(ctx context.Context, client *messagix.Client, deto
 		headers.Set("sec-fetch-mode", "no-cors")
 		headers.Set("sec-fetch-site", "same-origin")
 		headers.Set("referer", site+"/messages/")
-		answer, body, reqErr := client.GetHTTP().MakeRequestOnceNoRedirect(ctx, target, http.MethodGet, headers, nil, types.NONE)
+		answer, body, reqErr := peek(ctx, client, target, headers)
 		if reqErr != nil {
 			return "", nil, reqErr
 		}
@@ -70,6 +76,27 @@ func (e *Engine) followDetour(ctx context.Context, client *messagix.Client, deto
 		return whereTo(answer, body)
 	}
 	return "", nil, fmt.Errorf("%w: too many redirects", errElsewhere)
+}
+
+// peek sends one request and follows nobody. Unlike the library it does not read more of the answer than a picture may have.
+func peek(ctx context.Context, client *messagix.Client, address string, headers http.Header) (*http.Response, []byte, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	request.Header = headers
+	web := *client.GetHTTP().HTTP
+	web.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	answer, err := web.Do(request)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer answer.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(answer.Body, largestPicture+1))
+	if err == nil && len(body) > largestPicture {
+		err = errTooLarge
+	}
+	return answer, body, err
 }
 
 func whereTo(answer *http.Response, body []byte) (string, []byte, error) {

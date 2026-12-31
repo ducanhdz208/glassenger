@@ -139,6 +139,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.call.CallBar
 import io.github.ducanhdz208.orbit.call.CallButton
+import io.github.ducanhdz208.orbit.OrbitApp
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.ChatInfo
 import io.github.ducanhdz208.orbit.core.Line
@@ -205,6 +206,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val drafts = HashMap<String, TextFieldState>()
 private val chosenPictures = HashMap<String, SnapshotStateList<Uri>>()
 private val namedPeople = HashMap<String, SnapshotStateList<Mention>>()
+
+/** What was half written for an account that has logged out goes with it. Gives back the files that others still wait to send. */
+internal fun forgetTyped(app: OrbitApp, account: String): Set<String> {
+    val gone = { key: String -> key.startsWith("$account/") }
+    chosenPictures.keys.filter(gone).forEach { app.prepared.keep(it, emptyList()) }
+    drafts.keys.removeAll(gone)
+    chosenPictures.keys.removeAll(gone)
+    namedPeople.keys.removeAll(gone)
+    return chosenPictures.values.flatten().mapNotNullTo(HashSet()) { it.path }
+}
 
 private const val PAGE = 60
 
@@ -992,13 +1003,14 @@ private fun Said(
                     Icon(Icons.Reply, null, size = 16.dp, color = palette.control)
                 }
             }
-            // Bubble row holds ONLY avatar + bubble so the avatar always bottom-aligns with the bubble.
+            // Bubble row holds ONLY avatar + bubble so the avatar always bottom-aligns with the bubble. What reactions need below the bubble is
+            // kept free below the avatar too, or it would sink with them.
             Row(
                 Modifier.fillMaxWidth().offset { IntOffset(swipeX.value.roundToInt(), 0) },
                 Arrangement.spacedBy(8.dp),
                 Alignment.Bottom,
             ) {
-                if (!message.mine) Box(Modifier.size(FACE)) {
+                if (!message.mine) Box((if (line.more.isEmpty()) Modifier.above(room) else Modifier).size(FACE)) {
                     if (line.last) Orb(remember(message.from, message.sender, message.face, chat) { message.speaker(chat) }, FACE)
                 }
                 Column(
@@ -1218,7 +1230,8 @@ private fun Shared(message: Message, address: String?, shape: Shape) {
 }
 
 private fun openLink(context: Context, link: String) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }.onFailure { Toast.makeText(context, "Nothing on this phone opens that", Toast.LENGTH_SHORT).show() }
+    if (!Links.mayOpen(link)) return Toast.makeText(context, "Orbit does not open links like this", Toast.LENGTH_SHORT).show()
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link).normalizeScheme())) }.onFailure { Toast.makeText(context, "Nothing on this phone opens that", Toast.LENGTH_SHORT).show() }
 }
 
 /** Small words below a message, without anything behind them. On a picture a soft light around them keeps them readable. */

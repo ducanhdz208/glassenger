@@ -29,6 +29,7 @@ import io.github.ducanhdz208.orbit.core.Pack
 import io.github.ducanhdz208.orbit.core.Picked
 import io.github.ducanhdz208.orbit.core.Piece
 import io.github.ducanhdz208.orbit.core.Reader
+import io.github.ducanhdz208.orbit.core.Scrub
 import io.github.ducanhdz208.orbit.core.Shared
 import io.github.ducanhdz208.orbit.core.Steady
 import io.github.ducanhdz208.orbit.core.Typist
@@ -415,7 +416,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override suspend fun file(chat: String, message: String): Fetched = withContext(slow) {
         runCatching { Fetched(engine.await().file(chat, message)) }.getOrElse {
-            Log.w("Orbit", "No file: ${it.message}")
+            Log.w("Orbit", "No file: ${Scrub.words(it.message)}")
             Fetched(problem = it.message.orEmpty().ifEmpty { "That did not work" })
         }
     }
@@ -459,7 +460,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override suspend fun seen(chat: String) = quietly { engine.await().seen(chat) }
 
     override suspend fun media(chat: String, message: String): String? = withContext(slow) {
-        runCatching { engine.await().media(chat, message) }.onFailure { Log.w("Orbit", "No picture: ${it.message}") }.getOrNull()
+        runCatching { engine.await().media(chat, message) }.onFailure { Log.w("Orbit", "No picture: ${Scrub.words(it.message)}") }.getOrNull()
     }
 
     override suspend fun unlock(pin: String): Unlocked = withContext(Dispatchers.IO) {
@@ -619,7 +620,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override val themes = MutableStateFlow<Map<String, MessengerTheme>>(emptyMap())
 
     private fun readThemes() {
-        scope.launch(Dispatchers.IO) { runCatching { themes.value = json.decodeFromString<List<MessengerTheme>>(engine.await().themes()).associateBy { it.id } }.onFailure { Log.w("Orbit", "Unreadable themes: ${it.message}") } }
+        scope.launch(Dispatchers.IO) { runCatching { themes.value = json.decodeFromString<List<MessengerTheme>>(engine.await().themes()).associateBy { it.id } }.onFailure { Log.w("Orbit", "Unreadable themes: ${it.javaClass.simpleName}") } }
     }
 
     override suspend fun lookForThemes(): String? = withContext(Dispatchers.IO) {
@@ -629,7 +630,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override suspend fun lookAtTheme(chat: String) = quietly { engine.await().lookAtTheme(chat) }
 
     override suspend fun themePicture(theme: String, night: Boolean): String? = withContext(slow) {
-        runCatching { engine.await().themePicture(theme, night) }.onFailure { Log.w("Orbit", "No picture of a theme: ${it.message}") }.getOrNull()
+        runCatching { engine.await().themePicture(theme, night) }.onFailure { Log.w("Orbit", "No picture of a theme: ${Scrub.words(it.message)}") }.getOrNull()
     }
 
     override suspend fun setTheme(chat: String, theme: String): String? = withContext(Dispatchers.IO) {
@@ -656,6 +657,14 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             me.value = Me()
             friends.value = emptyList()
             themes.value = emptyMap()
+            // The same object serves the next login where this one had the only place.
+            chats.value = null
+            ahead = null
+            typistJobs.values.forEach { it.cancel() }
+            typistJobs.clear()
+            typing.value = emptySet()
+            typists.value = emptyMap()
+            progress.value = emptyMap()
             synchronized(messageCache) { messageCache.clear() }
             synchronized(readerCache) { readerCache.clear() }
         }
@@ -665,7 +674,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override fun journal(): String = if (engine.isCompleted) runCatching { engine.getCompleted().log() }.getOrDefault("") else ""
 
     private suspend fun quietly(work: suspend () -> Unit) = withContext(Dispatchers.IO) {
-        runCatching { work() }.onFailure { Log.w("Orbit", "The engine refused: ${it.message}") }
+        runCatching { work() }.onFailure { Log.w("Orbit", "The engine refused: ${Scrub.words(it.message)}") }
         Unit
     }
 

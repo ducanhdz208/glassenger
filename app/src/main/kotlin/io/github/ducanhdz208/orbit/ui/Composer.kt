@@ -90,6 +90,7 @@ import io.github.ducanhdz208.orbit.core.Mentions
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Piece
 import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.share.mayTake
 import io.github.ducanhdz208.orbit.ui.media.VoiceRecorder
 import io.github.ducanhdz208.orbit.ui.parts.GlassBar
 import io.github.ducanhdz208.orbit.ui.parts.Icon
@@ -150,7 +151,7 @@ internal fun Composer(
     val keyboard = LocalSoftwareKeyboardController.current
     var pendingCameraFile by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
     val takeSystemPhoto = rememberLauncherForActivityResult(TakePicture()) { ok ->
-        val file = pendingCameraFile?.let { File(context.cacheDir, it) }
+        val file = pendingCameraFile?.let { File(cameraFolder(context), it) }
         pendingCameraFile = null
         if (file != null) {
             if (ok && file.length() > 0L && pictures.size < MOST_PICTURES) {
@@ -171,13 +172,13 @@ internal fun Composer(
         keyboard?.hide()
         focus.clearFocus()
         val launched = runCatching {
-            val file = File.createTempFile("orbit-camera-", ".jpg", context.cacheDir)
+            val file = File.createTempFile("orbit-camera-", ".jpg", cameraFolder(context))
             pendingCameraFile = file.name
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
             takeSystemPhoto.launch(uri)
         }
         if (launched.isFailure) {
-            pendingCameraFile?.let { File(context.cacheDir, it).delete() }
+            pendingCameraFile?.let { File(cameraFolder(context), it).delete() }
             pendingCameraFile = null
             onCameraFallback()
         }
@@ -187,7 +188,7 @@ internal fun Composer(
     }
     // Holding the camera films instead.
     val film = rememberLauncherForActivityResult(CaptureVideo()) { ok ->
-        val file = pendingCameraFile?.let { File(context.cacheDir, it) }
+        val file = pendingCameraFile?.let { File(cameraFolder(context), it) }
         pendingCameraFile = null
         if (file != null && ok && file.length() > 0L) onMedia(FileProvider.getUriForFile(context, "${context.packageName}.files", file)) else file?.delete()
     }
@@ -197,11 +198,11 @@ internal fun Composer(
         keyboard?.hide()
         focus.clearFocus()
         runCatching {
-            val file = File.createTempFile("orbit-camera-", ".mp4", context.cacheDir)
+            val file = File.createTempFile("orbit-camera-", ".mp4", cameraFolder(context))
             pendingCameraFile = file.name
             film.launch(FileProvider.getUriForFile(context, "${context.packageName}.files", file))
         }.onFailure {
-            pendingCameraFile?.let { File(context.cacheDir, it).delete() }
+            pendingCameraFile?.let { File(cameraFolder(context), it).delete() }
             pendingCameraFile = null
             Toast.makeText(context, "No camera app on this phone films", Toast.LENGTH_SHORT).show()
         }
@@ -364,6 +365,8 @@ internal fun Composer(
                                     // Stickers, GIFs and pictures of the keyboard, or what was copied.
                                     if (editing != null) given else given.consume { item ->
                                         val uri = item.uri ?: return@consume false
+                                        // What was copied may name a file that Orbit hands out itself, which only another app could have put there.
+                                        if (!mayTake(context, uri)) return@consume false
                                         val kind = context.contentResolver.getType(uri).orEmpty()
                                         if (!kind.startsWith("image/")) return@consume false
                                         if (kind == "image/gif" || kind == "image/webp" || pictures.size >= MOST_PICTURES) onMedia(uri) else pictures += uri

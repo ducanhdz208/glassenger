@@ -6,6 +6,7 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +54,7 @@ import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Measure
 import io.github.ducanhdz208.orbit.core.Message
+import io.github.ducanhdz208.orbit.core.Reach
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
@@ -307,20 +309,21 @@ fun FileBubble(
     }
 }
 
-/** Opens a downloaded file via FileProvider, blocking direct execution of APK/shell payloads. */
+/** Opens a downloaded file in another app, through the FileProvider. Never one that could run code. */
 suspend fun openDownloadedFile(context: android.content.Context, message: Message, path: String) {
     val file = File(path)
     if (!file.exists()) return
-    val name = message.name.ifBlank { file.name }
-    if (Measure.runs(name, message.mime)) {
-        Toast.makeText(context, "Orbit does not open executable files directly", Toast.LENGTH_LONG).show()
+    val name = Measure.fileName(message.name.ifBlank { file.name })
+    val type = Measure.type(name, message.mime, MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
+    // The name as it came and the name of the copy, what the sender said and what the file is opened as.
+    if (Measure.runs(message.name, message.mime) || Measure.runs(name, type)) {
+        Toast.makeText(context, "Orbit does not open files that could run code. You can still save it.", Toast.LENGTH_LONG).show()
         return
     }
-    val cacheCopy = File(File(context.cacheDir, "shared").apply { mkdirs() }, name.replace(Regex("[^A-Za-z0-9._-]"), "_"))
-    withContext(Dispatchers.IO) { runCatching { file.copyTo(cacheCopy, overwrite = true) } }.onFailure { return }
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", cacheCopy)
+    val copy = withContext(Dispatchers.IO) { runCatching { file.copyTo(Reach.place(context.cacheDir, path, name), overwrite = true) }.getOrNull() } ?: return
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", copy)
     val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, message.mime.ifBlank { "*/*" })
+        setDataAndType(uri, type)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK) // it is not opened from a page
     }
     runCatching { context.startActivity(intent) }.onFailure {

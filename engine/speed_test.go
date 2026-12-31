@@ -18,7 +18,7 @@ func BenchmarkSpeed(b *testing.B) {
 		b.Fatal(err)
 	}
 	defer e.store.shut()
-	e.store.self = me
+	e.store.self.Store(me)
 	now := time.Now().UnixMilli()
 	for _, query := range []string{
 		`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 199) INSERT INTO orbit_people (id, name, first, picture) SELECT 1000 + i, 'Somebody ' || i, 'S' || i, 'https://x/' || i FROM n`,

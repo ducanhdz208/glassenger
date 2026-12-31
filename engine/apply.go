@@ -14,7 +14,7 @@ func (s *archive) apply(news *table.LSTable) (changed map[int64]bool, gone []pla
 	changed = make(map[int64]bool)
 	var before, after int64
 	err = s.write(func(tx *sql.Tx) error {
-		a := applier{tx: tx, self: s.self, changed: changed}
+		a := applier{tx: tx, self: s.self.Load(), changed: changed}
 		a.err = tx.QueryRow(`SELECT total_changes()`).Scan(&before)
 		a.people(news)
 		a.keys(news)

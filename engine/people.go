@@ -42,11 +42,11 @@ func (e *Engine) FindPeople(words string) (string, error) {
 		return "", err
 	}
 	list := []Found{}
-	known := map[int64]bool{0: true, e.store.self: true}
+	known := map[int64]bool{0: true, e.store.self.Load(): true}
 	e.writing.Lock()
 	defer e.writing.Unlock()
 	err = e.store.write(func(tx *sql.Tx) error {
-		a := applier{tx: tx, self: e.store.self, changed: map[int64]bool{}}
+		a := applier{tx: tx, self: e.store.self.Load(), changed: map[int64]bool{}}
 		for _, r := range answer.LSInsertSearchResult {
 			id := r.GetFBID()
 			if known[id] || !r.ThreadType.IsOneToOne() || !r.CanViewerMessage && (r.OtherUserId == 0 || r.BlockedByViewerStatus != 0) {
@@ -87,7 +87,7 @@ func (e *Engine) Meet(person string) error {
 func (e *Engine) CreateGroup(people, name string) (string, error) {
 	var members []int64
 	for _, one := range strings.Fields(people) {
-		if id := number(one); id != 0 && id != e.store.self {
+		if id := number(one); id != 0 && id != e.store.self.Load() {
 			members = append(members, id)
 		}
 	}
@@ -123,8 +123,8 @@ func (e *Engine) CreateGroup(people, name string) (string, error) {
 		if _, err := tx.Exec(`UPDATE orbit_chats SET activity = max(activity, ?1), read_to = max(read_to, ?1) WHERE id = ?2`, time.Now().UnixMilli(), id); err != nil {
 			return err
 		}
-		for _, person := range append(members, e.store.self) {
-			if _, err := tx.Exec(`INSERT INTO orbit_members (chat, person, admin) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO NOTHING`, id, person, person == e.store.self); err != nil {
+		for _, person := range append(members, e.store.self.Load()) {
+			if _, err := tx.Exec(`INSERT INTO orbit_members (chat, person, admin) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO NOTHING`, id, person, person == e.store.self.Load()); err != nil {
 				return err
 			}
 		}
@@ -182,6 +182,11 @@ func (e *Engine) GroupPicture(chat, file string) error {
 	id := number(chat)
 	if kind, _ := e.store.chatType(id); kind.IsWhatsApp() {
 		return errors.New("The picture of an encrypted group can only be changed in Messenger")
+	}
+	if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
+		return errors.New("The picture could not be read")
+	} else if info.Size() > largestPicture {
+		return errors.New("The picture is too large")
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -241,7 +246,7 @@ func (e *Engine) AddPeople(chat, people string) error {
 func (e *Engine) RemovePerson(chat, person string) error {
 	id, who := number(chat), number(person)
 	kind, _ := e.store.chatType(id)
-	self := who == e.store.self
+	self := who == e.store.self.Load()
 	var err error
 	switch {
 	case kind == table.ENCRYPTED_OVER_WA_GROUP && self:
@@ -273,7 +278,7 @@ func (e *Engine) RemovePerson(chat, person string) error {
 
 // Leave takes the person out of a group.
 func (e *Engine) Leave(chat string) error {
-	return e.RemovePerson(chat, strconv.FormatInt(e.store.self, 10))
+	return e.RemovePerson(chat, strconv.FormatInt(e.store.self.Load(), 10))
 }
 
 // MakeAdmin lets somebody manage a group, or no longer.
@@ -378,7 +383,7 @@ func (e *Engine) secretGroupNews(news *events.GroupInfo) {
 		return
 	}
 	e.writing.Lock()
-	err := e.store.write(func(tx *sql.Tx) error { return changeGroup(tx, e.store.self, chat, news) })
+	err := e.store.write(func(tx *sql.Tx) error { return changeGroup(tx, e.store.self.Load(), chat, news) })
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not store what changed in a group")

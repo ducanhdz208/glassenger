@@ -144,7 +144,7 @@ func (e *Engine) unlock(ctx context.Context, client *messagix.Client, secret *wh
 	if err != nil {
 		return err
 	}
-	virtual, err := history.GetVirtualDevice(ctx, backup, e.store.self, recovery.Code)
+	virtual, err := history.GetVirtualDevice(ctx, backup, e.store.self.Load(), recovery.Code)
 	if err != nil {
 		return err
 	}
@@ -183,7 +183,7 @@ func (e *Engine) olderSecret(ctx context.Context, client *messagix.Client, chat 
 	}
 	page, err := client.GetSecureHistoryClient().FetchMessages(ctx, device, strconv.FormatInt(chat, 10), true, from, count)
 	switch {
-	case errors.Is(err, securehistory.ErrArchiveThreadNotFound), errors.Is(err, securehistory.ErrArchiveRangeRejected) && chat == e.store.self:
+	case errors.Is(err, securehistory.ErrArchiveThreadNotFound), errors.Is(err, securehistory.ErrArchiveRangeRejected) && chat == e.store.self.Load():
 		return false, e.readTo(chat, from, true)
 	case errors.Is(err, securehistory.ErrArchiveDeleted), errors.Is(err, securehistory.ErrArchiveBackupMismatch):
 		// The person made a new backup, which has a PIN of its own.
@@ -206,7 +206,7 @@ func (e *Engine) olderSecret(ctx context.Context, client *messagix.Client, chat 
 		}
 	}
 	group := kind == table.ENCRYPTED_OVER_WA_GROUP
-	found := page.Decrypt(ctx, device, strconv.FormatInt(chat, 10), e.store.self, group)
+	found := page.Decrypt(ctx, device, strconv.FormatInt(chat, 10), e.store.self.Load(), group)
 	if len(found) < len(page.Messages) {
 		e.log.Warn().Msg("Some old messages could not be decrypted: " + strconv.Itoa(len(page.Messages)-len(found)))
 	}
@@ -262,7 +262,7 @@ func (e *Engine) recentSecret(ctx context.Context, client *messagix.Client, chat
 		}
 	}
 	group := kind == table.ENCRYPTED_OVER_WA_GROUP
-	found := page.Decrypt(ctx, device, strconv.FormatInt(chat, 10), e.store.self, group)
+	found := page.Decrypt(ctx, device, strconv.FormatInt(chat, 10), e.store.self.Load(), group)
 	list := e.fromPage(found, chat)
 	e.writing.Lock()
 	wrote, err := e.store.putAll(list, kind)
@@ -317,7 +317,7 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 	m := message{
 		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text, Link: linkOf(content), ReplyID: replyID, Past: true,
 		Media: openMedia(words, old.Attachments), aside: answeredSecret(content), mentioned: secretMentionedJIDs(words),
-		marks: secretMarks(content, old.Message.TimestampMS), choices: choicesOf(words),
+		marks: secretMarks(content, old.Message.TimestampMS), choices: choicesOf(words), encrypted: true,
 	}
 	reacted := make(map[int64]int64)
 	for _, later := range old.Supplementals {
@@ -405,7 +405,7 @@ var errRefusedOne = errors.New("Messenger does not give out these messages")
 func (e *Engine) searchChats(ctx context.Context, client *messagix.Client) {
 	rows, err := e.store.db.Query(`
 		SELECT p.id FROM orbit_tray t JOIN orbit_people p ON p.id = t.person LEFT JOIN orbit_chats c ON c.id = p.id
-		WHERE p.id <> ? AND p.searched < ? AND (c.id IS NULL OR c.activity = 0) ORDER BY t.rank LIMIT 40`, e.store.self, time.Now().UnixMilli()-30*day)
+		WHERE p.id <> ? AND p.searched < ? AND (c.id IS NULL OR c.activity = 0) ORDER BY t.rank LIMIT 40`, e.store.self.Load(), time.Now().UnixMilli()-30*day)
 	if err != nil {
 		return
 	}
@@ -456,7 +456,7 @@ func (e *Engine) fetchPictures(ctx context.Context, client *messagix.Client) {
 		return
 	}
 	var own int64 // the person's own picture stands for the account
-	if e.store.db.QueryRow(`SELECT id FROM orbit_people WHERE id = ? AND picture = '' AND asked < ?`, e.store.self, time.Now().UnixMilli()-day).Scan(&own) == nil {
+	if e.store.db.QueryRow(`SELECT id FROM orbit_people WHERE id = ? AND picture = '' AND asked < ?`, e.store.self.Load(), time.Now().UnixMilli()-day).Scan(&own) == nil {
 		ids = append([]int64{own}, ids...)
 	}
 	for _, id := range ids {

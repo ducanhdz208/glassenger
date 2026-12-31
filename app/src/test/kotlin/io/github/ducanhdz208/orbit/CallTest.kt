@@ -7,6 +7,7 @@ import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.call.CallPage
 import io.github.ducanhdz208.orbit.call.CallProcess
 import io.github.ducanhdz208.orbit.call.CallState
+import io.github.ducanhdz208.orbit.call.Wipes
 import io.github.ducanhdz208.orbit.call.Callee
 import io.github.ducanhdz208.orbit.call.Errand
 import io.github.ducanhdz208.orbit.call.Errand.Fate
@@ -334,7 +335,93 @@ class CallTest {
     fun `the page's ringing is taken only when it is a file`() {
         assertNull(CallPage.tune("\"\""))
         assertNull(CallPage.tune("\"" + "A".repeat(300) + "<script>\""))
-        assertEquals(600, CallPage.tune("\"" + java.util.Base64.getEncoder().encodeToString(ByteArray(600)) + "\"")!!.size)
+        fun handed(file: ByteArray) = CallPage.tune("\"" + java.util.Base64.getEncoder().encodeToString(file) + "\"")
+        assertEquals(600, handed("OggS".toByteArray().copyOf(600))!!.size)
+        assertNull("no sound", handed(ByteArray(600)))
+        assertNull("too short to be one", handed("OggS".toByteArray().copyOf(400)))
+    }
+
+    @Test
+    fun `only what begins like a sound goes to the player`() {
+        fun begins(vararg bytes: Int) = CallPage.isSound(ByteArray(64).also { file -> bytes.forEachIndexed { i, one -> file[i] = one.toByte() } })
+        fun words(first: String, at8: String = "", from: Int = 0) = CallPage.isSound(ByteArray(64).also {
+            first.toByteArray().copyInto(it, from)
+            at8.toByteArray().copyInto(it, 8)
+        })
+        assertTrue(words("OggS"))
+        assertTrue(words("ID3"))
+        assertTrue(words("ftypM4A ", from = 4))
+        assertTrue(words("RIFF", at8 = "WAVE"))
+        assertTrue("WebM", begins(0x1A, 0x45, 0xDF, 0xA3))
+        assertTrue("an MP3 without a note about itself", begins(0xFF, 0xFB, 0x90, 0x00))
+        assertFalse("a picture", words("RIFF", at8 = "WEBP"))
+        assertFalse("a JPEG", begins(0xFF, 0xD8, 0xFF, 0xE0))
+        assertFalse("a page", words("<!DOCTYPE html>"))
+        assertFalse(begins(0x50, 0x4B, 0x03, 0x04))
+        assertFalse(CallPage.isSound("OggS".toByteArray()))
+    }
+
+    @Test
+    fun `the page's ringing is only fetched from Facebook or from the page itself`() {
+        val from = Regex(CallPage.SOUNDS, RegexOption.IGNORE_CASE)
+        fun may(address: String) = from.containsMatchIn(address)
+        assertTrue(may("https://static.xx.fbcdn.net/rsrc.php/v4/a.ogg"))
+        assertTrue(may("https://www.facebook.com/sounds/ring.mp3"))
+        assertTrue(may("https://web.facebook.com:443/a"))
+        assertTrue(may("https://www.messenger.com/a.mp4"))
+        assertTrue(may("blob:https://www.facebook.com/0b1c"))
+        assertTrue(may("data:audio/wav;base64,AAAA"))
+        for (other in listOf(
+            "http://static.xx.fbcdn.net/a.ogg", "https://example.com/a.ogg", "https://evilfbcdn.net/a", "https://fbcdn.net.example.com/a", "https://example.com/?https://www.facebook.com/",
+            "https://www.facebook.com@example.com/a", "https://www.facebook.com:8080/a", "file:///etc/hosts", "",
+        )) assertFalse(other, may(other))
+        assertTrue("call_page.js finds it with the labels", "sounds:/${CallPage.SOUNDS}/i};" in CallPage.WORDS)
+    }
+
+    @Test
+    fun `only the pages of calls may hear and see`() {
+        for (host in listOf("www.facebook.com", "web.facebook.com", "facebook.com", "m.facebook.com", "www.messenger.com", "messenger.com", "WWW.Facebook.com.")) {
+            assertTrue(host, CallPage.mayHear("https", host, -1))
+        }
+        assertTrue(CallPage.mayHear("https", "www.facebook.com", 443))
+        for (host in listOf("apps.facebook.com", "meta.com", "www.meta.com", "evilfacebook.com", "facebook.com.example.com", "", null)) assertFalse("$host", CallPage.mayHear("https", host, -1))
+        assertFalse(CallPage.mayHear("http", "www.facebook.com", -1))
+        assertFalse(CallPage.mayHear("https", "www.facebook.com", 8443))
+        // Both addresses at which calls are opened.
+        for (home in listOf(CallPage.HOME, CallPage.WEB)) assertTrue(home, CallPage.mayHear("https", java.net.URI(home).host, -1))
+    }
+
+    @Test
+    fun `a cookie says one thing, and the secret ones are kept from scripts`() {
+        assertEquals("c_user=123; Domain=.facebook.com; Path=/; Secure", CallPage.cookie("c_user", "123"))
+        assertEquals("xs=12%3Aab; Domain=.facebook.com; Path=/; Secure; HttpOnly", CallPage.cookie("xs", "12%3Aab"))
+        for (name in listOf("datr", "sb", "fr")) assertTrue(name, CallPage.cookie(name, "a")!!.endsWith("; HttpOnly"))
+        assertEquals("locale=en_US; Domain=.facebook.com; Path=/; Secure", CallPage.cookie("locale", "en_US"))
+        assertNull(CallPage.cookie("xs", "a; Domain=example.com"))
+        assertNull(CallPage.cookie("x;s", "a"))
+        assertNull(CallPage.cookie("a=b", "c"))
+        assertNull(CallPage.cookie("", "a"))
+        assertNull(CallPage.cookie("a", "b\r\nc"))
+        assertNull(CallPage.cookie("a\n", "b"))
+    }
+
+    @Test
+    fun `the process waits until the login is out of the browser, but not for ever`() {
+        val wipes = Wipes(longest = 3_000)
+        assertFalse(wipes.pending(0))
+        wipes.begins(1_000)
+        assertTrue(wipes.pending(1_700))
+        wipes.done()
+        assertFalse(wipes.pending(1_700))
+        wipes.begins(5_000)
+        wipes.begins(5_100)
+        wipes.done()
+        assertTrue("one of two is still going", wipes.pending(5_200))
+        assertFalse("no word came", wipes.pending(8_100))
+        wipes.done()
+        wipes.done()
+        wipes.begins(9_000)
+        assertTrue(wipes.pending(9_100))
     }
 
     @Test

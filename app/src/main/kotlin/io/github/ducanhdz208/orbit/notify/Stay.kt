@@ -261,6 +261,12 @@ class DeedReceiver : BroadcastReceiver() {
         val app = context.orbit
         val account = intent.getStringExtra(Bell.ACCOUNT) ?: return
         val chat = intent.getStringExtra(Bell.CHAT) ?: return
+        // A button that was still up when the lock shut does nothing: whoever holds the phone may not be the person.
+        if (app.lock.veils()) {
+            app.lock.look()
+            app.bell.draw()
+            return
+        }
         // What was typed, or the emoji of the button.
         val words = if (intent.action == Bell.LIKED) intent.getStringExtra(Bell.WORDS).orEmpty() else RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Bell.WORDS)?.toString().orEmpty()
         val messenger = app.accounts.messenger(account)

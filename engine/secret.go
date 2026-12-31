@@ -24,11 +24,11 @@ import (
 
 func (e *Engine) device(ctx context.Context) *store.Device {
 	known, err := strconv.ParseUint(e.store.note("device"), 10, 16)
-	if err != nil || e.store.self == 0 {
+	if err != nil || e.store.self.Load() == 0 {
 		return nil
 	}
 	device, err := e.devices.GetDevice(ctx, waTypes.JID{
-		User: strconv.FormatInt(e.store.self, 10), Device: uint16(known), Server: waTypes.MessengerServer,
+		User: strconv.FormatInt(e.store.self.Load(), 10), Device: uint16(known), Server: waTypes.MessengerServer,
 	})
 	if err != nil {
 		e.log.Err(err).Msg("Could not read the device keys")
@@ -72,7 +72,7 @@ func (e *Engine) trySecret(ctx context.Context, client *messagix.Client) error {
 		}
 		device = e.devices.NewDevice()
 		client.SetDevice(device)
-		if err := client.RegisterE2EE(ctx, e.store.self); err != nil {
+		if err := client.RegisterE2EE(ctx, e.store.self.Load()); err != nil {
 			if exhttp.IsNetworkError(err) { // Facebook has not heard of it
 				e.lock.Lock()
 				e.newDevice = false
@@ -254,11 +254,7 @@ func (e *Engine) renewDevice(ctx context.Context, client *messagix.Client) {
 }
 
 func (e *Engine) takeSecret(news *events.FBMessage) bool {
-	if dsm := news.Transport.GetProtocol().GetIntegral().GetDSM().GetDestinationJID(); dsm != "" {
-		if dest, err := waTypes.ParseJID(dsm); err == nil && dest.User != "" && number(news.Info.Chat.User) != number(dest.User) {
-			news.Info.Chat = dest
-		}
-	}
+	e.whereItWent(news)
 	payload := news.GetConsumerApplication().GetPayload()
 	chatID, sender, at := chatOf(news.Info), number(news.Info.Sender.User), news.Info.Timestamp.UnixMilli()
 	if revoked := payload.GetApplicationData().GetRevoke().GetKey().GetID(); revoked != "" {
@@ -302,18 +298,29 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 	}
 	e.noteAnatomy(news)
 	content := said(news)
+	namesMe := false
 	if jids := secretMentionedJIDs(content); len(jids) > 0 {
 		text = e.resolveSecretMentions(chatID, text, jids)
-		if mentionsIn(e.store.self, jids) {
-			_, _ = e.store.db.Exec(keepNamed, chatID, news.Info.ID)
-		}
+		namesMe = mentionsIn(e.store.self.Load(), jids)
 	}
 	var replyID string
 	if qm := news.FBApplication.GetMetadata().GetQuotedMessage(); qm != nil {
 		replyID = qm.GetStanzaID()
 	}
 	return e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Link: linkOf(news), ReplyID: replyID, Media: openMedia(content, nil), aside: answeredSecret(news),
-		marks: secretMarks(news, at), choices: choicesOf(content)})
+		marks: secretMarks(news, at), choices: choicesOf(content), namesMe: namesMe})
+}
+
+// whereItWent puts a message that was sent from another device of the person into the chat that it was sent to. Such a message comes from
+// their own account and names that chat itself. Whoever else names a chat wants their words to stand where they were not said.
+func (e *Engine) whereItWent(news *events.FBMessage) {
+	named := news.Transport.GetProtocol().GetIntegral().GetDSM().GetDestinationJID()
+	if named == "" || !news.Info.IsFromMe || number(news.Info.Sender.User) != e.store.self.Load() {
+		return
+	}
+	if to, err := waTypes.ParseJID(named); err == nil && number(to.User) != 0 && number(news.Info.Chat.User) != number(to.User) {
+		news.Info.Chat = to
+	}
 }
 
 func secretMentionedJIDs(content *waConsumerApplication.ConsumerApplication_Content) []string {
@@ -339,6 +346,7 @@ func describeSecret(news *events.FBMessage) (kind, text string, isMessage bool) 
 }
 
 func (e *Engine) keep(info waTypes.MessageInfo, m message) bool {
+	m.encrypted = true
 	m.Chat = chatOf(info)
 	m.Sender = number(info.Sender.User)
 	m.TS = info.Timestamp.UnixMilli()
@@ -349,7 +357,7 @@ func (e *Engine) keep(info waTypes.MessageInfo, m message) bool {
 	e.writing.Lock()
 	err := e.store.putForGood(m, kind)
 	e.writing.Unlock()
-	if m.Sender != e.store.self {
+	if m.Sender != e.store.self.Load() {
 		e.pace.came(info.Timestamp)
 		e.tellTyping(m.Chat, m.Sender, false) // they have said it
 	}

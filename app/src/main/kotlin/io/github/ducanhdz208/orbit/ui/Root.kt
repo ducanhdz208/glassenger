@@ -119,9 +119,18 @@ fun Root() {
         Clock(LocalPalette.current.dark)
         val seat by app.accounts.seat.collectAsStateWithLifecycle()
         val wanted by app.wanted.collectAsStateWithLifecycle()
-        LaunchedEffect(wanted) { wanted?.let { if (it.account != seat.key) app.accounts.show(it.account) } }
+        val asked by app.asked.collectAsStateWithLifecycle()
         // Another account is another app: nothing of the first may be left on the screen.
-        BehindLock { Announced { key(seat.key) {
+        BehindLock {
+        // What a notification or another app asks for can bring another account forward, and that only once somebody is let in.
+        LaunchedEffect(wanted) { wanted?.let { if (it.account != seat.key) app.accounts.show(it.account) } }
+        LaunchedEffect(asked) {
+            asked?.let {
+                app.accounts.show(it)
+                app.asked.value = null
+            }
+        }
+        Announced { key(seat.key) {
             val loggedIn by seat.messenger.loggedIn.collectAsStateWithLifecycle()
             Crossfade(loggedIn, Modifier.fillMaxSize().ground(LocalPalette.current), tween(260), "login") { known ->
                 when (known) {

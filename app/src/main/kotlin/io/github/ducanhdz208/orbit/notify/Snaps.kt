@@ -12,8 +12,10 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import io.github.ducanhdz208.orbit.BuildConfig
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Messenger
+import io.github.ducanhdz208.orbit.core.Trust
 import java.io.File
 
 /**
@@ -25,13 +27,17 @@ object Snaps {
     private const val SIDE = 1024
     private const val KEPT = 3 * 24 * 60 * 60_000L
 
+    /** The made-up people of the trial builds have their pictures in files. */
+    private val madeUp = BuildConfig.DEBUG || BuildConfig.APPLICATION_ID.endsWith(".demo")
+
     fun has(message: Message): Boolean = message.url.isNotEmpty() && (message.kind == Message.PHOTO || message.kind == Message.GIF || message.kind == Message.STICKER)
 
     /** Null when it can't be had now. */
     suspend fun of(context: Context, messenger: Messenger, account: String, chat: String, message: Message): Uri? = runCatching {
         val file = File(folder(context, account), "${"$chat/${message.key}".hashCode().toUInt()}.jpg")
         if (!file.exists()) {
-            val address = if (message.isSecret) "file://${messenger.media(chat, message.id) ?: return null}" else message.url
+            // What the engine fetched is a file of Orbit's own. Any other address came from outside and may only lead there.
+            val address = if (message.isSecret) "file://${messenger.media(chat, message.id) ?: return null}" else message.url.takeIf { Trust.mayShow(it, madeUp) } ?: return null
             val request = ImageRequest.Builder(context).data(address).size(SIDE).allowHardware(false).build()
             val whole = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap() ?: return null
             write(whole, file)

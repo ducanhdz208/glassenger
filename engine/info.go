@@ -27,7 +27,7 @@ func (e *Engine) Info(chat string) (string, error) {
 	_ = e.store.db.QueryRow(`SELECT name FROM orbit_people WHERE id = ?`, id).Scan(&info.Name)
 	rows, err := e.store.db.Query(`
 		SELECT m.person, coalesce(p.name, ''), m.nick, coalesce(p.picture, ''), m.admin > 0 FROM orbit_members m LEFT JOIN orbit_people p ON p.id = m.person
-		WHERE m.chat = ? ORDER BY m.person = ? DESC, coalesce(nullif(m.nick, ''), p.name) COLLATE NOCASE`, id, e.store.self)
+		WHERE m.chat = ? ORDER BY m.person = ? DESC, coalesce(nullif(m.nick, ''), p.name) COLLATE NOCASE`, id, e.store.self.Load())
 	if err != nil {
 		return "", err
 	}
@@ -38,7 +38,7 @@ func (e *Engine) Info(chat string) (string, error) {
 		if err = rows.Scan(&person, &m.Name, &m.Nick, &m.Picture, &m.Admin); err != nil {
 			return "", err
 		}
-		m.ID, m.Me = fmt.Sprint(person), person == e.store.self
+		m.ID, m.Me = fmt.Sprint(person), person == e.store.self.Load()
 		info.Members = append(info.Members, m)
 	}
 	if info.Photos, err = e.store.said(id, 90, "AND m.kind = '"+kindPhoto+"' AND m.url <> ''"); err != nil {

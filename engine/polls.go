@@ -153,7 +153,7 @@ func (s *archive) ballot(chat int64, poll string) (*Ballot, error) {
 		switch {
 		case person == 0:
 			continue
-		case person == s.self:
+		case person == s.self.Load():
 			option.Mine = true
 		default:
 			option.Who = append(option.Who, firstOf(name, "Somebody"))
@@ -190,7 +190,7 @@ var errSealed = errors.New("Votes in an encrypted chat only work in Messenger it
 
 func (s *archive) ownVotes(poll string) (list []int64) {
 	list = []int64{}
-	rows, err := s.db.Query(`SELECT option FROM orbit_votes WHERE poll = ? AND person = ? ORDER BY option`, poll, s.self)
+	rows, err := s.db.Query(`SELECT option FROM orbit_votes WHERE poll = ? AND person = ? ORDER BY option`, poll, s.self.Load())
 	if err != nil {
 		return
 	}
@@ -240,11 +240,11 @@ func (e *Engine) vote(chat, poll string, chosen []int64, added []string) error {
 		defer e.writing.Unlock()
 		defer e.listener.Changed("messages", chat)
 		return e.store.write(func(tx *sql.Tx) error {
-			if _, err := tx.Exec(`DELETE FROM orbit_votes WHERE poll = ? AND person = ?`, poll, e.store.self); err != nil {
+			if _, err := tx.Exec(`DELETE FROM orbit_votes WHERE poll = ? AND person = ?`, poll, e.store.self.Load()); err != nil {
 				return err
 			}
 			for _, option := range options {
-				if _, err := tx.Exec(`INSERT INTO orbit_votes SELECT poll, id, ?, 0 FROM orbit_options WHERE poll = ? AND id = ?`, e.store.self, poll, option); err != nil {
+				if _, err := tx.Exec(`INSERT INTO orbit_votes SELECT poll, id, ?, 0 FROM orbit_options WHERE poll = ? AND id = ?`, e.store.self.Load(), poll, option); err != nil {
 					return err
 				}
 			}

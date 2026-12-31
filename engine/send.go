@@ -99,7 +99,7 @@ func (e *Engine) inTurn(chat int64, most time.Duration) (wait, done func()) {
 
 // Again sends a message that failed. It keeps its ID, so it can't arrive twice.
 func (e *Engine) Again(chat, id string) error {
-	m := message{Chat: number(chat), ID: id, Sender: e.store.self, State: stateSending}
+	m := message{Chat: number(chat), ID: id, Sender: e.store.self.Load(), State: stateSending}
 	err := e.store.db.QueryRow(`SELECT kind, text, url, otid, width, height, reply_id, ts, forwarded > 0, big, source FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).
 		Scan(&m.Kind, &m.Text, &m.URL, &m.OTID, &m.Width, &m.Height, &m.ReplyID, &m.TS, &m.Forwarded, &m.Big, &m.source)
 	if err == nil {

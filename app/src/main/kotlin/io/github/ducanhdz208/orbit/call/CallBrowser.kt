@@ -311,7 +311,11 @@ class CallBrowser private constructor(
             window.destroy()
         }
         // The next call has the same jar.
-        if (last) runCatching { CookieManager.getInstance().run { removeAllCookies { flush() } } }
+        if (last) {
+            // The process stays until this is done, or the login would be left on the phone.
+            Carriers.wipes.begins(SystemClock.elapsedRealtime())
+            runCatching { CookieManager.getInstance().run { removeAllCookies { flush(); Carriers.wipes.done() } } }.onFailure { Carriers.wipes.done() }
+        }
     }
 
     private fun note(words: String) = CallReceiver.note(context, words)
@@ -351,14 +355,16 @@ class CallBrowser private constructor(
     }
 
     private fun load(login: String) {
-        val cookies = JSONObject(login).run { keys().asSequence().map { it to getString(it) }.toList() }
-        val me = self.takeIf(CallPage::isAccount) ?: cookies.firstOrNull { it.first == "c_user" }?.second.orEmpty()
+        val kept = JSONObject(login).run { keys().asSequence().map { it to getString(it) }.toList() }
+        val me = self.takeIf(CallPage::isAccount) ?: kept.firstOrNull { it.first == "c_user" }?.second.orEmpty()
+        val cookies = kept.mapNotNull { (name, value) -> CallPage.cookie(name, value) }
         val jar = CookieManager.getInstance().apply { setAcceptCookie(true) }
         val hosts = listOf(CallPage.HOME, CallPage.WEB)
         var left = cookies.size * hosts.size
         if (left == 0) return fail(CallPage.UNSTARTED)
         main.postDelayed(look, LOOKING)
-        for (host in hosts) for ((name, value) in cookies) jar.setCookie(host, "$name=$value; Domain=.facebook.com; Path=/; Secure") {
+        // Nothing is written out to disk here: the browser has them at once, and they are taken out again after the call.
+        for (host in hosts) for (cookie in cookies) jar.setCookie(host, cookie) {
             if (--left > 0 || closed || phase == CallPage.Phase.ENDED) return@setCookie
             fed = true
             val window = rang
@@ -372,7 +378,6 @@ class CallBrowser private constructor(
                 if (stand == null && incoming) hear(me)
                 ringAgain(window)
             } else begin()
-            jar.flush()
         }
     }
 
@@ -601,12 +606,13 @@ class CallBrowser private constructor(
     }
 
     private fun give(request: PermissionRequest) {
-        val given = if (!answered || !isFacebook(request.origin)) emptyList() else request.resources.filter {
+        val from = request.origin
+        val given = if (!answered || !CallPage.mayHear(from.scheme, from.host, from.port)) emptyList() else request.resources.filter {
             it == PermissionRequest.RESOURCE_AUDIO_CAPTURE || camera && it == PermissionRequest.RESOURCE_VIDEO_CAPTURE
         }
         if (given.isEmpty()) request.deny() else request.grant(given.toTypedArray())
         val asked = request.resources.map { if (it == PermissionRequest.RESOURCE_AUDIO_CAPTURE) "the microphone" else if (it == PermissionRequest.RESOURCE_VIDEO_CAPTURE) "the camera" else "something else" }
-        note("the page wants ${asked.joinToString(" and ")}, given: ${given.size} of ${asked.size}" + if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "" else ", Orbit itself has no microphone")
+        note("the page wants ${asked.joinToString(" and ")}, given: ${given.size} of ${asked.size}, asked from ${CallPage.place(from.host.orEmpty())}" + if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "" else ", Orbit itself has no microphone")
     }
 
     private inner class Chrome(private val window: WebView) : WebChromeClient() {
@@ -638,14 +644,16 @@ class CallBrowser private constructor(
         }
 
         override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
-            if (consoleMessage.messageLevel() != ConsoleMessage.MessageLevel.ERROR || phase == CallPage.Phase.ENDED) return false
+            // Otherwise the browser writes it into the phone's log, word for word. That of the stand-in is read there while calls are tried out.
+            val quiet = stand == null && !BuildConfig.DEBUG
+            if (consoleMessage.messageLevel() != ConsoleMessage.MessageLevel.ERROR || phase == CallPage.Phase.ENDED) return quiet
             val said = consoleMessage.message().orEmpty()
             val known = CallPage.mishap(said)
             // What a page may not do it complains of all the time.
             if (known?.startsWith("not allowed") != true && isFront(window)) moaned = SystemClock.elapsedRealtime()
             val kind = listOfNotNull(known, CallPage.masked(said).takeIf { known?.startsWith("not allowed") != true && it.length > 1 }).joinToString(": ").ifEmpty { "of a kind not known" }
             if (mishaps.size < 8 && mishaps.add(kind)) note("the page complains: $kind")
-            return false
+            return quiet
         }
     }
 

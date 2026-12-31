@@ -38,6 +38,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import io.github.ducanhdz208.orbit.call.CallBrowser
 import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.core.Scrub
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Tint
@@ -95,7 +96,7 @@ fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = fals
                 onError = {
                     // The process of calls draws this too, and must never open the engine a second time. So the messenger is asked for only here and above.
                     if (!CallBrowser.isHere()) {
-                        app.messenger.noPicture(chat.id, "${reason(it.result.throwable)} at ${picture.substringBefore('?')}, ${pictures.size - dead - 1} more to try")
+                        app.messenger.noPicture(chat.id, "${reason(it.result.throwable)} at ${Scrub.site(picture)}, ${pictures.size - dead - 1} more to try")
                         if (it.result.throwable !is HttpException) missed = true
                     }
                     dead++

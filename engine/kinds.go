@@ -47,9 +47,9 @@ func describe(m *table.WrappedMessage) (kind, text, url string) {
 	case len(m.Stickers) > 0:
 		sticker := m.Stickers[0]
 		if moving := sticker.PlayableUrlMimeType; moving == "image/webp" || moving == "image/gif" {
-			return kindSticker, m.Text, firstOf(sticker.PlayableUrl, sticker.PreviewUrl, sticker.ImageUrl)
+			return kindSticker, m.Text, anyAddress(sticker.PlayableUrl, sticker.PreviewUrl, sticker.ImageUrl)
 		}
-		return kindSticker, m.Text, firstOf(sticker.PreviewUrl, sticker.ImageUrl, sticker.PlayableUrl)
+		return kindSticker, m.Text, anyAddress(sticker.PreviewUrl, sticker.ImageUrl, sticker.PlayableUrl)
 	case m.StickerId != 0:
 		return kindSticker, m.Text, ""
 	case m.Text != "":

@@ -130,7 +130,7 @@ func (e *Engine) Seen(chat string) {
 			SELECT *, coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state <> 0), 0) AS waiting,
 				coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0), 0) AS last,
 				coalesce((SELECT max(ts) FROM orbit_messages WHERE chat = c.id AND state = 0 AND ts > 0 AND sender = ?2), 0) AS own
-			FROM orbit_chats c WHERE c.id = ?1)`, id, e.store.self).Scan(&readTo, &toldTo, &news, &latest, &answered) != nil {
+			FROM orbit_chats c WHERE c.id = ?1)`, id, e.store.self.Load()).Scan(&readTo, &toldTo, &news, &latest, &answered) != nil {
 		return
 	}
 	if latest <= readTo && latest <= toldTo {
@@ -155,7 +155,7 @@ func (e *Engine) Seen(chat string) {
 // notSeen are the messages of others since then, by who sent them. The latest are enough: nobody looks up how far back somebody has read.
 func (e *Engine) notSeen(chat int64, kind table.ThreadType, since int64) map[waTypes.JID][]waTypes.MessageID {
 	unread := make(map[waTypes.JID][]waTypes.MessageID)
-	rows, err := e.store.db.Query(`SELECT id, sender FROM orbit_messages WHERE chat = ? AND ts > ? AND sender <> ? ORDER BY ts DESC LIMIT 60`, chat, since, e.store.self)
+	rows, err := e.store.db.Query(`SELECT id, sender FROM orbit_messages WHERE chat = ? AND ts > ? AND sender <> ? ORDER BY ts DESC LIMIT 60`, chat, since, e.store.self.Load())
 	if err != nil {
 		return nil
 	}
@@ -277,7 +277,7 @@ func (e *Engine) expectMore(news *table.LSTable) {
 	e.writing.Lock()
 	defer e.writing.Unlock()
 	_ = e.store.write(func(tx *sql.Tx) error {
-		a := applier{tx: tx, self: e.store.self, changed: make(map[int64]bool)}
+		a := applier{tx: tx, self: e.store.self.Load(), changed: make(map[int64]bool)}
 		for _, r := range first {
 			a.hole(r)
 		}
@@ -404,7 +404,7 @@ func (e *Engine) ownRead(news *events.Receipt) {
 
 // readElsewhere takes the note that the person's other devices leave for each other. Orbit only needs to know what was read.
 func (e *Engine) readElsewhere(info waTypes.MessageInfo, notes *waArmadilloApplication.Armadillo_ApplicationData_MetadataSyncNotification) bool {
-	if number(info.Sender.User) != e.store.self {
+	if number(info.Sender.User) != e.store.self.Load() {
 		return true
 	}
 	for _, note := range notes.GetActions() {

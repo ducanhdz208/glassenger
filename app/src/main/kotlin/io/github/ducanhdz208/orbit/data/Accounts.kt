@@ -1,18 +1,24 @@
 package io.github.ducanhdz208.orbit.data
 
 import io.github.ducanhdz208.orbit.call.CallBrowser
+import android.app.ActivityManager
 import android.content.Context
+import android.os.Process
 import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.firstAccounts
 import io.github.ducanhdz208.orbit.makeMessenger
 import io.github.ducanhdz208.orbit.orbit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 /** The account that is shown, with its connection. */
@@ -89,9 +95,28 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
         // It is still connected, so that it can sign off at Facebook, and hangs up by itself after that.
         move(store.value.active, hangUp = false)
         gone.messenger.logout()
-        context.orbit.looks.forget(gone.key)
-        context.orbit.drafts.update { all -> all.filterKeys { !it.startsWith("${gone.key}/") } }
+        endCalls(gone.key)
         for (root in listOf(context.dataDir, context.cacheDir)) for (name in listOf("app_webview_", "webview_")) java.io.File(root, name + CallBrowser.folder(gone.key)).deleteRecursively()
+        context.orbit.forget(gone.key)
+    }
+
+    /**
+     * What is left of the calls of an account that has logged out goes before its files do: its browser would write them again. A
+     * call of another account is left alone, and so is the process that it is in.
+     */
+    private suspend fun endCalls(gone: String) = withContext(Dispatchers.Main) {
+        val app = context.orbit
+        app.headStart.end() // or Android would bring the process back for the page that was opened beforehand
+        val call = app.line.running.value
+        if (call != null && call.account != gone) return@withContext
+        if (call != null) {
+            app.line.hangUp()
+            delay(GOODBYE) // for the other one to hear it
+        }
+        val system = context.getSystemService(ActivityManager::class.java)
+        fun there() = system.runningAppProcesses.orEmpty().firstOrNull { it.processName == context.packageName + CallBrowser.PROCESS }
+        there()?.let { Process.killProcess(it.pid) }
+        withTimeoutOrNull(GOODBYE) { while (there() != null) delay(20) }
     }
 
     private fun move(key: String, hangUp: Boolean) {
@@ -113,5 +138,9 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
                 }
             }
         })
+    }
+
+    private companion object {
+        const val GOODBYE = 1_500L
     }
 }

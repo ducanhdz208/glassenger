@@ -50,7 +50,8 @@ class JsonStore<T>(
     } catch (_: IOException) {
         null // the first start: there is no file yet
     } catch (e: SerializationException) {
-        Log.w("Orbit", "Unreadable ${file.baseFile.name}, starting over", e)
+        // Not the error itself: it quotes the file, which may hold what somebody has typed.
+        Log.w("Orbit", "Unreadable ${file.baseFile.name}, starting over: ${e.javaClass.simpleName}")
         null
     }
 

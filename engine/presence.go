@@ -98,7 +98,7 @@ type Typist struct {
 
 func (e *Engine) typing(news *table.LSTable) {
 	for _, t := range news.LSUpdateTypingIndicator {
-		if t.SenderId == e.store.self {
+		if t.SenderId == e.store.self.Load() {
 			continue
 		}
 		e.tellTyping(e.store.behind(t.ThreadKey), t.SenderId, t.IsTyping)
@@ -168,7 +168,7 @@ func (e *Engine) TypingWho(chat string) string {
 // secretPresence takes what the encrypted connection tells about people.
 func (e *Engine) secretPresence(event any) {
 	seen := func(who waTypes.JID, at time.Time) {
-		if number(who.User) == e.store.self || at.IsZero() {
+		if number(who.User) == e.store.self.Load() || at.IsZero() {
 			return
 		}
 		// Typing tells this every few seconds, and nobody sees a difference of less than a minute.
@@ -185,7 +185,7 @@ func (e *Engine) secretPresence(event any) {
 	case *events.ChatPresence:
 		on := news.State == waTypes.ChatPresenceComposing
 		sender := number(news.Sender.User)
-		e.tellTyping(number(news.Chat.User), sender, on && sender != e.store.self)
+		e.tellTyping(number(news.Chat.User), sender, on && sender != e.store.self.Load())
 		if on {
 			seen(news.Sender, time.Now())
 		}

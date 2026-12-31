@@ -59,6 +59,39 @@ class CarriedTest {
     }
 
     @Test
+    fun `what could run code is not opened, however its name is written`() {
+        for (name in listOf("a.apk", "a.APK.", "a.apk . ", "a.apks", "a.xapk", "a.apkm", "a.jar", "a.dex", "page.html", "page.HTM", "a.svg", "a.mhtml", "a.xhtml", "a.js", "a.sh", ".apk")) {
+            assertTrue(name, Measure.runs(name, "application/octet-stream"))
+            assertTrue("the copy of $name", Measure.runs(Measure.fileName(name), ""))
+        }
+        for (mime in listOf("text/html; charset=utf-8", "IMAGE/SVG+XML", "application/vnd.android.package-archive;x=1", " application/x-sh ", "application/xhtml+xml")) assertTrue(mime, Measure.runs("a", mime))
+        for (name in listOf("notes.pdf", "photo.jpg", "a.apk.txt", "sh", "html")) assertFalse(name, Measure.runs(name, "application/octet-stream"))
+    }
+
+    @Test
+    fun `a file is opened as what its ending says, then as what the sender said`() {
+        val known = mapOf("pdf" to "application/pdf", "shtm" to "text/html")
+        assertEquals("application/pdf", Measure.type("a.PDF.", "text/plain", known::get))
+        assertEquals("text/plain", Measure.type("a.unknown", "Text/Plain; charset=utf-8", known::get))
+        assertEquals("*/*", Measure.type("a", "nonsense", known::get))
+        assertTrue("an ending that stands for a page", Measure.runs("a.shtm", Measure.type("a.shtm", "text/plain", known::get)))
+    }
+
+    @Test
+    fun `names of files can lie in a folder`() {
+        assertEquals("file", Measure.fileName(""))
+        assertEquals("file", Measure.fileName("."))
+        assertEquals("file", Measure.fileName(".."))
+        assertEquals("file", Measure.fileName(" . . "))
+        assertEquals(".._.._a.txt", Measure.fileName("../../a.txt"))
+        assertEquals("b_o_c_o.pdf", Measure.fileName("b\u00E1o c\u00E1o.pdf. "))
+        val long = Measure.fileName("x".repeat(500) + ".pdf")
+        assertEquals(120, long.length)
+        assertTrue(long.endsWith(".pdf"))
+        assertEquals(120, Measure.fileName("x." + "y".repeat(500)).length)
+    }
+
+    @Test
     fun `the next voice message follows only if nothing was said in between`() {
         fun one(id: String, kind: String) = Message(id, kind = kind)
         val list = listOf(one("1", Message.VOICE), one("2", Message.INFO), one("3", Message.VOICE), one("4", Message.TEXT), one("5", Message.VOICE))

@@ -50,7 +50,7 @@ func (s *archive) search(words string, chat int64, limit int) ([]Hit, error) {
 		if !has(plainWords(h.Text), wanted) {
 			continue
 		}
-		h.Chat, h.Mine = strconv.FormatInt(in, 10), sender == s.self
+		h.Chat, h.Mine = strconv.FormatInt(in, 10), sender == s.self.Load()
 		list, senders = append(list, h), append(senders, sender)
 	}
 	if err == nil {

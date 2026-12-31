@@ -1,7 +1,9 @@
 package io.github.ducanhdz208.orbit
 
 import io.github.ducanhdz208.orbit.core.Lock
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,5 +73,32 @@ class LockTest {
         lock.left(start)
         lock.back(start - 1_000, 60)
         assertTrue(lock.shut)
+    }
+
+    @Test
+    fun `it is known to be shut before anybody comes back`() {
+        val lock = open()
+        assertNull("in sight nothing runs out", lock.due(start, 1))
+        lock.left(start)
+        assertEquals(minute, lock.due(start, 1))
+        assertEquals(1_000L, lock.due(start + 59_000, 1))
+        assertEquals(0L, lock.due(start + minute, 1))
+        assertEquals(0L, lock.due(start + 9 * minute, 1))
+        // Asking changes nothing: coming back still decides.
+        assertFalse(lock.shut)
+        assertEquals(0L, lock.due(start, 0))
+    }
+
+    @Test
+    fun `a fresh start counts as locked, an errand does not`() {
+        assertEquals(0L, Lock().due(start, 60))
+        val lock = open().apply { errand(); left(start) }
+        assertEquals(10 * minute, lock.due(start, 0))
+        assertEquals(30 * minute, lock.due(start, 30))
+    }
+
+    @Test
+    fun `when in doubt it is shut`() {
+        assertEquals(0L, open().apply { left(start) }.due(start - 1, 60))
     }
 }

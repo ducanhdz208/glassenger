@@ -48,6 +48,8 @@ import android.os.PowerManager
 import kotlinx.coroutines.CoroutineExceptionHandler
 import io.github.ducanhdz208.orbit.ui.Leaving
 import io.github.ducanhdz208.orbit.ui.Prepared
+import io.github.ducanhdz208.orbit.ui.forgetTyped
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 
@@ -124,11 +126,43 @@ class OrbitApp : Application() {
     }
 
     /** Copies that were made for sending, taking pictures or opening files, and are of no use any more. */
-    private fun tidy() {
-        val old = System.currentTimeMillis() - 24 * 60 * 60_000L
+    private fun tidy() = sweep(System.currentTimeMillis() - 24 * 60 * 60_000L)
+
+    /** Deletes those of the copies that are from before [old], but for the [kept] ones. */
+    private fun sweep(old: Long, kept: Set<String> = emptySet()) {
         val ours = listOf("cam-", "syscam-", "orbit-camera-", "outgoing-", "media-", "poster-", "voice-", "group-")
-        val files = cacheDir.listFiles().orEmpty().filter { file -> file.isFile && ours.any(file.name::startsWith) } + File(cacheDir, "shared").listFiles().orEmpty()
-        for (file in files) if (file.lastModified() < old) file.delete()
+        val files = cacheDir.listFiles().orEmpty().filter { file -> file.isFile && ours.any(file.name::startsWith) } +
+            listOf("camera", "shared").flatMap { File(cacheDir, it).listFiles().orEmpty().asList() }
+        for (file in files) if (file.lastModified() < old && file.path !in kept) file.deleteRecursively() // those in shared have a folder each
+    }
+
+    /** What was kept here about an account that has logged out goes. The next login may be given its name again. */
+    suspend fun forget(account: String) {
+        // Pictures that somebody still wants to send from another account stay.
+        val kept = withContext(Dispatchers.Main) {
+            voices.pause()
+            unshared.remove(account)
+            if (wanted.value?.account == account) wanted.value = null
+            if (asked.value == account) asked.value = null
+            sought.value = null
+            forgetTyped(this@OrbitApp, account)
+        }
+        looks.forget(account)
+        drafts.update { all -> all.filterKeys { !it.startsWith("$account/") } }
+        settings.update { it.copy(pinLater = it.pinLater - account) }
+        // Who was called, see HeadStart.
+        val called = getSharedPreferences("called", Context.MODE_PRIVATE)
+        called.edit().apply { called.all.keys.filter { it.startsWith("$account/") }.forEach(::remove) }.apply()
+        bell.forget(account, accounts.book.value.list.filter { it.me.id.isNotEmpty() }.map { it.key })
+        withContext(Dispatchers.IO) {
+            File(filesDir, "ringback").delete() // the sound of Facebook's page, see Tones
+            sweep(Long.MAX_VALUE, kept)
+            // Pictures of people and from chats, those of other accounts too. Those are fetched again.
+            SingletonImageLoader.get(this@OrbitApp).run {
+                memoryCache?.clear()
+                diskCache?.clear()
+            }
+        }
     }
 
     /** What could not be shared, so that nobody has to write it again. */
@@ -212,6 +246,9 @@ class OrbitApp : Application() {
     /** The chats whose bubbles are expanded. */
     val floating = MutableStateFlow(emptySet<Wanted>())
 
+    /** An account that something from outside asks for. It is shown once the app lock has let somebody in. */
+    val asked = MutableStateFlow<String?>(null)
+
     /** The chat that a notification was tapped for, until it is open. */
     val wanted = MutableStateFlow<Wanted?>(null)
 
@@ -265,6 +302,7 @@ class OrbitApp : Application() {
         ringer.follow()
         registerActivityLifecycleCallbacks(visitors)
         ActivityCompat.setPermissionCompatDelegate(lock)
+        lock.watch()
         accounts.staying = settings.value.notify
         if (settings.value.notify) Stay.follow(this, true)
         accounts // opens the database while the first picture is drawn

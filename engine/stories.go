@@ -208,10 +208,14 @@ func (a aside) put(tx *sql.Tx, m message) error {
 	return err
 }
 
+// mostCards is how many makings of cards are told apart. Whoever sends a card chooses what it is made of.
+const mostCards = 100
+
 // noteAnatomy writes each kind once into the journal. How these cards are filled was learned from others, not from Facebook.
 func (e *Engine) noteAnatomy(news *events.FBMessage) {
-	if parts := anatomy(news); parts != "" {
+	if parts := anatomy(news); parts != "" && e.cardsNoted.Load() < mostCards {
 		if _, again := e.cards.LoadOrStore(parts, true); !again {
+			e.cardsNoted.Add(1)
 			e.log.Info().Msg("A card: " + parts)
 		}
 	}

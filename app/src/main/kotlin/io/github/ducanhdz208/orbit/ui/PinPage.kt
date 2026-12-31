@@ -2,7 +2,9 @@ package io.github.ducanhdz208.orbit.ui
 
 import io.github.ducanhdz208.orbit.ui.parts.Clock
 import io.github.ducanhdz208.orbit.ui.parts.rememberCardBackdrop
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +30,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,6 +102,7 @@ fun PinPage(shown: Boolean, onClose: () -> Unit) {
         }
     }
 
+    NoPictures() // the digits can be read, so no screenshot or recording gets them
     // Not while it slides away: that would swallow the next step back.
     BackHandler(shown) { if (!busy) onClose() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -138,6 +142,16 @@ fun PinPage(shown: Boolean, onClose: () -> Unit) {
             "login" -> Main("Log in again", true, plain) { onClose(); LoginActivity.open(context) }
             else -> Main("Unlock", !busy && pin.text.length == DIGITS, plain, ::send)
         }
+    }
+}
+
+/** For as long as this is there, Android takes no picture of the window, also none for the list of recent apps. */
+@Composable
+private fun NoPictures() {
+    val window = LocalActivity.current?.window
+    DisposableEffect(window) {
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
 }
 

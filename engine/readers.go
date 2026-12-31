@@ -49,12 +49,12 @@ func (a *applier) readers(news *table.LSTable) {
 // secretRead takes the receipt for encrypted messages, which names each of them.
 func (e *Engine) secretRead(news *events.Receipt) {
 	person := number(news.Sender.User)
-	if person == e.store.self && (news.Type == waTypes.ReceiptTypeRead || news.Type == waTypes.ReceiptTypeReadSelf) {
+	if person == e.store.self.Load() && (news.Type == waTypes.ReceiptTypeRead || news.Type == waTypes.ReceiptTypeReadSelf) {
 		e.ownRead(news)
 		return
 	}
 	read, got := news.Type == waTypes.ReceiptTypeRead, news.Type == waTypes.ReceiptTypeDelivered
-	if !read && !got || person == e.store.self || person == 0 {
+	if !read && !got || person == e.store.self.Load() || person == 0 {
 		return
 	}
 	fresh := read
@@ -71,7 +71,7 @@ func (e *Engine) secretRead(news *events.Receipt) {
 		if upTo == 0 {
 			return nil // about messages that are not here
 		}
-		healed, err := wasSent(tx, e.store.self, chat, news.MessageIDs)
+		healed, err := wasSent(tx, e.store.self.Load(), chat, news.MessageIDs)
 		if err != nil {
 			return err
 		} else if got {
@@ -121,7 +121,7 @@ func (e *Engine) Readers(chat string) (string, error) {
 			UNION ALL SELECT person, 0, upto FROM orbit_delivered WHERE chat = ?1
 			UNION ALL SELECT person, at, at FROM (SELECT person, (SELECT max(ts) FROM orbit_messages WHERE chat = ?1 AND ts > 0 AND sender = speakers.person AND kind <> ?3) AS at FROM speakers) WHERE at > 0
 		) r LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = ?1 AND n.person = r.person
-		WHERE r.person NOT IN (0, ?2) GROUP BY r.person ORDER BY 2 DESC, 1`, number(chat), e.store.self, kindInfo)
+		WHERE r.person NOT IN (0, ?2) GROUP BY r.person ORDER BY 2 DESC, 1`, number(chat), e.store.self.Load(), kindInfo)
 	if err != nil {
 		return "", err
 	}

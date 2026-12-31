@@ -2,6 +2,8 @@ package io.github.ducanhdz208.orbit
 
 import io.github.ducanhdz208.orbit.core.Links
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LinksTest {
@@ -45,6 +47,27 @@ class LinksTest {
         assertEquals(emptyList<String>(), targets("01/02/2026 and 03/04/2026"))
         assertEquals(emptyList<String>(), targets("it costs 1.500.000.000"))
         assertEquals(emptyList<String>(), targets("order 123456789012"))
+    }
+
+    @Test
+    fun `a tap hands on only the web, mail and telephone`() {
+        for (link in listOf("https://example.com/a", "HTTP://example.com", "mailto:a@example.com", "tel:+15550100199")) assertTrue(link, Links.mayOpen(link))
+        for (link in listOf("intent://scan/#Intent;scheme=zxing;end", "file:///data/data/a", "content://media/1", "fb-messenger://user-thread/1", "javascript:alert(1)", "market://details?id=a", "example.com", " https://example.com", "")) {
+            assertFalse(link, Links.mayOpen(link))
+        }
+        // What is made of the words of a message always can be tapped.
+        for (hit in Links.find("0555 010 199, a@example.com, www.example.com and Https://example.com")) assertTrue(hit.target, Links.mayOpen(hit.target))
+    }
+
+    @Test
+    fun `the check of Facebook is only opened on Facebook`() {
+        for (address in listOf("https://www.facebook.com/checkpoint/1501092823525282/?next=x", "https://web.facebook.com/", "https://facebook.com", "https://m.facebook.com:443/a")) {
+            assertTrue(address, Links.onFacebook(address))
+        }
+        for (address in listOf(
+            "http://www.facebook.com/", "https://evilfacebook.com/", "https://facebook.com.example.com/", "https://example.com/?u=https://facebook.com/",
+            "https://facebook.com@example.com/", "https://facebook.com\\@example.com/", "intent://www.facebook.com/", "/checkpoint/1", "",
+        )) assertFalse(address, Links.onFacebook(address))
     }
 
     @Test

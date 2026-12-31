@@ -6,16 +6,24 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import io.github.ducanhdz208.orbit.BuildConfig
+import io.github.ducanhdz208.orbit.core.Measure
+import io.github.ducanhdz208.orbit.core.Reach
+import io.github.ducanhdz208.orbit.core.copyAtMost
+import io.github.ducanhdz208.orbit.share.mayTake
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
-/** Saves a downloaded or viewed photo/video/file to the user's Gallery or Downloads folder. */
-suspend fun saveMediaToDevice(context: Context, address: String, mime: String, displayName: String = "") {
-    val cleanMime = mime.ifBlank { guessMime(address, displayName) }
+/** Saves a downloaded or viewed photo/video/file to the user's Gallery or Downloads folder. [chosen] is as in [openAddressStream]. */
+suspend fun saveMediaToDevice(context: Context, address: String, mime: String, displayName: String = "", chosen: Boolean = false) {
+    val cleanMime = Measure.bare(mime).ifBlank { guessMime(address, displayName) }
     val name = displayName.ifBlank { "Orbit_${System.currentTimeMillis()}.${extOf(cleanMime)}" }
     val ok = withContext(Dispatchers.IO) {
         runCatching {
@@ -32,7 +40,7 @@ suspend fun saveMediaToDevice(context: Context, address: String, mime: String, d
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val dest = resolver.insert(collection, values) ?: return@runCatching false
-            val written = runCatching { openAddressStream(context, address)?.use { input -> resolver.openOutputStream(dest)?.use { input.copyTo(it) } } }.getOrNull() != null
+            val written = runCatching { openAddressStream(context, address, chosen)?.use { input -> resolver.openOutputStream(dest)?.use { input.copyAtMost(it, most(address)) >= 0 } } }.getOrNull() == true
             if (written) {
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
@@ -49,18 +57,18 @@ suspend fun saveMediaToDevice(context: Context, address: String, mime: String, d
 }
 
 /** Shares a local or remote media file through Android's share sheet using [FileProvider]. */
-suspend fun shareMedia(context: Context, address: String, mime: String, displayName: String = "") {
-    val cleanMime = mime.ifBlank { guessMime(address, displayName) }
+suspend fun shareMedia(context: Context, address: String, mime: String, displayName: String = "", chosen: Boolean = false) {
+    val cleanMime = Measure.bare(mime).ifBlank { guessMime(address, displayName) }
     val file = withContext(Dispatchers.IO) {
-        runCatching {
-            val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
-            val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "orbit-${System.currentTimeMillis()}.${extOf(cleanMime)}" }
-            val out = File(sharedDir, safeName)
-            openAddressStream(context, address)?.use { input ->
-                out.outputStream().use { input.copyTo(it) }
-                out
+        var out: File? = null
+        val written = runCatching {
+            openAddressStream(context, address, chosen)?.use { input ->
+                val to = Reach.place(context.cacheDir, address, displayName.ifBlank { "orbit-${System.currentTimeMillis()}.${extOf(cleanMime)}" })
+                out = to
+                to.outputStream().use { input.copyAtMost(it, most(address)) >= 0 }
             }
-        }.getOrNull()
+        }.getOrNull() == true
+        if (written) out else null.also { out?.delete() }
     }
     withContext(Dispatchers.Main) {
         if (file == null) {
@@ -69,7 +77,8 @@ suspend fun shareMedia(context: Context, address: String, mime: String, displayN
         }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = cleanMime
+            // A name that Orbit made up has no say in it.
+            type = Measure.type(if (displayName.isBlank()) "" else file.name, cleanMime, MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -81,13 +90,42 @@ suspend fun shareMedia(context: Context, address: String, mime: String, displayN
     }
 }
 
-private fun openAddressStream(context: Context, address: String): InputStream? = when {
-    address.startsWith("file://") -> File(address.removePrefix("file://")).takeIf { it.exists() }?.inputStream()
-    address.startsWith("/") -> File(address).takeIf { it.exists() }?.inputStream()
-    address.startsWith("content://") -> context.contentResolver.openInputStream(Uri.parse(address))
-    address.startsWith("https://") || address.startsWith("http://") -> java.net.URL(address).openStream()
+/**
+ * What is saved or shared: a file that Orbit keeps of pictures and files, see [Reach.mayRead], or one from the web by https. A content:// address
+ * is only read where somebody has [chosen] that picture on this phone and it is in no chat yet: a message has no business naming one.
+ */
+private fun openAddressStream(context: Context, address: String, chosen: Boolean): InputStream? = when {
+    address.startsWith("file://") || address.startsWith("/") -> {
+        // Only the builds with made-up people keep any of theirs among the files that adb can reach.
+        val made = if (BuildConfig.BUILD_TYPE == "release") null else context.getExternalFilesDir(null)
+        File(address.removePrefix("file://")).canonicalFile.takeIf { it.isFile && Reach.mayRead(it, context.noBackupFilesDir, context.cacheDir, made) }?.inputStream()
+    }
+    address.startsWith("content://") -> Uri.parse(address).takeIf { chosen && mayTake(context, it) }?.let(context.contentResolver::openInputStream)
+    address.startsWith("https://") -> fetch(address)
     else -> null
 }
+
+/** Follows where the server sends on, but never away from https, and never for ever. */
+private fun fetch(address: String): InputStream? {
+    var at = address
+    repeat(HOPS) {
+        val line = URL(at).openConnection() as HttpURLConnection
+        line.instanceFollowRedirects = false
+        line.connectTimeout = 15_000
+        line.readTimeout = 30_000
+        val code = line.responseCode
+        if (code == HttpURLConnection.HTTP_OK) return line.inputStream
+        val next = if (code in 300..399) Reach.next(at, line.getHeaderField("Location")) else null
+        line.disconnect()
+        at = next ?: return null
+    }
+    return null
+}
+
+/** What comes from the web here is a photo, a sticker or a GIF. A file of the phone is as large as it is, up to where the engine stops fetching. */
+private fun most(address: String): Long = if (address.startsWith("https://")) 100L shl 20 else 1L shl 30
+
+private const val HOPS = 5
 
 private fun guessMime(address: String, name: String): String {
     val ext = (name.ifBlank { address.substringBefore('?') }).substringAfterLast('.', "").lowercase()
