@@ -54,11 +54,11 @@ class Chime(private val context: Context) {
     }
 
     /** As the phone would have done it. Both are held back by the phone's own volume and settings for notifications. */
-    fun ring(noise: Noise) {
+    fun ring(noise: Noise, conversation: String? = null) {
         if (noise == Noise.NOTHING) return
         runCatching { shaker.vibrate(VibrationEffect.createWaveform(Channels.PATTERN, -1), VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION)) }
         if (noise != Noise.RING) return
-        val sound = context.getSystemService(NotificationManager::class.java).getNotificationChannel(Channels.MESSAGES)?.sound ?: Channels.SOUND
+        val sound = Channels.of(context, conversation)?.sound ?: Channels.SOUND
         playing?.stop()
         playing = runCatching { RingtoneManager.getRingtone(context, sound) }.getOrNull()?.apply {
             audioAttributes = Channels.AS_MESSAGE

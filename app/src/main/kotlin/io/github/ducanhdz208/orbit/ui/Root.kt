@@ -69,6 +69,7 @@ import io.github.ducanhdz208.orbit.core.Crowd
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
+import io.github.ducanhdz208.orbit.ui.media.VoiceBar
 import io.github.ducanhdz208.orbit.ui.parts.Clock
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
@@ -229,7 +230,7 @@ private fun Pages(account: String) {
 
     // For the glass of what opens above everything. Drawing it takes time, so only as long as there is any.
     val behind = rememberLayerBackdrop()
-    val above = lingering(held != null || note != null)
+    val above = lingering(held != null || note != null || app.voices.said != null) // the voice player is glass too
     Box(Modifier.fillMaxSize()) {
     SharedTransitionLayout(Modifier.fillMaxSize().then(if (above) Modifier.layerBackdrop(behind) else Modifier).background(LocalPalette.current.ground)) {
         val stage = this
@@ -265,6 +266,8 @@ private fun Pages(account: String) {
             }
         }
         // Filled from the beginning: next to a page that is not there the content would grow out of the corner, from no size at all.
+        // From a chat into another one, as by a tap on somebody who is named there.
+        val openChat = remember { { person: Chat -> met = person; info = false; flying = person.id; open = person.id } }
         pages.AnimatedContent(
             Modifier.fillMaxSize(),
             transitionSpec = {
@@ -276,6 +279,7 @@ private fun Pages(account: String) {
                 CompositionLocalProvider(
                     LocalFlight provides Flight(this@SharedTransitionLayout, flying, open == null, inChat = true),
                     LocalUnlock provides unlock, LocalNotes provides notes, LocalHold provides hold, LocalHeldLine provides heldLine, LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey,
+                    LocalOpenChat provides openChat,
                 ) {
                     saved.SaveableStateProvider(id) {
                         val chat = chatOf(id)
@@ -330,6 +334,7 @@ private fun Pages(account: String) {
         open = id
     }
     }
+    VoiceBar(open, behind)
     AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)) + slideInVertically(spring(0.9f, 420f)) { it / 6 }, exit = fadeOut(tween(200)) + slideOutVertically(spring(1f, 600f)) { it / 6 }) { PinPage(unlocking) { unlocking = false } }
     PhotoGalleryViewer(gallery)
     SharePage()

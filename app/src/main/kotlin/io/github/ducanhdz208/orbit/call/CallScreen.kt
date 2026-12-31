@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit.call
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -33,6 +34,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,9 +68,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -84,14 +92,14 @@ import io.github.ducanhdz208.orbit.ui.theme.Tint
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.delay
 
-enum class CallDeed { ANSWER, DECLINE, END, MUTE, PLACE, CAMERA, FLIP, LEAVE, AGAIN, CLOSE, SETTINGS }
+enum class CallDeed { ANSWER, DECLINE, END, MUTE, CAMERA, FLIP, LEAVE, AGAIN, CLOSE, SETTINGS }
 
 private val END = Color(0xFFFF3B3F)
 private val TAKE = Color(0xFF31CC46)
 
 /** The page of Facebook lies below and is only seen when there is a picture. Everything else is drawn here. */
 @Composable
-fun CallScreen(state: CallState, stage: Stage, act: (CallDeed) -> Unit, onEdges: (Int, Int) -> Unit) {
+fun CallScreen(state: CallState, stage: Stage, act: (CallDeed) -> Unit, onPlace: (CallAudio.Place) -> Unit, onEdges: (Int, Int) -> Unit) {
     val density = LocalDensity.current
     val seen = state.over == null && (state.now.theirs || state.now.mine)
     val chat = remember(state.callee) { Chat(state.callee.peer, state.callee.name, state.callee.picture) }
@@ -99,6 +107,13 @@ fun CallScreen(state: CallState, stage: Stage, act: (CallDeed) -> Unit, onEdges:
     var flipTurns by remember { mutableIntStateOf(0) }
     val flipSpin by animateFloatAsState(flipTurns * 180f, spring(0.72f, 380f), label = "flip-spin")
     var bottom by remember { mutableIntStateOf(0) }
+    var choosing by remember { mutableStateOf(false) } // where to hear it
+    val sheet = choosing && !state.rings && state.over == null && !state.small && state.places.size > 1
+    // With nothing but the two of the phone itself a tap goes from the one to the other, as on the phone's own screen of a call.
+    fun place() {
+        val other = state.places.singleOrNull { it != state.place }
+        if (state.places.size == 2 && CallAudio.Place.PHONE in state.places && CallAudio.Place.SPEAKER in state.places && other != null) onPlace(other) else choosing = true
+    }
     val top = WindowInsets.statusBars.getTop(density)
     LaunchedEffect(seen, bottom, top, state.small) { if (state.small) onEdges(0, 0) else with(density) { onEdges(top.toDp().value.toInt() + 64, bottom.toDp().value.toInt()) } }
     val dressed = remember { Animatable(if (state.small || state.shrinks) 0f else 1f) }
@@ -147,7 +162,7 @@ fun CallScreen(state: CallState, stage: Stage, act: (CallDeed) -> Unit, onEdges:
                                 Type.footnote, Color.White, TextAlign.Center,
                             )
                         }
-                        Controls(state, act)
+                        Controls(state, act, ::place)
                     }
                     1 -> Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 52.dp), Arrangement.SpaceBetween) {
                         Knob(Icons.HangUp, "Decline", END, Color.White) { act(CallDeed.DECLINE) }
@@ -157,6 +172,7 @@ fun CallScreen(state: CallState, stage: Stage, act: (CallDeed) -> Unit, onEdges:
                 }
             }
         }
+        Second(state)
         AnimatedVisibility(
             !state.rings && state.over == null, Modifier.align(Alignment.TopStart).graphicsLayer { alpha = dressed.value }.statusBarsPadding().padding(8.dp), enter = fadeIn() + scaleIn(initialScale = 0.7f), exit = fadeOut() + scaleOut(targetScale = 0.7f),
         ) {
@@ -171,6 +187,57 @@ fun CallScreen(state: CallState, stage: Stage, act: (CallDeed) -> Unit, onEdges:
                 Icon(Icons.Flip, null, Modifier.graphicsLayer { rotationZ = flipSpin }, size = 25.dp, color = Color.White)
             }
         }
+        Places(state, sheet, { choosing = false }) {
+            choosing = false
+            onPlace(it)
+        }
+    }
+}
+
+private fun icon(place: CallAudio.Place?): ImageVector = when (place) {
+    CallAudio.Place.BLUETOOTH -> Icons.Bluetooth
+    CallAudio.Place.HEADSET -> Icons.Headset
+    CallAudio.Place.PHONE -> Icons.Call
+    CallAudio.Place.SPEAKER, null -> Icons.Speaker
+}
+
+/** Where the call can be heard, from the bottom of the screen. A tap beside it or a step back puts it away. */
+@Composable
+private fun BoxScope.Places(state: CallState, shown: Boolean, onClose: () -> Unit, onChoose: (CallAudio.Place) -> Unit) {
+    BackHandler(shown) { onClose() }
+    AnimatedVisibility(shown, Modifier.matchParentSize(), enter = fadeIn(tween(200)), exit = fadeOut(tween(180))) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(null, null, onClickLabel = "Close") { onClose() })
+    }
+    AnimatedVisibility(
+        shown, Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().padding(12.dp).widthIn(max = 420.dp),
+        enter = fadeIn(tween(180)) + slideInVertically(spring(0.86f, 420f)) { it }, exit = fadeOut(tween(160)) + slideOutVertically(tween(220)) { it },
+    ) {
+        Column(Modifier.fillMaxWidth().clip(RoundedRectangle(30.dp)).background(Color(0xFF202127)).verticalScroll(rememberScrollState()).selectableGroup().padding(vertical = 8.dp)) {
+            for (one in listOf(CallAudio.Place.PHONE, CallAudio.Place.SPEAKER, CallAudio.Place.HEADSET, CallAudio.Place.BLUETOOTH)) if (one in state.places) Row(
+                Modifier.fillMaxWidth().selectable(one == state.place, role = Role.RadioButton) { onChoose(one) }.heightIn(min = 56.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+                Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+            ) {
+                Icon(icon(one), null, size = 23.dp, color = Color.White)
+                Text(one.label, Modifier.weight(1f), color = Color.White)
+                Box(Modifier.size(18.dp)) { if (one == state.place) Icon(Icons.Check, null, size = 18.dp, color = Color.White) }
+            }
+        }
+    }
+}
+
+/** Somebody else calls while this call goes on. It comes down below the top row and goes again. */
+@Composable
+private fun BoxScope.Second(state: CallState) {
+    // Stays what it was while it goes.
+    val words = remember { mutableStateOf("") }.apply { if (state.other.isNotEmpty()) value = state.other }.value
+    AnimatedVisibility(
+        state.other.isNotEmpty() && state.over == null, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp, start = 28.dp, end = 28.dp),
+        enter = fadeIn(tween(220)) + slideInVertically(spring(0.8f, 420f)) { -it / 2 }, exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { -it / 2 },
+    ) {
+        Text(
+            words, Modifier.clip(RoundedRectangle(20.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 18.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            Type.subheadStrong, Color.White, TextAlign.Center, 2,
+        )
     }
 }
 
@@ -203,6 +270,7 @@ private fun Status(state: CallState, style: TextStyle = Type.body) {
     }
     val words = when {
         state.over != null -> state.over
+        state.held -> "Paused for a phone call"
         state.rings -> if (state.callee.video) "Video call" else "Voice call"
         state.since > 0 -> null
         state.now.phase == CallPage.Phase.CALLING -> "Ringing…"
@@ -252,7 +320,7 @@ private fun After(state: CallState, act: (CallDeed) -> Unit) {
 
 /** The buttons of a running call, side by side on the colours of the person. Without words: everybody knows these. */
 @Composable
-private fun Controls(state: CallState, act: (CallDeed) -> Unit) {
+private fun Controls(state: CallState, act: (CallDeed) -> Unit, place: () -> Unit) {
     val on = Color.White
     val off = Color.Black.copy(alpha = 0.46f)
     Row(
@@ -262,9 +330,9 @@ private fun Controls(state: CallState, act: (CallDeed) -> Unit) {
         val canToggleCamera = filmed || state.now.cameraReady || state.now.phase == CallPage.Phase.TALKING || state.now.phase == CallPage.Phase.CALLING
         Dot(if (filmed) Icons.Video else Icons.VideoOff, if (filmed) "Turn the camera off" else "Turn the camera on", if (filmed) on else off, if (filmed) Color.Black else on, canToggleCamera) { act(CallDeed.CAMERA) }
         val muted = state.silent
-        Dot(if (muted) Icons.MicOff else Icons.Mic, if (muted) "Unmute" else "Mute", if (muted) on else off, if (muted) Color.Black else on) { act(CallDeed.MUTE) }
+        Dot(if (muted) Icons.MicOff else Icons.Mic, if (state.held) "Muted during a phone call" else if (muted) "Unmute" else "Mute", if (muted) on else off, if (muted) Color.Black else on, !state.held) { act(CallDeed.MUTE) }
         val loud = state.place == CallAudio.Place.SPEAKER
-        Dot(Icons.Speaker, "Heard on: ${state.place?.label ?: "Phone"}", if (loud) on else off, if (loud) Color.Black else on, state.places) { act(CallDeed.PLACE) }
+        Dot(icon(state.place), "Heard on: ${state.place?.label ?: "Phone"}", if (loud) on else off, if (loud) Color.Black else on, state.places.size > 1, tap = place)
         Dot(Icons.HangUp, "End", END, on) { act(CallDeed.END) }
     }
 }

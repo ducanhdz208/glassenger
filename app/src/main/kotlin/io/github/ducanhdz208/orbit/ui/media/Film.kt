@@ -6,6 +6,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.animation.core.LinearEasing
@@ -66,7 +67,7 @@ internal enum class Reel { Empty, Offered, Fetching, Opening, Playing, Paused, E
 
 /** One video of the viewer. It is drawn like any picture, so it can grow, move and shrink back into its bubble, and glass can look at it. */
 @Stable
-internal class Film(context: Context) {
+internal class Film(private val context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val sound = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(sound)
@@ -89,6 +90,8 @@ internal class Film(context: Context) {
     var drawn by mutableStateOf(false)
         private set
     var muted by mutableStateOf(false)
+        private set
+    var speed by mutableFloatStateOf(1f)
         private set
     val ready: Boolean get() = phase == Reel.Playing || phase == Reel.Paused || phase == Reel.Ended
 
@@ -133,7 +136,8 @@ internal class Film(context: Context) {
                 phase = Reel.Ended
             }
             player.setOnErrorListener { _, _, _ -> fail(); true }
-            player.setDataSource(file)
+            // What was chosen and not sent yet has an address of another app.
+            if (file.startsWith("content:") || file.startsWith("file:")) player.setDataSource(context, Uri.parse(file)) else player.setDataSource(file)
             player.prepareAsync()
         }.onFailure { fail() }
     }
@@ -149,6 +153,17 @@ internal class Film(context: Context) {
         audio.requestAudioFocus(focus)
         media?.start()
         phase = Reel.Playing
+        pace()
+    }
+
+    fun faster() {
+        speed = if (speed == 1f) 1.5f else if (speed == 1.5f) 2f else 1f
+        pace()
+    }
+
+    /** Only while it plays: telling a player that rests how fast to go would start it. */
+    private fun pace() {
+        if (phase == Reel.Playing) runCatching { media?.let { it.playbackParams = it.playbackParams.setSpeed(speed) } }
     }
 
     fun pause() {
@@ -267,6 +282,9 @@ internal fun FilmBar(film: Film, behind: Backdrop, tint: Color, enabled: Boolean
             },
         )
         Text(Measure.clock(duration.toLong()), style = time, color = Color.White.copy(alpha = 0.68f))
+        Box(
+            Modifier.size(40.dp, 52.dp).clickable(null, null, enabled, role = Role.Button) { film.faster(); onTouch(false) }.semantics { contentDescription = "Speed" }, Alignment.Center,
+        ) { Text((if (film.speed == 1.5f) "1.5" else "${film.speed.toInt()}") + "×", style = time, color = Color.White, maxLines = 1) }
         BarButton(if (film.muted) Icons.Silent else Icons.Speaker, if (film.muted) "Turn the sound on" else "Turn the sound off", enabled) {
             film.mute()
             onTouch(false)

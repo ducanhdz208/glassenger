@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** A picture, video, voice message or file that goes out. [file] and [poster] are paths, see outgoing.go. */
@@ -23,6 +24,8 @@ data class Piece(
     val duration: Long = 0,
     /** Whether the engine may take the file for itself, because nobody else needs it. */
     val gift: Boolean = false,
+    /** Whoever gets it may look at it one time. */
+    val once: Boolean = false,
 )
 
 /** Where a file lies on the phone, or why it could not be fetched. */
@@ -136,6 +139,61 @@ object Measure {
         "text/html", "application/xhtml+xml", "image/svg+xml", "multipart/related", "application/x-mimearchive", "text/javascript", "application/javascript", "application/x-javascript",
     )
 }
+
+/** What is left of a video that is to be sent: from and to in thousandths of a second, and whether without its sound. */
+data class Cut(val from: Long, val to: Long, val mute: Boolean = false) {
+    val length: Long get() = to - from
+
+    /** Whether it is all of a video that is [millis] long, so that there is nothing to do. */
+    fun whole(millis: Long): Boolean = !mute && from <= 0 && to >= millis
+
+    /** The left or the right end drawn to [at]. At least [LEAST] stays between them. */
+    fun dragged(left: Boolean, at: Long, millis: Long): Cut {
+        val room = min(LEAST, millis)
+        return if (left) copy(from = at.coerceIn(0, to - room)) else copy(to = at.coerceIn(from + room, millis))
+    }
+
+    companion object {
+        const val LEAST = 1_000L
+    }
+}
+
+/** The stickers that are kept on the phone, the latest first. */
+@Serializable
+data class Shelved(val recent: List<Picked> = emptyList(), val favourites: List<Picked> = emptyList()) {
+    val all: List<Picked> get() = recent + favourites
+
+    fun used(one: Picked) = copy(recent = (listOf(one) + recent.filter { it.id != one.id }).take(RECENT))
+
+    fun favoured(one: Picked, on: Boolean) = copy(favourites = (if (on) listOf(one) else emptyList()) + favourites.filter { it.id != one.id })
+
+    fun isFavourite(one: Picked) = favourites.any { it.id == one.id }
+
+    companion object {
+        const val RECENT = 24
+    }
+}
+
+/** Speaking while the button is held. */
+object Holding {
+    enum class Way { HELD, CANCEL, LOCK }
+
+    /** Where a finger that has moved by [dx] and [dy] has got to: far enough to the left throws it away, far enough up lets go of it. */
+    fun way(dx: Float, dy: Float, left: Float, up: Float): Way = when {
+        dx <= -left && -dx >= -dy -> Way.CANCEL
+        dy <= -up -> Way.LOCK
+        else -> Way.HELD
+    }
+
+    /** Shorter than this and nothing was said. */
+    const val LEAST = 600L
+}
+
+/**
+ * Which of [count] things that go out carries the words. In an encrypted chat they follow as a message of their own, so they are given with the
+ * last one, or they would stand between the pictures.
+ */
+fun wordsGoWith(count: Int, encrypted: Boolean): Int = if (encrypted) count - 1 else 0
 
 /** The next voice message, if nothing else was said in between. */
 fun voiceAfter(messages: List<Message>, current: Message): Message? {

@@ -224,7 +224,7 @@ func TestVoicesVideosAndFilesStandInTheChatBeforeTheyAreSent(t *testing.T) {
 		for _, m := range all {
 			said = append(said, text(m))
 		}
-		want := "Voice message/, Video/look at this, File/my 'own'list.pdf, File/c.txt, Text/both"
+		want := "Voice message/, Video/look at this, File/both, File/c.txt"
 		if chat == "200" { // Messenger on the web would leave out words below an encrypted video
 			want = "Voice message/, Video/, Text/look at this, File/my 'own'list.pdf, File/c.txt, Text/both"
 		}

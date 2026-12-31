@@ -12,7 +12,12 @@ import (
 
 // Types lets the others in a chat see that one is typing, or that one has stopped. They forget it by themselves after some seconds, so
 // the app says it again while it goes on. It is never worth waiting for: what does not get through at once is left out.
-func (e *Engine) Types(chat string, on bool) {
+func (e *Engine) Types(chat string, on bool) { e.atIt(chat, on, waTypes.ChatPresenceMediaText) }
+
+// Recording is Types for somebody who speaks a voice message. Only encrypted chats know the difference; in the others it looks like typing.
+func (e *Engine) Recording(chat string, on bool) { e.atIt(chat, on, waTypes.ChatPresenceMediaAudio) }
+
+func (e *Engine) atIt(chat string, on bool, media waTypes.ChatPresenceMedia) {
 	e.guard("typing", func() {
 		id := number(chat)
 		kind, _ := e.store.chatType(id)
@@ -31,7 +36,7 @@ func (e *Engine) Types(chat string, on bool) {
 			if on {
 				state = waTypes.ChatPresenceComposing
 			}
-			err = secret.SendChatPresence(ctx, address(id, kind), state, waTypes.ChatPresenceMediaText)
+			err = secret.SendChatPresence(ctx, address(id, kind), state, media)
 		} else if client != nil {
 			err = client.ExecuteStatelessTask(ctx, typingTask(id, kind, on))
 		}

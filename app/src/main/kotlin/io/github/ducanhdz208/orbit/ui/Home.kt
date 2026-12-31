@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -71,6 +74,7 @@ import io.github.ducanhdz208.orbit.call.callRoom
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Links
+import io.github.ducanhdz208.orbit.core.Signs
 import io.github.ducanhdz208.orbit.core.search
 import io.github.ducanhdz208.orbit.login.LoginActivity
 import io.github.ducanhdz208.orbit.orbit
@@ -109,7 +113,9 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     val selected = remember { { current } }
     var searching by rememberSaveable { mutableStateOf(false) }
     var asideOpen by remember { mutableStateOf(false) }
+    var callsOpen by remember { mutableStateOf(false) }
     var blockedOpen by remember { mutableStateOf(false) }
+    var licencesOpen by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var meeting by remember { mutableStateOf(false) }
@@ -118,6 +124,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     val chatList = rememberLazyListState()
     val youScroll = rememberScrollState()
     val scope = rememberCoroutineScope()
+    val unread = remember(chats) { Signs.unread(chats.orEmpty()) }
     /** A tap on the bar leads to the top of a page: the one that is shown runs there, another one begins there. */
     fun top(index: Int) {
         when (index) {
@@ -165,9 +172,9 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                         }
                         else -> saved.SaveableStateProvider(shown) {
                             when (shown) {
-                                0 -> ChatsPage(chats, chatList, onShowAside = { asideOpen = true }, onNew = { meeting = true }, onOpen = onOpen)
+                                0 -> ChatsPage(chats, chatList, onShowAside = { asideOpen = true }, onShowCalls = { callsOpen = true }, onNew = { meeting = true }, onOpen = onOpen)
                                 1 -> OrbitPage(chats, onYou = { tab = 2 }, onOpen)
-                                else -> YouPage(youScroll) { blockedOpen = true }
+                                else -> YouPage(youScroll, onBlocked = { blockedOpen = true }) { licencesOpen = true }
                             }
                         }
                     }
@@ -177,6 +184,7 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
         val edge by animateFloatAsState(if (searching || tab != 1) 1f else 0f, tween(220), label = "edge")
         if (edge > 0f) TopEdge(page, Modifier.graphicsLayer { alpha = edge })
         CallBar(page, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 82.dp), below = true)
+        UndoBar(page, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 82.dp + callRoom()))
         Row(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 10.dp)
                 .widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 20.dp),
@@ -188,12 +196,20 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                     Icon(Icons.Cross, null)
                 }
             } else {
-                LiquidBottomTabs(selected, { tab = it }, page, 3, Modifier.weight(1f), onTap = ::top) {
-                    listOf(Icons.Chats to "Chats", Icons.Orbit to "Orbit", Icons.You to "You").forEachIndexed { index, (icon, name) ->
-                        LiquidBottomTab(index == tab, { top(index); tab = index }) {
-                            Icon(icon, null, size = 23.dp)
-                            Text(name, style = Type.tab, maxLines = 1)
+                Box(Modifier.weight(1f)) {
+                    LiquidBottomTabs(selected, { tab = it }, page, 3, Modifier.fillMaxWidth(), onTap = ::top) {
+                        listOf(Icons.Chats to "Chats", Icons.Orbit to "Orbit", Icons.You to "You").forEachIndexed { index, (icon, name) ->
+                            val waiting = if (index == 0 && unread > 0) Modifier.semantics { stateDescription = if (unread == 1) "1 unread chat" else "$unread unread chats" } else Modifier
+                            LiquidBottomTab(index == tab, { top(index); tab = index }, waiting) {
+                                Icon(icon, null, size = 23.dp)
+                                Text(name, style = Type.tab, maxLines = 1)
+                            }
                         }
+                    }
+                    // Above the bar and not in it: the bar draws what it holds in one colour under its glass, and a number would be lost there.
+                    Row(Modifier.matchParentSize().padding(horizontal = 4.dp)) {
+                        Box(Modifier.weight(1f), Alignment.TopCenter) { Badge(unread, Modifier.padding(top = 5.dp).offset(x = 17.dp)) }
+                        Spacer(Modifier.weight(2f))
                     }
                 }
                 LiquidButton({ searching = true }, page, Modifier.semantics { contentDescription = "Search" }, height = 64.dp, padding = 21.dp) {
@@ -201,10 +217,17 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                 }
             }
         }
-        if (tab == 2 && !searching) CompositionLocalProvider(LocalUnder provides page) { BlockedSheet(here && blockedOpen) { blockedOpen = false } }
+        if (tab == 2 && !searching) CompositionLocalProvider(LocalUnder provides page) {
+            BlockedSheet(here && blockedOpen) { blockedOpen = false }
+            LicencesSheet(here && licencesOpen) { licencesOpen = false }
+        }
         if (tab == 0 && !searching) CompositionLocalProvider(LocalUnder provides page) {
             AsideSheet(here && asideOpen, { asideOpen = false }) { chat ->
                 asideOpen = false
+                onOpen(chat)
+            }
+            CallsSheet(here && callsOpen, { callsOpen = false }) { chat ->
+                callsOpen = false
                 onOpen(chat)
             }
             NewChatSheet(here && meeting, { meeting = false }) { chat ->
@@ -233,7 +256,7 @@ private fun SearchField(
             onKeyboardAction = { onGo() },
             decorator = { field ->
                 Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), Alignment.CenterStart) {
-                    if (words.text.isEmpty()) Text("Type a name", color = palette.secondary)
+                    if (words.text.isEmpty()) Text("Search", color = palette.secondary)
                     field()
                 }
             },

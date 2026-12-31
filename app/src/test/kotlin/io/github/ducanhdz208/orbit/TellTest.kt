@@ -82,6 +82,12 @@ class LoudTest {
         val news = listOf(say(200), say(300, named = true), say(400))
         assertEquals(listOf("300"), News.loud(muted, news, Tell()).map { it.id })
         assertTrue(News.loud(muted, news, Tell(mentions = false)).isEmpty())
+        assertTrue("names are muted in this one", News.loud(muted.copy(namesMuted = true), news, Tell()).isEmpty())
+        assertFalse(News.silenced(muted, Tell()))
+        assertTrue("nothing to look for", News.silenced(muted, Tell(mentions = false)))
+        assertTrue(News.silenced(muted.copy(namesMuted = true), Tell()))
+        assertTrue(News.silenced(muted.copy(group = false), Tell()))
+        assertFalse("namesMuted means nothing where the chat is not muted", News.silenced(group.copy(namesMuted = true), Tell()))
         assertEquals(news, News.loud(group, news, Tell()))
     }
 
@@ -197,5 +203,16 @@ class SoundTest {
     fun `it keeps to how the phone is set`() {
         assertEquals(Noise.SHAKE, Sound.fit(Quiet(vibrates = true)))
         for (quiet in listOf(Quiet(silent = true), Quiet(disturb = false), Quiet(talking = true), Quiet(vibrates = true, talking = true))) assertEquals("$quiet", Noise.NOTHING, Sound.fit(quiet))
+    }
+
+    @Test
+    fun `quiet hours may run past midnight`() {
+        val night = Tell(hush = true)
+        for (hour in listOf(22, 23, 0, 6)) assertTrue("$hour", night.hushedAt(hour))
+        for (hour in listOf(7, 12, 21)) assertFalse("$hour", night.hushedAt(hour))
+        val noon = Tell(hush = true, hushFrom = 12, hushUntil = 14)
+        assertEquals(listOf(12, 13), (0..23).filter(noon::hushedAt))
+        assertTrue("from and until the same hour is no time at all", (0..23).none(Tell(hush = true, hushFrom = 8, hushUntil = 8)::hushedAt))
+        assertFalse("only when it is wanted", Tell().hushedAt(23))
     }
 }

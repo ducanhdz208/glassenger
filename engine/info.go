@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"slices"
 )
 
 type Member struct {
@@ -40,6 +41,17 @@ func (e *Engine) Info(chat string) (string, error) {
 		}
 		m.ID, m.Me = fmt.Sprint(person), person == e.store.self.Load()
 		info.Members = append(info.Members, m)
+	}
+	// In a chat of two both are there, so that either can be given a nickname.
+	if kind, _ := e.store.chatType(id); kind.IsOneToOne() {
+		for _, person := range []int64{e.store.self.Load(), id} {
+			if person == 0 || slices.ContainsFunc(info.Members, func(m Member) bool { return m.ID == fmt.Sprint(person) }) {
+				continue
+			}
+			m := Member{ID: fmt.Sprint(person), Me: person == e.store.self.Load()}
+			_ = e.store.db.QueryRow(`SELECT name, picture FROM orbit_people WHERE id = ?`, person).Scan(&m.Name, &m.Picture)
+			info.Members = append(info.Members, m)
+		}
 	}
 	if info.Photos, err = e.store.said(id, 90, "AND m.kind = '"+kindPhoto+"' AND m.url <> ''"); err != nil {
 		return "", err

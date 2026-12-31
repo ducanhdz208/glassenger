@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -35,9 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,40 +42,35 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import io.github.ducanhdz208.orbit.Sought
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Link
-import io.github.ducanhdz208.orbit.core.MessageHit
+import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.glass.LiquidButton
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
-import io.github.ducanhdz208.orbit.ui.parts.Orb
 import io.github.ducanhdz208.orbit.ui.parts.LiveOrb
+import io.github.ducanhdz208.orbit.ui.parts.Orb
 import io.github.ducanhdz208.orbit.ui.parts.PullToRefresh
 import io.github.ducanhdz208.orbit.ui.parts.SmallButton
 import io.github.ducanhdz208.orbit.ui.parts.Text
@@ -89,7 +81,6 @@ import io.github.ducanhdz208.orbit.ui.theme.Type
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -98,7 +89,7 @@ private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), GRO
 
 /** The way in: people to write to, what is new, and every chat below. */
 @Composable
-fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, onNew: () -> Unit, onOpen: (Chat) -> Unit) {
+fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, onShowCalls: () -> Unit, onNew: () -> Unit, onOpen: (Chat) -> Unit) {
     val app = LocalContext.current.orbit
     val palette = LocalPalette.current
     val link by app.messenger.link.collectAsStateWithLifecycle()
@@ -117,6 +108,13 @@ fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, 
             .distinctUntilChanged().filter { it }.collect { app.messenger.more() }
     }
     val context = LocalContext.current
+    val knocks by app.messenger.knocks.collectAsStateWithLifecycle()
+    val swiping = remember { Swiping() }
+    // A line that stands aside goes back as soon as the list moves on.
+    LaunchedEffect(list, filter) {
+        swiping.open = null
+        snapshotFlow { list.isScrollInProgress }.filter { it }.collect { swiping.open = null }
+    }
     PullToRefresh(topRoom() + 8.dp, { app.messenger.refresh()?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }) {
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), list, PaddingValues(top = topRoom(), bottom = bottomRoom())) {
         item("title") {
@@ -143,9 +141,13 @@ fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, 
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 for (one in Filter.entries) Chip(if (one == Filter.UNREAD && unread > 0) "Unread $unread" else one.label, one == filter) { filter = one }
             }
-            Box(Modifier.padding(end = 14.dp).size(48.dp).clickable(null, null, role = Role.Button, onClick = onShowAside).semantics { contentDescription = "Archived chats and requests" }, Alignment.Center) {
-                Box(Modifier.size(38.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(Icons.Archive, null, size = 18.dp) }
+            Round(Icons.Call, "Call history", onClick = onShowCalls)
+            val waiting = when (knocks) {
+                0 -> "Archived chats and requests"
+                1 -> "Archived chats and requests, 1 new request"
+                else -> "Archived chats and requests, $knocks new requests"
             }
+            Round(Icons.Archive, waiting, Modifier.padding(end = 14.dp), knocks, onShowAside)
             }
         }
         if (chats != null && shown.isEmpty()) item("empty") {
@@ -159,147 +161,52 @@ fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, 
                 Modifier.animateItem().fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp), Type.subhead, palette.secondary, TextAlign.Center,
             )
         }
-        rows(shown, onOpen)
+        items(shown, { it.id }, { "chat" }) { chat ->
+            val zone = remember { ZoneId.systemDefault() }
+            Box(Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 420f), fadeOutSpec = tween(120))) {
+                SwipedRow(chat, Talk.shortTime(chat.activity, zone, LocalDate.now(zone)), swiping) {
+                    swiping.open = null
+                    onOpen(it)
+                }
+            }
+        }
     }
     }
 }
 
-private enum class AsideTab(val key: String, val label: String) { REQUESTS("requests", "Requests"), ARCHIVED("archived", "Archived"), SPAM("spam", "Spam") }
-
-/** Message requests, spam, and archived chats. */
+/** One of the small round ways at the end of the filters, with the number of what waits there. */
 @Composable
-internal fun AsideSheet(shown: Boolean, onClose: () -> Unit, onOpen: (Chat) -> Unit) {
+private fun Round(icon: ImageVector, name: String, modifier: Modifier = Modifier, waiting: Int = 0, onClick: () -> Unit) =
+    Box(modifier.size(48.dp).clickable(null, null, role = Role.Button, onClick = onClick).semantics { contentDescription = name }, Alignment.Center) {
+        Box(Modifier.size(38.dp).clip(CircleShape).background(LocalPalette.current.fill), Alignment.Center) { Icon(icon, null, size = 18.dp) }
+        Badge(waiting, Modifier.align(Alignment.TopEnd))
+    }
+
+/** A line of the list that can be pushed aside: to the left it is put away, to the right it can be muted and marked. */
+@Composable
+private fun SwipedRow(chat: Chat, time: String, swiping: Swiping, onOpen: (Chat) -> Unit) {
     val context = LocalContext.current
     val app = context.orbit
-    val messenger = app.messenger
-    val palette = LocalPalette.current
-    var tab by remember { mutableStateOf(AsideTab.REQUESTS) }
-    var items by remember { mutableStateOf<List<Chat>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val busy = remember { mutableStateListOf<String>() }
-    val zone = remember { ZoneId.systemDefault() }
-
-    LaunchedEffect(shown, tab) {
-        if (!shown) return@LaunchedEffect
-        loading = true
-        problem = null
-        items = messenger.aside()
-        problem = messenger.fetchAside(tab.key, more = false)
-        items = messenger.aside()
-        loading = false
+    fun ask(deed: suspend Messenger.() -> String?) {
+        val messenger = app.messenger
+        app.scope.launch(Dispatchers.Main) { messenger.deed()?.let { Toast.makeText(app, it, Toast.LENGTH_SHORT).show() } }
     }
-
-    // It goes on when the sheet is closed, and one tap is enough.
-    fun settle(chat: Chat, how: suspend (String) -> String?) {
-        if (chat.id in busy) return
-        busy += chat.id
-        app.scope.launch(Dispatchers.Main) {
-            how(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
-            items = messenger.aside()
-            busy -= chat.id
-        }
+    val mute = SwipeDeed(Icons.Muted, if (chat.muted) "Unmute" else "Mute") { ask { mute(chat.id, !chat.muted) } }
+    val mark = SwipeDeed(if (chat.unread) Icons.Check else Icons.MarkUnread, if (chat.unread) "Read" else "Unread") {
+        ask { if (chat.unread) { seen(chat.id); null } else markUnread(chat.id) }
     }
-
-    SheetOver(shown, onClose, stretches = true) {
-        val visible = remember(items, tab) { items.filter { it.folder == tab.key } }
-        Column(Modifier.fillMaxWidth().weight(1f).padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
-            Text("Other chats", Modifier.padding(horizontal = 20.dp), Type.headline)
-            Row(Modifier.padding(horizontal = 16.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
-                for (t in AsideTab.entries) {
-                    val count = items.count { it.folder == t.key }
-                    Chip(if (count > 0) "${t.label} $count" else t.label, t == tab) { tab = t }
-                }
-            }
-            if (loading && visible.isEmpty()) {
-                Text("Loading…", Modifier.fillMaxWidth().padding(28.dp), Type.subhead, palette.secondary, TextAlign.Center)
-            } else if (visible.isEmpty()) {
-                Text(if (problem == null) "Nothing in ${tab.label.lowercase()}" else "This could not be loaded. Try again later.", Modifier.fillMaxWidth().padding(28.dp), Type.subhead, palette.secondary, TextAlign.Center)
-            } else {
-                LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
-                    items(visible, { it.id }) { chat ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(chat) }.padding(horizontal = 18.dp, vertical = 10.dp),
-                            Arrangement.spacedBy(12.dp),
-                            Alignment.CenterVertically,
-                        ) {
-                            LiveOrb(chat, 46.dp, rememberNow())
-                            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                                Text(chat.title, style = Type.subheadStrong, maxLines = 1)
-                                if (chat.line.isNotEmpty()) Text(chat.line, style = Type.footnote, color = palette.secondary, maxLines = 1)
-                                else Text(Talk.shortTime(chat.activity, zone, LocalDate.now(zone)), style = Type.footnote, color = palette.secondary)
-                            }
-                            if (tab == AsideTab.REQUESTS || tab == AsideTab.SPAM) {
-                                SmallButton({ settle(chat, messenger::acceptRequest) }, lit = true) { Text("Accept", style = Type.footnoteStrong, color = palette.onAccent) }
-                            } else if (tab == AsideTab.ARCHIVED) {
-                                SmallButton({ settle(chat) { messenger.archive(it, false) } }) { Text("Unarchive", style = Type.footnoteStrong) }
-                            }
-                        }
-                    }
-                }
-            }
+    val away = SwipeDeed(Icons.Archive, "Archive") { archive(app, chat) }
+    // A screen reader has them without swiping.
+    val actions = listOf(away, mute, mark).map { deed -> CustomAccessibilityAction(if (deed === mark) "Mark as ${deed.name.lowercase()}" else deed.name) { deed.tap(); true } }
+    SwipeRow(chat.id, swiping, listOf(mute, mark), away) {
+        ChatRow(chat, time, onOpen, Modifier.semantics { customActions = actions }) {
+            // Whoever touches a line that stands aside wants it back first.
+            (swiping.open == chat.id).also { if (it) swiping.open = null }
         }
     }
 }
 
-/** What a search has found: matching chats and matching messages. */
-@Composable
-fun SearchPage(found: List<Chat>, query: String, allChats: List<Chat>, modifier: Modifier = Modifier, onOpen: (Chat) -> Unit) {
-    val app = LocalContext.current.orbit
-    val messenger = app.messenger
-    val palette = LocalPalette.current
-    var hits by remember { mutableStateOf<List<MessageHit>>(emptyList()) }
-    var sought by remember { mutableStateOf("") } // the words that they belong to
-    val trimmed = query.trim()
-    LaunchedEffect(trimmed) {
-        if (trimmed.length < 2) {
-            hits = emptyList()
-            return@LaunchedEffect
-        }
-        delay(250)
-        hits = messenger.searchMessages(trimmed, limit = 30)
-        sought = trimmed
-    }
-    // Something may have been said in a chat that was put away.
-    val away by produceState(emptyList<Chat>()) { value = messenger.aside() }
-    val byId = remember(allChats, away) { (away + allChats).associateBy { it.id } }
-    val zone = remember { ZoneId.systemDefault() }
-    LazyColumn(modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = PaddingValues(top = topRoom(), bottom = bottomRoom())) {
-        item("title") { PageTitle("Search", Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
-        if (found.isEmpty() && hits.isEmpty()) item("empty") {
-            Text(if (trimmed.length < 2) "Nobody by that name" else if (sought != trimmed) "Searching…" else "Nothing found", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = palette.secondary)
-        }
-        rows(found, onOpen)
-        if (hits.isNotEmpty()) {
-            item("msg-head") {
-                Text("Messages", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), Type.title3)
-            }
-            items(hits, { "${it.chat}:${it.id}" }) { hit ->
-                val target = byId[hit.chat] ?: Chat(hit.chat)
-                Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                        app.sought.value = Sought(hit.chat, hit.id)
-                        onOpen(target)
-                    }.padding(horizontal = 20.dp, vertical = 10.dp),
-                    Arrangement.spacedBy(12.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    LiveOrb(target, 42.dp, rememberNow())
-                    Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                            Text(target.title, Modifier.weight(1f, fill = false), Type.subheadStrong, maxLines = 1)
-                            Text(Talk.shortTime(hit.ts, zone, LocalDate.now(zone)), style = Type.caption, color = palette.secondary)
-                        }
-                        val line = if (hit.sender.isNotEmpty() && target.group) "${hit.sender}: ${hit.text}" else hit.text
-                        Text(line, style = Type.footnote, color = palette.secondary, maxLines = 2)
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun androidx.compose.foundation.lazy.LazyListScope.rows(chats: List<Chat>, onOpen: (Chat) -> Unit) =
+internal fun androidx.compose.foundation.lazy.LazyListScope.rows(chats: List<Chat>, onOpen: (Chat) -> Unit) =
     items(chats, { it.id }, { "chat" }) { chat ->
         val zone = remember { ZoneId.systemDefault() }
         Box(Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 420f), fadeOutSpec = tween(120))) { ChatRow(chat, Talk.shortTime(chat.activity, zone, LocalDate.now(zone)), onOpen) }
@@ -338,8 +245,9 @@ private fun LockedCard(modifier: Modifier, onLater: () -> Unit) {
     }
 }
 
+/** [only] takes a touch for something else, and says so. */
 @Composable
-private fun ChatRow(chat: Chat, time: String, onOpen: (Chat) -> Unit) {
+internal fun ChatRow(chat: Chat, time: String, onOpen: (Chat) -> Unit, modifier: Modifier = Modifier, only: () -> Boolean = { false }) {
     val palette = LocalPalette.current
     val hold = LocalHold.current
     val lift = LocalHeldLine.current
@@ -350,8 +258,8 @@ private fun ChatRow(chat: Chat, time: String, onOpen: (Chat) -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).onGloballyPositioned { place[0] = Rect(it.positionInRoot(), it.size.toSize()) }.clip(RoundedRectangle(22.dp)).background(if (pressed) palette.fill else Color.Transparent)
             .combinedClickable(
                 touch, null, role = Role.Button, onLongClickLabel = "More",
-                onLongClick = { place[0]?.let { hold(Held(chat, time, it) { place[0] ?: it }) } },
-            ) { onOpen(chat) }
+                onLongClick = { if (!only()) place[0]?.let { hold(Held(chat, time, it) { place[0] ?: it }) } },
+            ) { if (!only()) onOpen(chat) }.then(modifier)
             .padding(horizontal = 12.dp, vertical = 9.dp),
     ) { Box(Modifier.graphicsLayer { alpha = if (lift.hides(chat.id)) 0f else 1f }) { ChatLine(chat, time, Modifier.flies(chat.id)) } }
 }

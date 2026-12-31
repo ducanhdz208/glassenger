@@ -31,6 +31,7 @@ import io.github.ducanhdz208.orbit.orbit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -69,11 +70,10 @@ class Stay : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (!orbit.settings.value.notify) {
+        if (!orbit.accounts.staying) {
             stopSelf()
             return START_NOT_STICKY
         }
-        orbit.accounts.staying = true
         orbit.accounts.follow()
         registerNetworkWatch()
         Alarm.next(this)
@@ -88,7 +88,7 @@ class Stay : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (orbit.settings.value.notify) {
+        if (orbit.accounts.staying) {
             Watchman.nudge(this)
             follow(this, true)
         }
@@ -105,14 +105,18 @@ class Stay : Service() {
             override fun onAvailable(network: Network) {
                 val other = last != null && last != network
                 last = network
-                if (other && orbit.settings.value.notify) orbit.accounts.keepAlive(afterFreeze = true)
+                if (other && orbit.accounts.staying) orbit.accounts.keepAlive(afterFreeze = true)
             }
         }
         if (runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess) networkCallback = cb
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun watch() = orbit.accounts.seat.flatMapLatest { it.messenger.link }.map { link ->
+    private suspend fun watch() = combine(orbit.accounts.seat, orbit.accounts.book, orbit.settings.state) { seat, book, _ ->
+        // Of the account that is shown, unless that one is not waited for.
+        val key = seat.key.takeIf(orbit.accounts::stays) ?: book.list.firstOrNull { orbit.accounts.stays(it.key) }?.key ?: seat.key
+        orbit.accounts.messenger(key)
+    }.distinctUntilChanged().flatMapLatest { it.link }.map { link ->
         when (link.state) {
             Link.LOGIN -> "Signed out. Open Orbit to log in again."
             Link.CHECK -> "Facebook wants to check something. Open Orbit."
@@ -149,7 +153,7 @@ class Stay : Service() {
             longest = maxOf(longest, (now - looked) / 1000)
         }
         looked = now
-        if (orbit.settings.value.notify) orbit.accounts.keepAlive(afterFreeze = frozen)
+        if (orbit.accounts.staying) orbit.accounts.keepAlive(afterFreeze = frozen)
     }
 
     override fun onDestroy() {
@@ -191,7 +195,7 @@ class Stay : Service() {
  */
 class Alarm : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (!context.orbit.settings.value.notify) return
+        if (!context.orbit.accounts.staying) return
         next(context)
         context.orbit.stayUp()
         context.orbit.accounts.keepAlive(afterCheck = true)
@@ -213,7 +217,7 @@ class Alarm : BroadcastReceiver() {
 /** Looks from time to time whether Orbit is still there: some phones close everything that runs for long. */
 class Watchman : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
-        if (orbit.settings.value.notify) Stay.follow(this, true)
+        if (orbit.accounts.staying) Stay.follow(this, true)
         orbit.accounts.follow()
         return false
     }
@@ -251,7 +255,7 @@ class Watchman : JobService() {
 class WakeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        if (context.orbit.settings.value.notify) Stay.follow(context, true)
+        if (context.orbit.accounts.staying) Stay.follow(context, true)
     }
 }
 

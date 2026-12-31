@@ -25,8 +25,8 @@ android {
         applicationId = "io.github.ducanhdz208.orbit"
         minSdk = 33 // Liquid Glass bends light with AGSL shaders, which need Android 13.
         targetSdk = 36
-        versionCode = 50
-        versionName = "1.9.1"
+        versionCode = 51
+        versionName = "1.10.0"
         // -PtryVersion=9.9.9 makes a newer one, for trying out an update.
         providers.gradleProperty("tryVersion").orNull?.let { versionName = it; versionCode = 9999 }
         ndk { abiFilters += "arm64-v8a" }
@@ -99,6 +99,7 @@ dependencies {
     implementation(libs.camera.core)
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)
+    implementation(libs.camera.video)
     implementation(libs.camera.view)
     implementation(libs.camera.extensions)
     implementation(libs.profileinstaller)

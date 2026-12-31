@@ -32,6 +32,7 @@ import androidx.core.graphics.drawable.IconCompat
 import io.github.ducanhdz208.orbit.OrbitApp
 import io.github.ducanhdz208.orbit.R
 import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.core.Ring
 import io.github.ducanhdz208.orbit.notify.Bell
 import io.github.ducanhdz208.orbit.orbit
 import kotlinx.coroutines.Dispatchers
@@ -160,12 +161,25 @@ class Ringer(private val app: OrbitApp) {
         app.sendBroadcast(CallActivity.over(app, word.peer).putExtra(CallActivity.SURE, true).putExtra(CallActivity.MISSED, word.what == Word.What.MISSED))
     }
 
+    private fun chatOf(word: Word): Chat = app.accounts.messenger(word.account).chats.value.orEmpty().firstOrNull { it.id == word.peer } ?: Chat(word.peer)
+
     private fun heard(word: Word) {
-        if (ringing != null) return app.note("A ring was dropped: somebody else rings")
-        if (app.line.running.value != null) return app.note("A ring was dropped: a call goes on")
         val messenger = app.accounts.messenger(word.account)
-        val chat = messenger.chats.value.orEmpty().firstOrNull { it.id == word.peer } ?: Chat(word.peer)
-        if (chat.muted) return
+        val chat = chatOf(word)
+        val call = app.line.running.value
+        val atHand = ringing?.let { it.account == word.account && it.peer == word.peer } == true || call != null && call.account == word.account && call.peer == word.peer
+        val video = word.what == Word.What.RINGS_VIDEO
+        when (Ring.of(chat.muted, chat.callsMuted, atHand, busy = ringing != null || call != null)) {
+            Ring.Does.NOTHING -> return
+            Ring.Does.MISSED -> return missed(word.account, chat, video)
+            Ring.Does.WAITS -> {
+                app.note("A ring was dropped: " + if (call != null) "a call goes on" else "somebody else rings")
+                // A line on the screen of the call, without the name while the app lock is shut.
+                if (call != null) app.sendBroadcast(CallActivity.second(app, if (app.lock.veils()) "" else chat.title))
+                return missed(word.account, chat, video)
+            }
+            Ring.Does.RINGS -> Unit
+        }
         val callee = Callee(word.account, messenger.me.value.id, word.peer, chat.title, chat.picture.ifEmpty { chat.spare }, word.what == Word.What.RINGS_VIDEO, word.room)
         ringing = callee
         hearsay.rings(word, System.currentTimeMillis())
@@ -205,6 +219,10 @@ class Ringer(private val app: OrbitApp) {
             val face = app.bell.picture(callee.picture) ?: return@launch // can take seconds
             if (ringing === callee) show(callee, face, plan)
         }
+    }
+
+    private fun missed(account: String, chat: Chat, video: Boolean) {
+        app.scope.launch { app.bell.missed(account, chat, video) }
     }
 
     /** Still rings, but is not heard any more. */

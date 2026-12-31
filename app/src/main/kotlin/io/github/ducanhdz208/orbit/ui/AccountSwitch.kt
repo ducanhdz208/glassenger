@@ -4,6 +4,12 @@ import androidx.compose.ui.graphics.TransformOrigin
 import io.github.ducanhdz208.orbit.ui.parts.Pop
 import io.github.ducanhdz208.orbit.ui.parts.LocalRepaint
 import io.github.ducanhdz208.orbit.ui.parts.Corner
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +25,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Me
+import io.github.ducanhdz208.orbit.core.Signs
 import io.github.ducanhdz208.orbit.login.LoginActivity
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.parts.Icon
@@ -64,6 +72,13 @@ fun AccountButton(modifier: Modifier = Modifier) {
             Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { open = true }.semantics { contentDescription = "Accounts" },
             Alignment.Center,
         ) { Orb(book.current.me.asChat(), 38.dp) }
+        // With notifications all accounts are connected, so their news are known. Without them only the menu looks into the others.
+        val settings by LocalContext.current.orbit.settings.state.collectAsStateWithLifecycle()
+        val elsewhere = settings.notify && book.list.filter { it.key != book.current.key && it.me.id.isNotEmpty() }.map { key(it.key) { unreadOf(it.key) } }.any { it > 0 }
+        AnimatedVisibility(elsewhere, Modifier.align(Alignment.TopEnd).padding(5.dp), enter = scaleIn(spring(0.6f, 700f)) + fadeIn(), exit = scaleOut() + fadeOut()) {
+            val palette = LocalPalette.current
+            Box(Modifier.size(12.dp).clip(CircleShape).background(palette.ground).padding(2.dp).clip(CircleShape).background(palette.markBrush).semantics { contentDescription = "New messages in another account" })
+        }
         val place = with(LocalDensity.current) { remember { Corner(right = true, below = true, gap = -(6.dp.roundToPx())) } }
         Pop(open, { open = false }, place, TransformOrigin(0.92f, 0f)) {
                 Column(
@@ -71,6 +86,15 @@ fun AccountButton(modifier: Modifier = Modifier) {
                 ) { AccountRows { open = false } }
         }
     }
+}
+
+/** How many chats of another account have something new, as far as the phone knows. */
+@Composable
+private fun unreadOf(key: String): Int {
+    val accounts = LocalContext.current.orbit.accounts
+    val messenger = remember(key) { accounts.messenger(key) }
+    val chats by messenger.chats.collectAsStateWithLifecycle()
+    return Signs.unread(chats.orEmpty())
 }
 
 /** All accounts, and room for one more. */
@@ -91,6 +115,10 @@ fun AccountRows(onChosen: () -> Unit = {}) {
             Orb(account.me.asChat(), 40.dp)
             Text(account.me.asChat().title, Modifier.weight(1f), if (here) Type.headline else Type.body, maxLines = 1)
             if (here) Icon(Icons.Check, null, size = 20.dp, color = palette.control)
+            else if (account.me.id.isNotEmpty()) {
+                val waiting = unreadOf(account.key)
+                if (waiting > 0) Box(Modifier.semantics { contentDescription = if (waiting == 1) "1 unread chat" else "$waiting unread chats" }) { Badge(waiting) }
+            }
         }
     }
     Row(

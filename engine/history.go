@@ -286,9 +286,7 @@ func (e *Engine) recentSecret(ctx context.Context, client *messagix.Client, chat
 func (e *Engine) fromPage(found []*securehistory.DecryptedMessage, chat int64) (list []message) {
 	for _, old := range found {
 		if m, ok := fromArchive(old, chat); ok {
-			if len(m.mentioned) > 0 {
-				m.Text = e.resolveSecretMentions(chat, m.Text, m.mentioned)
-			}
+			e.complete(&m)
 			list = append(list, m)
 		}
 	}
@@ -316,9 +314,10 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 	}
 	m := message{
 		Chat: chat, ID: about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kind, Text: text, Link: linkOf(content), ReplyID: replyID, Past: true,
-		Media: openMedia(words, old.Attachments), aside: answeredSecret(content), mentioned: secretMentionedJIDs(words),
+		Media: openMedia(words, old.Attachments), aside: answeredSecret(content),
 		marks: secretMarks(content, old.Message.TimestampMS), choices: choicesOf(words), encrypted: true,
 	}
+	m.read(content, old.Attachments)
 	reacted := make(map[int64]int64)
 	for _, later := range old.Supplementals {
 		if later == nil {
@@ -331,6 +330,7 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 		payload := change.GetConsumerApplication().GetPayload()
 		// The same rule as in takeBack and rewrite: only the author counts.
 		at, who := later.Message.GetMetadata().GetTimestampMS(), number(later.Message.GetMetadata().GetSenderID())
+		m.sawIt(change, who)
 		if revoke := payload.GetApplicationData().GetRevoke(); revoke != nil && who == m.Sender && firstOf(revoke.GetKey().GetID(), m.ID) == m.ID {
 			return m.takenBack(), true
 		}
@@ -343,7 +343,7 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 			}
 		}
 		if edit := payload.GetContent().GetEditMessage(); edit.GetMessage() != nil && editedAt(edit, at) >= m.Edited && who == m.Sender {
-			m.Text, m.mentioned, m.Edited = edit.GetMessage().GetText(), edit.GetMessage().GetMentionedJID(), editedAt(edit, at)
+			m.Text, m.spoken, m.Edited = edit.GetMessage().GetText(), edit.GetMessage(), editedAt(edit, at)
 		}
 	}
 	m.reactedAt = reacted

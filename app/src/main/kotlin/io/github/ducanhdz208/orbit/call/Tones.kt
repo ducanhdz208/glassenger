@@ -135,7 +135,22 @@ class LineSound(context: Context) {
 
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
 
+    private var waited = false
+
+    /** Nothing of Orbit's own is played into a call of the phone, and what rang over there is heard again after it. */
+    fun hold(on: Boolean) {
+        if (on) {
+            waited = rings
+            rings = false
+            worker.execute(::hush)
+        } else if (waited) {
+            waited = false
+            ringback()
+        }
+    }
+
     fun comes() {
+        waited = false
         rings = false
         play { Tones.samples(Tones.COMES) }
         feel(longArrayOf(0, 55))
@@ -143,6 +158,7 @@ class LineSound(context: Context) {
 
     /** [unheard] is whether nobody answered. */
     fun goes(unheard: Boolean) {
+        waited = false
         rings = false
         play { Tones.samples(if (unheard) Tones.BUSY else Tones.GOES) }
         feel(if (unheard) longArrayOf(0, 90, 120, 90, 120, 90) else longArrayOf(0, 60, 90, 60))

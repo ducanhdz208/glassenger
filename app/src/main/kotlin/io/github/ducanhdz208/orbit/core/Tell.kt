@@ -15,7 +15,13 @@ data class Tell(
     val asked: Boolean = false, // the set-up was shown once by itself
     val looked: Set<Step> = emptySet(), // pages of the phone that were opened, for what no app can read
     val bubbles: Boolean = true, // a chat can float above other apps, where the phone offers that
-)
+    val hush: Boolean = false, // notifications come silently between these two hours of the day
+    val hushFrom: Int = 22,
+    val hushUntil: Int = 7,
+) {
+    /** Whether [hour] of the day, from 0 to 23, is one of the quiet ones. They may run past midnight. */
+    fun hushedAt(hour: Int): Boolean = hush && if (hushFrom <= hushUntil) hour >= hushFrom && hour < hushUntil else hour >= hushFrom || hour < hushUntil
+}
 
 /** What somebody else has put on an own message. [text] is the message, or what kind it is. */
 @Immutable

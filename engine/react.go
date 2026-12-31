@@ -8,12 +8,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
 	waTypes "go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
+
+	"go.mau.fi/util/variationselector"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/methods"
 	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
@@ -29,14 +32,23 @@ type Reaction struct {
 	Who   string `json:"who"` // the names of the others
 }
 
-// normalizeEmoji ensures bare text-default hearts from Messenger render in color and group together.
+// normalizeEmoji writes an emoji in the one full form, with which it shows in colour and counts as the same however it came. Messenger's
+// own heart, for one, comes without the invisible sign that asks for colour.
 func normalizeEmoji(emoji string) string {
-	switch emoji {
-	case "\u2764", "\u2665":
-		return "\u2764\uFE0F"
-	default:
-		return emoji
+	if emoji == "\u2665" || emoji == "\u2665\uFE0F" { // the other heart, which Orbit has always counted with the red one
+		emoji = "\u2764"
 	}
+	return variationselector.FullyQualify(emoji)
+}
+
+// onWire is an emoji as it is sent. Messenger's own heart and the other signs of one character go without that invisible sign, as
+// mautrix-meta sends them: with it they would be counted apart. Emoji that are put together out of several would fall apart without it.
+func onWire(emoji string) string {
+	full := normalizeEmoji(emoji)
+	if base, ok := strings.CutSuffix(full, variationselector.VS16); ok && utf8.RuneCountInString(base) == 1 {
+		return base
+	}
+	return full
 }
 
 func react(tx *sql.Tx, chat int64, id string, person int64, emoji string, at int64) error {
@@ -126,7 +138,59 @@ func (s *archive) reactions(chat, since int64) (map[string][]Reaction, error) {
 		}
 		all[id] = list
 	}
-	return all, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	return s.atTheEnd(chat, all)
+}
+
+// atTheEnd moves the reactions of a message with several parts to its last part. They are about the whole message, and Messenger shows
+// them below all of it.
+func (s *archive) atTheEnd(chat int64, all map[string][]Reaction) (map[string][]Reaction, error) {
+	moved := make(map[string][]Reaction, len(all))
+	for id, list := range all {
+		// The part that stands last may be the message itself: a card stands above the words that belong to it.
+		last := id
+		if err := s.db.QueryRow(`SELECT id FROM orbit_messages WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$') ORDER BY ts DESC, id DESC LIMIT 1`, chat, id).
+			Scan(&last); err != nil && err != sql.ErrNoRows {
+			return nil, err
+		}
+		moved[last] = list
+	}
+	return moved, nil
+}
+
+// Reactor is one person with the emoji that they have put on a message.
+type Reactor struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Picture string `json:"picture"`
+	Emoji   string `json:"emoji"`
+	Me      bool   `json:"me"`
+}
+
+// Reactors tells as JSON who has put which emoji on a message, those who did so first before the others.
+func (e *Engine) Reactors(chat, id string) (string, error) {
+	id, _, _ = strings.Cut(id, "#")
+	rows, err := e.store.db.Query(`
+		SELECT r.person, coalesce(nullif(n.nick, ''), nullif(p.name, ''), p.first, ''), coalesce(p.picture, ''), r.emoji
+		FROM orbit_reactions r LEFT JOIN orbit_people p ON p.id = r.person LEFT JOIN orbit_members n ON n.chat = r.chat AND n.person = r.person
+		WHERE r.chat = ? AND r.id = ? AND r.emoji <> '' ORDER BY r.ts, r.person`, number(chat), id)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	list := []Reactor{}
+	for rows.Next() {
+		var one Reactor
+		var person int64
+		if err = rows.Scan(&person, &one.Name, &one.Picture, &one.Emoji); err != nil {
+			return "", err
+		}
+		one.ID, one.Emoji, one.Me = strconv.FormatInt(person, 10), normalizeEmoji(one.Emoji), person == e.store.self.Load()
+		list = append(list, one)
+	}
+	return toJSON(list), rows.Err()
 }
 
 // React puts an emoji on a message, or takes it back when it is empty. It is seen at once, and gone again if Facebook refuses.
@@ -161,7 +225,7 @@ func (e *Engine) React(chat, id, emoji string) error {
 }
 
 func (e *Engine) deliverReaction(ctx context.Context, m message, emoji string) error {
-	emoji = strings.ReplaceAll(emoji, "\uFE0F", "") // Messenger's own heart has none, and another one would be counted apart
+	emoji = onWire(emoji)
 	kind, _ := e.store.chatType(m.Chat)
 	client, secret := e.clients()
 	if kind.IsWhatsApp() && !strings.HasPrefix(m.ID, "mid.") {
@@ -181,9 +245,7 @@ func (e *Engine) deliverReaction(ctx context.Context, m message, emoji string) e
 	if kind.IsWhatsApp() { // from the time before the chat was encrypted
 		_ = e.store.db.QueryRow(`SELECT open_id FROM orbit_chats WHERE id = ?`, m.Chat).Scan(&key)
 	}
-	answer, err := client.ExecuteTasks(ctx, &socket.SendReactionTask{
-		ThreadKey: key, MessageID: m.ID, Reaction: emoji, ActorID: e.store.self.Load(), SyncGroup: 1, SendAttribution: table.MESSENGER_INBOX_IN_THREAD,
-	})
+	answer, err := client.ExecuteTasks(ctx, reactionTask(key, m.ID, kind, e.store.self.Load(), emoji))
 	if err != nil {
 		return err
 	}
@@ -191,6 +253,15 @@ func (e *Engine) deliverReaction(ctx context.Context, m message, emoji string) e
 		return fmt.Errorf("Facebook refused the reaction: %s", failed.Message)
 	}
 	return nil
+}
+
+// reactionTask asks Facebook to put an emoji on a message. The chats of a community are in another of its lists.
+func reactionTask(key int64, id string, kind table.ThreadType, self int64, emoji string) *socket.SendReactionTask {
+	task := &socket.SendReactionTask{ThreadKey: key, MessageID: id, Reaction: emoji, ActorID: self, SyncGroup: 1, SendAttribution: table.MESSENGER_INBOX_IN_THREAD}
+	if inCommunity(kind) {
+		task.SyncGroup = 104
+	}
+	return task
 }
 
 func secretReaction(m message, kind table.ThreadType, self int64, emoji string) *waConsumerApplication.ConsumerApplication {

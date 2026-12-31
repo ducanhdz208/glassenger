@@ -68,8 +68,15 @@ object News {
     fun mayRing(chat: Chat, told: Told, key: String, floor: Long = 0): Boolean =
         chat.unread && (!chat.muted || chat.group) && chat.activity >= floor && !told.knows(key, chat.activity)
 
+    /** Muted so that nothing in it can ring, so it need not be looked into. In a group somebody may still call the person by name. */
+    fun silenced(chat: Chat, tell: Tell): Boolean = chat.muted && !(chat.group && tell.mentions && !chat.namesMuted)
+
     /** What of the news may be heard. */
-    fun loud(chat: Chat, news: List<Message>, tell: Tell): List<Message> = if (!chat.muted) news else news.filter { it.named && tell.mentions }
+    fun loud(chat: Chat, news: List<Message>, tell: Tell): List<Message> = when {
+        !chat.muted -> news
+        silenced(chat, tell) -> emptyList()
+        else -> news.filter { it.named }
+    }
 
     /** The list may know of an encrypted message before it is here itself. Then the chat is not done with yet. */
     fun isHere(chat: Chat, messages: List<Message>): Boolean = (messages.lastOrNull()?.ts ?: 0) >= chat.activity

@@ -156,17 +156,22 @@ func openMedia(content *waConsumerApplication.ConsumerApplication_Content, files
 			}
 		}
 	}
-	for _, file := range files {
-		if file.URL != "" && file.ObjectID == found.Object {
-			found.Path = onlyPath(file.URL)
-		} else if file.URL != "" && found.Poster != nil && file.ObjectID == found.Poster.Object {
-			found.Poster.Path = onlyPath(file.URL)
-		}
-	}
+	found.fresher(files)
 	if found.Fetch == "" && (found.Path == "" || len(found.Key) == 0) {
 		return nil
 	}
 	return found
+}
+
+// fresher takes the newer addresses that came with the backup.
+func (m *media) fresher(files []securehistory.ArchiveAttachment) {
+	for _, file := range files {
+		if file.URL != "" && file.ObjectID == m.Object {
+			m.Path = onlyPath(file.URL)
+		} else if file.URL != "" && m.Poster != nil && file.ObjectID == m.Poster.Object {
+			m.Poster.Path = onlyPath(file.URL)
+		}
+	}
 }
 
 // onlyPath leaves out the server: which one to ask is decided when the picture is fetched.
@@ -183,6 +188,9 @@ var fetching = make(chan struct{}, 5) // no more at a time
 
 // Media fetches and opens the picture of a message, or the one that stands for a video, and tells the name of the file with it.
 func (e *Engine) Media(chat, id string) (string, error) {
+	if e.store.once(chat, id) > 0 {
+		return "", errOnce
+	}
 	file := e.pictureFile(chat, id)
 	lock, _ := e.opening.LoadOrStore(file, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
@@ -321,7 +329,7 @@ func (e *Engine) resign(ctx context.Context, client *messagix.Client, chat, id s
 		return false, err
 	}
 	var ts int64
-	of := strings.TrimSuffix(id, thumbMark)
+	of, _, _ := strings.Cut(strings.TrimSuffix(id, thumbMark), "#") // the backup knows the message, not its parts
 	if err = e.store.db.QueryRow(`SELECT ts FROM orbit_messages WHERE chat = ? AND id = ?`, number(chat), of).Scan(&ts); err != nil {
 		return false, err
 	}

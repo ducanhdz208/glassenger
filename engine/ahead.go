@@ -54,7 +54,7 @@ func (l *load) wait() error {
 
 // carries tells whether there is something to upload for a message.
 func carries(m message, kind table.ThreadType) bool {
-	return m.Kind != kindText && (kind.IsWhatsApp() || m.source == "" && stickerNumber(m) == 0)
+	return m.Kind != kindText && m.Kind != kindPlace && (kind.IsWhatsApp() || m.source == "" && stickerNumber(m) == 0)
 }
 
 // allowed is how long something may take on a slow line, from when it is its turn.

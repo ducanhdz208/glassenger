@@ -182,6 +182,7 @@ func previewOf(card *waArmadilloXMA.ExtendedContentMessage) *media {
 		return &media{
 			Kind: "image", Path: whole.GetDirectPath(), Key: whole.GetMediaKey(), SHA: whole.GetFileSHA256(), Enc: whole.GetFileEncSHA256(),
 			Object: picture.GetIntegral().GetTransport().GetAncillary().GetObjectID(),
+			Width:  int64(picture.GetAncillary().GetWidth()), Height: int64(picture.GetAncillary().GetHeight()),
 		}
 	}
 	return nil

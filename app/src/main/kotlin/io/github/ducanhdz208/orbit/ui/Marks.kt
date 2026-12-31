@@ -14,6 +14,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,22 +80,34 @@ fun MarkSign(mark: String, modifier: Modifier = Modifier, size: Dp = 14.dp) {
     }
 }
 
-/** The pinned messages of a chat, one at a time. A tap goes to the one that is shown and turns to the next. */
+/** How long the bar keeps showing what a tap went to before it turns to the next. */
+private const val LOOKED = 1_600L
+
+/** The pinned messages of a chat, one at a time. A tap goes to the one that is shown, and [onAll] shows all of them. */
 @Composable
-fun PinnedBar(pins: List<Message>, page: Backdrop, modifier: Modifier = Modifier, onGo: (String) -> Unit) {
+fun PinnedBar(pins: List<Message>, page: Backdrop, modifier: Modifier = Modifier, onAll: () -> Unit, onGo: (String) -> Unit) {
     val palette = LocalPalette.current
     // Stays while it goes.
     val last = remember { mutableStateOf(pins) }.apply { if (pins.isNotEmpty()) value = pins }.value
     var at by remember(last.map { it.id }) { mutableIntStateOf(0) }
+    // While the chat goes there the bar still shows where it goes. A tap after that leads to the next one, which it shows by then.
+    var went by remember(last.map { it.id }) { mutableStateOf(false) }
+    LaunchedEffect(went, at) {
+        if (!went) return@LaunchedEffect
+        delay(LOOKED)
+        at = (at + 1) % last.size
+        went = false
+    }
     AnimatedVisibility(
         pins.isNotEmpty(), modifier, enter = expandVertically(spring(0.86f, 460f)) + fadeIn(tween(180)) + slideInVertically(spring(0.86f, 460f)) { -it / 2 }, exit = shrinkVertically(spring(1f, 700f)) + fadeOut(tween(120)) + slideOutVertically { -it / 2 },
     ) {
         val message = last.getOrNull(at) ?: return@AnimatedVisibility
         GlassBar(
             page, Modifier.padding(horizontal = 14.dp).widthIn(max = 480.dp).fillMaxWidth().heightIn(min = 44.dp).clip(Capsule())
-                .clickable(role = Role.Button, onClickLabel = "Go to the pinned message") {
-                    onGo(message.id)
-                    at = (at + 1) % last.size
+                .combinedClickable(role = Role.Button, onClickLabel = "Go to the pinned message", onLongClickLabel = "All pinned messages", onLongClick = onAll) {
+                    if (went) at = (at + 1) % last.size
+                    onGo(last[at.coerceIn(last.indices)].id)
+                    went = true
                 },
         ) {
             Icon(Icons.Pin, "Pinned", Modifier.padding(start = 16.dp), size = 15.dp, color = palette.secondary)
@@ -104,7 +120,10 @@ fun PinnedBar(pins: List<Message>, page: Backdrop, modifier: Modifier = Modifier
                     Text(one.words.ifBlank { one.kind }.replace('\n', ' '), style = Type.footnoteStrong, maxLines = 1)
                 }
             }
-            if (last.size > 1) Text("${at + 1} of ${last.size}", Modifier.padding(end = 18.dp), Type.caption, palette.secondary, maxLines = 1)
+            Box(
+                Modifier.heightIn(min = 44.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "All pinned messages", onClick = onAll).padding(start = 6.dp, end = 16.dp),
+                Alignment.Center,
+            ) { Text(if (last.size > 1) "${at + 1} of ${last.size}" else "All", style = Type.caption, color = palette.control, maxLines = 1) }
         }
     }
 }

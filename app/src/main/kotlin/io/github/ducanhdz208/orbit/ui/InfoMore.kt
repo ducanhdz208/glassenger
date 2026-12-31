@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -60,6 +61,7 @@ import coil3.compose.AsyncImage
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.orbit.Sought
 import io.github.ducanhdz208.orbit.core.Chat
+import io.github.ducanhdz208.orbit.core.ChatInfo
 import io.github.ducanhdz208.orbit.core.Measure
 import io.github.ducanhdz208.orbit.core.Member
 import io.github.ducanhdz208.orbit.core.Message
@@ -94,10 +96,18 @@ internal fun FindSheet(chat: Chat, shown: Boolean, onClose: () -> Unit, onGo: ()
     val zone = remember { ZoneId.systemDefault() }
     LaunchedEffect(shown) { if (shown) { delay(260); runCatching { focus.requestFocus() } } else keyboard?.hide() }
     val sought = words.text.toString().trim()
-    val hits by produceState<List<MessageHit>?>(null, sought) {
+    val filtering = remember { Filtering() }
+    val me by app.messenger.me.collectAsStateWithLifecycle()
+    // Who has written here: oneself, and in a group everybody who is in it.
+    val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsStateWithLifecycle(ChatInfo())
+    val authors = remember(me, info.members, chat) {
+        val others = if (chat.group) info.members.filter { !it.me && it.id != me.id }.map { Author(it.id, it.nick.ifEmpty { it.name.substringBefore(' ') }.ifEmpty { "Somebody" }) } else listOf(Author(chat.id, chat.short))
+        listOf(Author(me.id, "You")) + others
+    }
+    val hits by produceState<List<MessageHit>?>(null, sought, filtering.author, filtering.kind, filtering.since) {
         if (sought.length < 2) value = null else {
             delay(200)
-            value = app.messenger.searchMessages(sought, chat.id, 80)
+            value = filtering.search(app.messenger, sought, chat.id, 80)
         }
     }
     Column(Modifier.fillMaxWidth().weight(1f).padding(top = 14.dp)) {
@@ -105,6 +115,7 @@ internal fun FindSheet(chat: Chat, shown: Boolean, onClose: () -> Unit, onGo: ()
             Icon(Icons.Search, null, size = 17.dp, color = palette.secondary)
             OneLine(words, "Search in this chat", Modifier.focusRequester(focus), options = KeyboardOptions(imeAction = ImeAction.Search)) { keyboard?.hide() }
         }
+        FilterRow(filtering, authors, Modifier.padding(top = 4.dp))
         val found = hits
         if (found == null || found.isEmpty()) Nothing(if (found == null) "Searches the messages on this phone" else "Nothing found")
         else LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -120,7 +131,7 @@ internal fun FindSheet(chat: Chat, shown: Boolean, onClose: () -> Unit, onGo: ()
                         Text(hit.sender.ifEmpty { chat.short }, Modifier.weight(1f), Type.footnoteStrong, palette.secondary, maxLines = 1)
                         Text(Talk.shortTime(hit.ts, zone, LocalDate.now(zone)), style = Type.caption, color = palette.secondary)
                     }
-                    Text(hit.text, style = Type.subhead, maxLines = 3)
+                    Marked(hit.text, sought, Type.subhead, maxLines = 3)
                 }
             }
         }
@@ -232,8 +243,10 @@ internal fun BlockedSheet(shown: Boolean, onClose: () -> Unit) = SheetOver(shown
     var busy by remember { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().weight(1f).padding(top = 14.dp)) {
         Text("Blocked people", Modifier.padding(horizontal = 20.dp).semantics { heading() }, Type.headline)
+        // Messenger does not send its whole list, so this one may be short of some.
+        Text("These are the ones this phone knows of. Messenger may have more in its own settings.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), Type.footnote, LocalPalette.current.secondary)
         val all = list
-        if (all?.isEmpty() == true) Nothing("You have blocked nobody")
+        if (all?.isEmpty() == true) Nothing("This phone knows of nobody you blocked")
         LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(all.orEmpty(), { it.id }) { one ->
                 val name = one.name.ifEmpty { "Somebody" }

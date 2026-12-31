@@ -46,8 +46,10 @@ func (e *Engine) Look(on bool) {
 	}
 }
 
-// Visible tells whether the person wants to be seen as active. As in Messenger, who does not want that does not see others either.
+// Visible tells whether the person wants to be seen as active. As in Messenger, who does not want that does not see others either. When
+// others were there goes on being noted, and is told again once the person wants to be seen.
 func (e *Engine) Visible(on bool) {
+	e.store.unseen.Store(!on)
 	e.lock.Lock()
 	changed := e.hidden == on
 	e.hidden = !on
@@ -61,6 +63,8 @@ func (e *Engine) Visible(on bool) {
 	e.lock.Unlock()
 	if changed {
 		e.showUp()
+		e.listener.Changed("chats", "")
+		e.listener.Changed("people", "")
 	}
 }
 
@@ -307,6 +311,10 @@ func (e *Engine) takePresence(data []byte) (people, active int, whole bool, err 
 	now := time.Now().UnixMilli()
 	left := make(map[int64]int64)
 	e.lock.Lock()
+	if e.hidden { // an answer that was still on its way
+		e.lock.Unlock()
+		return 0, 0, news.Kind == "full", nil
+	}
 	whole = news.Kind == "full"
 	if whole || e.present == nil {
 		for id := range e.present { // whoever is not in the list any more was there the last time

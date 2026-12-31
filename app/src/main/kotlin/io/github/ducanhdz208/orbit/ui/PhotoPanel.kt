@@ -14,10 +14,9 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
-import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
-import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageAndVideo
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.VideoOnly
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.animation.AnimatedVisibility
@@ -92,6 +91,11 @@ import androidx.compose.ui.unit.offset
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.kyant.backdrop.Backdrop
+import io.github.ducanhdz208.orbit.core.Measure
+import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.media.Choices
+import io.github.ducanhdz208.orbit.ui.media.isVideo
+import io.github.ducanhdz208.orbit.ui.media.moves
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
@@ -193,18 +197,18 @@ fun Modifier.above(room: () -> Int): Modifier = layout { measurable, constraints
     layout(placed.width, placed.height + below) { placed.place(0, 0) }
 }
 
-private val wanted = if (Build.VERSION.SDK_INT >= 34) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) else arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+private val all = arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
+private val wanted = if (Build.VERSION.SDK_INT >= 34) all + Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED else all
 
 private fun Context.has(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
 private fun MutableList<Uri>.choose(more: List<Uri>) = more.filterNot { it in this }.take(MOST_PICTURES - size).let(::addAll)
 
-/** Opens and closes the photos, and asks for them the first time. Who says no still has the phone's own picker. */
+/** Opens and closes the photos, and asks for them the first time. Who says no still has the buttons above them, for the phone's own pickers. */
 @Composable
 fun PictureButton(panel: PhotoPanel, chosen: SnapshotStateList<Uri>, onOpen: () -> Unit) {
     val context = LocalContext.current
-    val pick = rememberLauncherForActivityResult(PickMultipleVisualMedia(MOST_PICTURES)) { chosen.choose(it) }
-    val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { if (wanted.any(context::has)) onOpen() else pick.launch(PickVisualMediaRequest(ImageOnly)) }
+    val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { onOpen() }
     Box(
         Modifier.size(38.dp, 54.dp).clickable(null, null, role = Role.Button) { if (panel.open) panel.close() else if (wanted.any(context::has)) onOpen() else ask.launch(wanted) }
             .semantics { contentDescription = if (panel.open) "Close photos" else "Send pictures" },
@@ -229,11 +233,11 @@ fun PhotoPanelView(
     val palette = LocalPalette.current
     var looks by remember { mutableStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { looks++ } // a photo may have been taken meanwhile
-    val photos by produceState<List<Uri>?>(null, looks) { value = withContext(Dispatchers.IO) { runCatching { latest(context) }.getOrDefault(emptyList()) } }
+    val photos by produceState<List<Shot>?>(null, looks) { value = withContext(Dispatchers.IO) { runCatching { latest(context) }.getOrDefault(emptyList()) } }
     val pick = rememberLauncherForActivityResult(PickMultipleVisualMedia(MOST_PICTURES)) { chosen.choose(it) }
-    val pickVideo = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) onPickMedia(uri) }
-    val pickFile = rememberLauncherForActivityResult(OpenDocument()) { uri -> if (uri != null) onPickMedia(uri) }
+    val pickFiles = rememberLauncherForActivityResult(OpenMultipleDocuments()) { files -> files.forEach(onPickMedia) }
     val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { looks++ }
+    val editing = LocalPhotoEditing.current
     val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     Box(
         modifier.fillMaxWidth().layout { measurable, constraints ->
@@ -249,24 +253,32 @@ fun PhotoPanelView(
             ) {
                 Box(Modifier.padding(top = 9.dp).size(38.dp, 5.dp).clip(CircleShape).background(palette.track))
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    if (!context.has(Manifest.permission.READ_MEDIA_IMAGES)) Way(Icons.Plus, "Allow more") { ask.launch(wanted) }
-                    Way(Icons.Picture, "Albums") { pick.launch(PickVisualMediaRequest(ImageOnly)) }
-                    Way(Icons.Video, "Video") { pickVideo.launch(PickVisualMediaRequest(VideoOnly)) }
-                    Way(Icons.File, "File") { pickFile.launch(arrayOf("*/*")) }
+                    val only = chosen.singleOrNull()
+                    if (only != null && context.orbit.messenger.mayOnce && (!moves(context, only) || isVideo(context, only))) OnceChip(only)
+                    if (looks >= 0 && all.any { !context.has(it) }) Way(Icons.Plus, "Allow more") { ask.launch(wanted) }
+                    Quality()
+                    Way(Icons.Picture, "Albums") { pick.launch(PickVisualMediaRequest(ImageAndVideo)) }
+                    Way(Icons.Video, "Video") { pick.launch(PickVisualMediaRequest(VideoOnly)) }
+                    Way(Icons.File, "File") { pickFiles.launch(arrayOf("*/*")) }
                     if (onPoll != null) Way(Icons.Poll, "Poll", onPoll)
                 }
             }
             val list = photos
-            if (list?.isEmpty() == true) Text("No photos here", Modifier.fillMaxWidth().padding(28.dp), Type.subhead, palette.secondary, TextAlign.Center)
+            val may = wanted.any(context::has)
+            if (list?.isEmpty() == true) Text(
+                if (may) "No photos here" else "Orbit may not see your photos. You can still choose them with the buttons above.",
+                Modifier.fillMaxWidth().padding(28.dp), Type.subhead, palette.secondary, TextAlign.Center,
+            )
             LazyVerticalGrid(
                 GridCells.Adaptive(104.dp), Modifier.fillMaxSize().nestedScroll(panel.scroll), rememberLazyGridState(), PaddingValues(start = 3.dp, end = 3.dp, bottom = 96.dp),
                 horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                items(list.orEmpty(), { it.toString() }) { one ->
-                    val at = chosen.indexOfFirst { originalOf(it) == one } // also where it was edited since
-                    Cell(one, at, { onLook(one) }) {
-                        if (at >= 0) chosen.removeAt(at)
-                        else if (chosen.size < MOST_PICTURES) chosen += one
+                items(list.orEmpty(), { it.uri.toString() }) { one ->
+                    val at = chosen.indexOfFirst { originalOf(it) == one.uri } // also where it was edited since
+                    // A video is looked at where it can also be cut.
+                    Cell(one, at, { if (one.millis == null) onLook(one.uri) else editing?.open(one.uri) }) {
+                        if (at >= 0) Choices.forget(listOf(chosen.removeAt(at)))
+                        else if (chosen.size < MOST_PICTURES) chosen += one.uri
                         else Toast.makeText(context, "$MOST_PICTURES at most", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -292,9 +304,25 @@ private fun Way(icon: ImageVector, name: String, go: () -> Unit) = Row(
     Text(name, style = Type.subheadStrong, maxLines = 1)
 }
 
+/** Whether pictures and videos go out as good as they are or smaller. */
 @Composable
-private fun Cell(photo: Uri, place: Int, onLook: () -> Unit, onTap: () -> Unit) {
+private fun Quality() {
     val context = LocalContext.current
+    val saving = Choices.saving(context)
+    Row(
+        Modifier.clip(CircleShape).background(LocalPalette.current.fill).clickable(role = Role.Button) {
+            Choices.save(context, !saving)
+            context.orbit.prepared.again()
+            Toast.makeText(context, if (!saving) "Photos and videos are sent smaller, to save data" else "Photos and videos are sent in high quality", Toast.LENGTH_SHORT).show()
+        }.semantics { contentDescription = if (saving) "Quality: standard" else "Quality: high" }.heightIn(min = 44.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { Text(if (saving) "SD" else "HD", style = Type.subheadStrong, maxLines = 1) }
+}
+
+@Composable
+private fun Cell(shot: Shot, place: Int, onLook: () -> Unit, onTap: () -> Unit) {
+    val context = LocalContext.current
+    val photo = shot.uri
     val palette = LocalPalette.current
     val picture by produceState(thumbnails[photo], photo) {
         if (value == null) value = withContext(loading) { runCatching { context.contentResolver.loadThumbnail(photo, Size(320, 320), null) }.getOrNull() }?.also { thumbnails.put(photo, it) }
@@ -305,9 +333,12 @@ private fun Cell(photo: Uri, place: Int, onLook: () -> Unit, onTap: () -> Unit) 
     val seen = animateFloatAsState(if (picture != null) 1f else 0f, tween(160), label = "seen")
     Box(
         Modifier.aspectRatio(1f).background(palette.fill).combinedClickable(role = Role.Checkbox, onLongClickLabel = "Look at it", onLongClick = onLook, onClick = onTap)
-            .semantics { contentDescription = "Photo"; selected = on },
+            .semantics { contentDescription = if (shot.millis == null) "Photo" else "Video, ${Measure.clock(shot.millis)}"; selected = on },
     ) {
         picture?.let { Image(remember(it) { it.asImageBitmap() }, null, Modifier.fillMaxSize().graphicsLayer { scaleX = inset.value; scaleY = inset.value; alpha = seen.value }, contentScale = ContentScale.Crop) }
+        if (shot.millis != null) Box(Modifier.align(Alignment.BottomStart).padding(5.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+            Text(Measure.clock(shot.millis), style = Type.caption, color = Color.White, maxLines = 1)
+        }
         AnimatedVisibility(on, Modifier.align(Alignment.TopEnd).padding(5.dp), enter = fadeIn() + scaleIn(spring(0.55f, 800f), 0.4f), exit = fadeOut() + scaleOut(targetScale = 0.4f)) {
             Box(Modifier.size(25.dp).clip(CircleShape).background(palette.control).border(1.5.dp, Color.White, CircleShape), Alignment.Center) {
                 Text("${last + 1}", style = Type.footnoteStrong, color = if (palette.dark) Color.Black else Color.White)
@@ -321,10 +352,23 @@ private val thumbnails = object : LruCache<Uri, Bitmap>(24 * 1024) {
     override fun sizeOf(key: Uri, value: Bitmap) = value.byteCount / 1024
 }
 
-/** The photos of the phone, the newest first. */
-private fun latest(context: Context): List<Uri> {
-    val all = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-    return context.contentResolver.query(all, arrayOf(MediaStore.Images.Media._ID), null, null, "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC")?.use { found ->
-        buildList { while (found.moveToNext()) add(ContentUris.withAppendedId(all, found.getLong(0))) }
+/** A photo of the phone, or with [millis] a video of that length. */
+private data class Shot(val uri: Uri, val millis: Long? = null)
+
+/** The photos and videos of the phone that Orbit may see, the newest first. */
+private fun latest(context: Context): List<Shot> {
+    val images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+    val videos = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+    val columns = arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.MEDIA_TYPE, MediaStore.Files.FileColumns.DURATION)
+    val kinds = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE}, ${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
+    return context.contentResolver.query(
+        MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL), columns, kinds, null, "${MediaStore.Files.FileColumns.DATE_ADDED} DESC, ${MediaStore.Files.FileColumns._ID} DESC",
+    )?.use { found ->
+        buildList {
+            while (found.moveToNext()) {
+                val video = found.getInt(1) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+                add(Shot(ContentUris.withAppendedId(if (video) videos else images, found.getLong(0)), if (video) found.getLong(2) else null))
+            }
+        }
     }.orEmpty()
 }

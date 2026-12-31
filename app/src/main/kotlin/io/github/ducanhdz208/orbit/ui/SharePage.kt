@@ -1,9 +1,16 @@
 package io.github.ducanhdz208.orbit.ui
 
-import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
-import android.webkit.MimeTypeMap
+import kotlinx.coroutines.Job
+import io.github.ducanhdz208.orbit.ui.parts.Chips
+import io.github.ducanhdz208.orbit.share.hold
+import io.github.ducanhdz208.orbit.share.describe
+import io.github.ducanhdz208.orbit.share.deliver
+import io.github.ducanhdz208.orbit.share.Carried
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -79,7 +86,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kyant.shapes.RoundedRectangle
-import io.github.ducanhdz208.orbit.OrbitApp
 import io.github.ducanhdz208.orbit.Wanted
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.Measure
@@ -123,12 +129,26 @@ private fun Sharing(shared: Incoming, shown: Boolean) {
     val plain = rememberCardBackdrop(palette.ground)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val chats by app.messenger.chats.collectAsStateWithLifecycle()
+    val book by app.accounts.book.collectAsStateWithLifecycle()
+    val seat by app.accounts.seat.collectAsStateWithLifecycle()
+    // From which account it goes. Choosing another one here leaves the rest of Orbit as it is.
+    val accounts = book.list.filter { it.me.id.isNotEmpty() }
+    var other by rememberSaveable { mutableStateOf<String?>(null) }
+    val account = other?.takeIf { key -> accounts.any { it.key == key } } ?: seat.key
+    val messenger = remember(account) { app.accounts.messenger(account) }
+    val chats by remember(messenger) { messenger.chats }.collectAsStateWithLifecycle()
+    var copying by remember { mutableStateOf<Job?>(null) }
     val words = rememberTextFieldState()
     val note = rememberTextFieldState()
     var chosen by rememberSaveable { mutableStateOf(ArrayList(listOfNotNull(shared.chat))) }
     val files by produceState<List<Carried>?>(null) { value = withContext(Dispatchers.IO) { shared.files.map { describe(app, it) } } }
+    // The pictures as they will be sent: an edited one takes the place of the one that was shared.
+    val pictures = remember { mutableStateListOf<Uri>() }
+    LaunchedEffect(files) { if (pictures.isEmpty()) pictures.addAll(files.orEmpty().filter { it.picture }.take(MOST_PICTURES).map { it.uri }) }
+    val editing = remember { PhotoEditing() }
     fun close() {
+        // Nothing has been sent yet while the files are being copied.
+        copying?.cancel()
         keyboard?.hide()
         app.incoming.value = null
     }
@@ -156,7 +176,31 @@ private fun Sharing(shared: Incoming, shown: Boolean) {
         words.clearText()
     }
 
-    Column(
+    // Copies it all while the page still stands, because the leave to read it ends with the page, and then sends.
+    fun send() {
+        if (copying != null || picked.isEmpty()) return
+        keyboard?.hide()
+        val to = picked
+        val from = account
+        val said = listOf(shared.text, note.text.toString().trim()).filter { it.isNotBlank() }
+        var next = 0
+        val uris = files?.let { all -> all.mapNotNull { if (it.picture) pictures.getOrNull(next++) else it.uri } } ?: shared.files
+        fun tell(words: String) = Toast.makeText(app, words, Toast.LENGTH_LONG).show()
+        copying = app.scope.launch(Dispatchers.Main) {
+            val most = to.maxOf { messenger.mostBytes(it) }
+            val (held, problem) = hold(app, uris, most)
+            copying = null
+            if (held.isEmpty() && said.isEmpty()) return@launch tell(problem ?: "There is nothing to send")
+            if (to.size == 1) app.wanted.value = Wanted(from, to.first()) else Toast.makeText(app, "Sending…", Toast.LENGTH_SHORT).show()
+            if (app.incoming.value === shared) app.incoming.value = null
+            app.scope.launch(Dispatchers.Main) {
+                val no = deliver(app, from, to, held, said) ?: problem
+                if (no != null) tell(no) else if (to.size > 1) Toast.makeText(app, "Sent to ${to.size} chats", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalPhotoEditing provides editing) { Box(Modifier.fillMaxSize()) { Column(
         // Swallows touches, or they would reach the page below.
         Modifier.fillMaxSize().background(palette.ground).pointerInput(Unit) {}.statusBarsPadding().imePadding().navigationBarsPadding(),
     ) {
@@ -165,7 +209,14 @@ private fun Sharing(shared: Incoming, shown: Boolean) {
             Text("Send to", Modifier.weight(1f).semantics { heading() }, Type.headline, align = TextAlign.Center)
             Spacer(Modifier.width(44.dp)) // so that the title stands in the middle
         }
-        Preview(shared.text, files)
+        if (accounts.size > 1) Chips(accounts.map { it.key }, account, { key -> accounts.firstOrNull { it.key == key }?.me?.name?.substringBefore(' ')?.ifBlank { null } ?: "Account" }, Modifier.padding(bottom = 4.dp)) {
+            // The chats of one account mean nothing in another.
+            if (it != account && copying == null) {
+                other = it
+                chosen = ArrayList()
+            }
+        }
+        Preview(shared.text, files, pictures)
         Row(
             Modifier.padding(horizontal = 14.dp).padding(top = 10.dp, bottom = 6.dp).fillMaxWidth().clip(RoundedRectangle(24.dp)).background(palette.fill).heightIn(min = 48.dp).padding(horizontal = 16.dp),
             Arrangement.spacedBy(11.dp), Alignment.CenterVertically,
@@ -192,12 +243,14 @@ private fun Sharing(shared: Incoming, shown: Boolean) {
                 // Stays what it was while it goes.
                 val count = remember { mutableStateOf(1) }.apply { if (picked.isNotEmpty()) value = picked.size }.value
                 LiquidButton(
-                    { if (picked.isNotEmpty() && shown) { keyboard?.hide(); send(app, shared, picked, note.text.toString().trim()) } },
-                    plain, Modifier.padding(start = 10.dp).semantics { contentDescription = if (count == 1) "Send" else "Send to $count chats" }, height = 50.dp, padding = 22.dp, floats = false, lit = true,
-                ) { Text(if (count == 1) "Send" else "Send · $count", style = Type.headline, color = palette.onAccent, maxLines = 1) }
+                    { if (shown) send() },
+                    plain, Modifier.padding(start = 10.dp).semantics { contentDescription = if (copying != null) "Sending" else if (count == 1) "Send" else "Send to $count chats" }, height = 50.dp, padding = 22.dp, floats = false, lit = true,
+                ) { Text(if (copying != null) "Sending…" else if (count == 1) "Send" else "Send · $count", style = Type.headline, color = palette.onAccent, maxLines = 1) }
             }
         }
     }
+    PhotoEditorOver(editing, pictures)
+    } }
 }
 
 /** Who was chosen, also when the list no longer shows them. */
@@ -210,21 +263,18 @@ private fun Chosen(names: List<String>) {
     }
 }
 
-/** What is about to be sent: pictures small, a file with its name and size, the beginning of a text. */
+/** What is about to be sent: pictures small, a file with its name and size, the beginning of a text. A tap on a picture edits it. */
 @Composable
-private fun Preview(text: String, files: List<Carried>?) {
+private fun Preview(text: String, files: List<Carried>?, pictures: List<Uri>) {
     val palette = LocalPalette.current
-    val pictures = files.orEmpty().filter { it.picture }
     val others = files.orEmpty().filterNot { it.picture }
+    val many = files.orEmpty().count { it.picture }
     Card(Modifier.padding(horizontal = 14.dp)) {
         Column(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(10.dp)) {
-            if (pictures.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val few = if (pictures.size > 4) 3 else pictures.size
-                for ((index, one) in pictures.take(few).withIndex()) AsyncImage(
-                    one.uri, "Picture ${index + 1} of ${pictures.size}", Modifier.size(70.dp).clip(RoundedRectangle(16.dp)).background(palette.fill), contentScale = ContentScale.Crop,
-                )
-                if (pictures.size > few) Box(Modifier.size(70.dp).clip(RoundedRectangle(16.dp)).background(palette.fill), Alignment.Center) {
-                    Text("+${pictures.size - few}", style = Type.title3, color = palette.secondary)
+            if (pictures.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                for ((index, one) in pictures.withIndex()) Box(Modifier.size(84.dp).clip(RoundedRectangle(18.dp)).background(palette.fill)) {
+                    AsyncImage(one, "Picture ${index + 1} of ${pictures.size}", Modifier.size(84.dp), contentScale = ContentScale.Crop)
+                    PhotoEditButton(one)
                 }
             }
             for (one in others.take(2)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -239,7 +289,7 @@ private fun Preview(text: String, files: List<Carried>?) {
             }
             if (others.size > 2) Text("And ${others.size - 2} more", style = Type.footnote, color = palette.secondary)
             if (text.isNotEmpty()) Text(text, style = Type.subhead, maxLines = 3)
-            if (pictures.size > MOST_PICTURES) Text("Only the first $MOST_PICTURES pictures will be sent", style = Type.footnoteStrong, color = palette.danger)
+            if (many > MOST_PICTURES) Text("Only the first $MOST_PICTURES pictures will be sent", style = Type.footnoteStrong, color = palette.danger)
         }
     }
 }
@@ -278,52 +328,4 @@ private fun Words(words: TextFieldState, modifier: Modifier) {
             }
         },
     )
-}
-
-/** One file of what was shared, as far as the app that has it tells. */
-private class Carried(val uri: Uri, val mime: String, val name: String, val size: Long) {
-    // A GIF keeps moving only as a file of its own.
-    val picture: Boolean get() = mime.startsWith("image/") && mime != "image/gif" && !name.endsWith(".gif", true)
-    val video: Boolean get() = mime.startsWith("video/")
-}
-
-private fun describe(context: Context, uri: Uri): Carried {
-    var name = ""
-    var size = 0L
-    // An app that does not tell is no reason not to send its file.
-    runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { row ->
-            if (row.moveToFirst()) {
-                name = row.getString(0).orEmpty()
-                if (!row.isNull(1)) size = row.getLong(1)
-            }
-        }
-    }
-    val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull() ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()).orEmpty()
-    return Carried(uri, mime, name.ifBlank { uri.lastPathSegment?.substringAfterLast('/') ?: "File" }, size)
-}
-
-/**
- * Sends it all and leaves at once. The files are read right away, while the other app's leave to read them holds: that lasts as long
- * as the page of Orbit that was given it.
- */
-private fun send(app: OrbitApp, shared: Incoming, chats: List<String>, note: String) {
-    val messenger = app.messenger
-    if (chats.size == 1) app.wanted.value = Wanted(app.accounts.seat.value.key, chats.first())
-    else Toast.makeText(app, "Sent to ${chats.size} chats", Toast.LENGTH_SHORT).show()
-    app.incoming.value = null
-    app.scope.launch {
-        val files = withContext(Dispatchers.IO) { shared.files.map { describe(app, it) } }
-        // The functions that send go to the account that is shown.
-        if (app.messenger !== messenger) return@launch withContext(Dispatchers.Main) { Toast.makeText(app, "Not sent: the account was changed", Toast.LENGTH_LONG).show() }
-        val (pictures, others) = files.partition { it.picture }
-        if (pictures.size > MOST_PICTURES) withContext(Dispatchers.Main) { Toast.makeText(app, "Only the first $MOST_PICTURES pictures were sent", Toast.LENGTH_LONG).show() }
-        val words = listOf(shared.text, note).filter { it.isNotBlank() }
-        for (chat in chats) {
-            // With pictures the words follow them. Each of the others goes by itself.
-            if (pictures.isNotEmpty()) sendPictures(app, chat, pictures.take(MOST_PICTURES).map { it.uri }, words.joinToString("\n"))
-            else launch { for (line in words) messenger.send(chat, line) }
-            for (one in others) sendPickedMedia(app, chat, one.uri)
-        }
-    }
 }

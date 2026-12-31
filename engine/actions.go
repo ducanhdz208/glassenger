@@ -3,14 +3,12 @@ package engine
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
+	"unicode/utf8"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCommon"
@@ -23,103 +21,6 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/socket"
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
-
-type mentionInput struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Everyone bool   `json:"everyone"`
-}
-
-func utf16Len(s string) int {
-	return len(utf16.Encode([]rune(s)))
-}
-
-// buildMentions converts mention metadata into open-chat UTF-16 socket.Mentions and E2EE @id@msgr wire text.
-func buildMentions(text, mentionsJSON string, threadID int64) (socket.Mentions, string, []string) {
-	if mentionsJSON == "" {
-		return nil, text, nil
-	}
-	var items []mentionInput
-	if json.Unmarshal([]byte(mentionsJSON), &items) != nil || len(items) == 0 {
-		return nil, text, nil
-	}
-	var open socket.Mentions
-	waText := text
-	var waJIDs []string
-	seenJID := make(map[string]bool)
-	searchFrom := 0
-	for _, item := range items {
-		needle := "@" + item.Name
-		if item.Everyone {
-			needle = "@everyone"
-		}
-		if needle == "@" {
-			continue
-		}
-		pos := strings.Index(text[searchFrom:], needle)
-		if pos < 0 {
-			pos = strings.Index(text, needle)
-		} else {
-			pos += searchFrom
-		}
-		if pos < 0 {
-			continue
-		}
-		searchFrom = pos + len(needle)
-		offset := utf16Len(text[:pos])
-		length := utf16Len(needle)
-		if item.Everyone {
-			open = append(open, socket.Mention{
-				ID:     threadID,
-				Offset: offset,
-				Length: length,
-				Type:   socket.MentionTypeThread,
-			})
-			continue
-		}
-		uid := number(item.ID)
-		if uid <= 0 {
-			continue
-		}
-		open = append(open, socket.Mention{
-			ID:     uid,
-			Offset: offset,
-			Length: length,
-			Type:   socket.MentionTypePerson,
-		})
-		jid := waTypes.JID{User: strconv.FormatInt(uid, 10), Server: waTypes.MessengerServer}.String()
-		if !seenJID[jid] {
-			seenJID[jid] = true
-			waJIDs = append(waJIDs, jid)
-		}
-		waText = strings.Replace(waText, needle, "@"+jid, 1)
-	}
-	sort.Sort(open)
-	return open, waText, waJIDs
-}
-
-func (e *Engine) resolveSecretMentions(chat int64, text string, jids []string) string {
-	for _, raw := range jids {
-		jid, err := waTypes.ParseJID(raw)
-		if err != nil {
-			continue
-		}
-		uid := number(jid.User)
-		if uid == 0 {
-			continue
-		}
-		var name string
-		_ = e.store.db.QueryRow(`
-			SELECT coalesce(nullif(m.nick, ''), nullif(p.first, ''), p.name, '')
-			FROM orbit_people p LEFT JOIN orbit_members m ON m.chat = ? AND m.person = p.id
-			WHERE p.id = ?`, chat, uid).Scan(&name)
-		if name == "" {
-			continue
-		}
-		text = strings.ReplaceAll(text, "@"+raw, "@"+name)
-	}
-	return text
-}
 
 func (e *Engine) messageKey(chat int64, id string, sender int64, kind table.ThreadType) *waCommon.MessageKey {
 	key := &waCommon.MessageKey{
@@ -139,6 +40,20 @@ func (e *Engine) messageKey(chat int64, id string, sender int64, kind table.Thre
 // others just leave it out, and the new words would stand only here.
 const editWindow = 15 * time.Minute
 
+// What Messenger takes, as mautrix-meta found out: so many characters in a message, and so many changes of one.
+const (
+	mostCharacters = 20_000
+	mostEdits      = 5
+)
+
+// tooLong tells that words can't go out as they are.
+func tooLong(text string) error {
+	if utf8.RuneCountInString(text) > mostCharacters {
+		return errors.New("This message is too long. Messenger takes at most 20,000 characters.")
+	}
+	return nil
+}
+
 // Edit updates the text of an own sent message in Messenger and locally.
 func (e *Engine) Edit(chat, id, text string) error {
 	id, _, _ = strings.Cut(id, "#")
@@ -146,13 +61,17 @@ func (e *Engine) Edit(chat, id, text string) error {
 	if text == "" {
 		return errors.New("Message can't be empty")
 	}
+	if err := tooLong(text); err != nil {
+		return err
+	}
 	chatID := number(chat)
 	var sender int64
-	var before, kindStr string
-	var state int
+	var before, kindStr, named string
+	var state, edits int
 	var at, editedBefore int64
 	var changed bool
-	err := e.store.db.QueryRow(`SELECT sender, text, kind, state, ts, edited, changed > 0 FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).Scan(&sender, &before, &kindStr, &state, &at, &editedBefore, &changed)
+	err := e.store.db.QueryRow(`SELECT sender, text, kind, state, ts, edited, changed > 0, edits, mentions FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id).
+		Scan(&sender, &before, &kindStr, &state, &at, &editedBefore, &changed, &edits, &named)
 	if err != nil || sender != e.store.self.Load() || state != stateSent || kindStr != kindText {
 		return errors.New("This message can't be edited")
 	}
@@ -161,6 +80,9 @@ func (e *Engine) Edit(chat, id, text string) error {
 	}
 	if time.Since(time.UnixMilli(at)) > editWindow {
 		return errors.New("Messages can only be edited for 15 minutes")
+	}
+	if edits >= mostEdits {
+		return errors.New("A message can only be edited 5 times")
 	}
 	kind, _ := e.store.chatType(chatID)
 	secretly, now := kind.IsWhatsApp() && !strings.HasPrefix(id, "mid."), time.Now().UnixMilli()
@@ -175,7 +97,11 @@ func (e *Engine) Edit(chat, id, text string) error {
 			e.listener.Changed("messages", chat)
 			e.listener.Changed("chats", "")
 		}()
-		_, err := e.store.db.Exec(`UPDATE orbit_messages SET text = ?, edited = ?, changed = ? WHERE chat = ? AND id = ?`, val, edited, val == text || changed, chatID, id)
+		count := edits
+		if val == text {
+			count++
+		}
+		_, err := e.store.db.Exec(`UPDATE orbit_messages SET text = ?, edited = ?, changed = ?, edits = ? WHERE chat = ? AND id = ?`, val, edited, val == text || changed, count, chatID, id)
 		return err
 	}
 	if err := applyLocal(text); err != nil {
@@ -196,7 +122,7 @@ func (e *Engine) Edit(chat, id, text string) error {
 						Content: &waConsumerApplication.ConsumerApplication_Content_EditMessage{
 							EditMessage: &waConsumerApplication.ConsumerApplication_EditMessage{
 								Key:         e.messageKey(chatID, id, sender, kind),
-								Message:     &waCommon.MessageText{Text: proto.String(text)},
+								Message:     secretText(text, named),
 								TimestampMS: proto.Int64(now),
 							},
 						},
@@ -318,6 +244,9 @@ func (e *Engine) DeleteForMe(chat, id string) error {
 		if _, err := tx.Exec(`DELETE FROM orbit_messages WHERE chat = ? AND id = ?`, chatID, id); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(`DELETE FROM orbit_pins WHERE chat = ? AND id = ?`, chatID, id); err != nil {
+			return err
+		}
 		// Several pictures can be one message, with the same reactions.
 		if err := tx.QueryRow(`SELECT count(*) FROM orbit_messages WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$')`, chatID, baseID).Scan(&left); err != nil {
 			return err
@@ -356,20 +285,35 @@ func (e *Engine) DeleteForMe(chat, id string) error {
 	return err
 }
 
-// Forward sends a copy of a message to another chat, with what it carries.
+// Forward sends a copy of a message to another chat, with what it carries. Where Facebook has the message already and the other chat is
+// a normal one, it is told to pass it on: then it arrives marked as forwarded, and places and contacts stay what they are.
 func (e *Engine) Forward(fromChat, id, toChat string) error {
-	var kindStr, text, link string
-	if err := e.store.db.QueryRow(`SELECT kind, text, CASE WHEN about = '' THEN link ELSE '' END FROM orbit_messages WHERE chat = ? AND id = ?`, number(fromChat), id).Scan(&kindStr, &text, &link); err != nil {
+	var kindStr, text, link, about string
+	var state, once int
+	if err := e.store.db.QueryRow(`SELECT kind, text, link, about, state, once FROM orbit_messages WHERE chat = ? AND id = ?`, number(fromChat), id).
+		Scan(&kindStr, &text, &link, &about, &state, &once); err != nil {
 		return errors.New("Message not found")
 	}
+	if once > 0 {
+		return errors.New("What can be looked at once can't be forwarded")
+	}
+	passes := state == stateSent && about == "" && e.knownToFacebook(fromChat, id, toChat)
 	switch kindStr {
-	case kindPhoto, kindGIF, kindVideo, kindVoice, kindFile:
-		return e.forwardMedia(fromChat, id, toChat)
-	case kindSticker:
-		if e.knownToFacebook(fromChat, id, toChat) {
+	case kindText, kindLink, kindPlace, kindContact, kindPhoto, kindGIF, kindVideo, kindVoice, kindFile, kindSticker:
+		if passes {
 			return e.passOn(fromChat, id, toChat)
 		}
+	}
+	switch kindStr {
+	case kindPhoto, kindGIF, kindVideo, kindVoice, kindFile, kindSticker:
 		return e.forwardMedia(fromChat, id, toChat)
+	case kindPlace:
+		if _, _, ok := coordinates(link); ok && e.kindOf(number(toChat)).IsWhatsApp() {
+			return e.sendPlace(toChat, text, link)
+		}
+	}
+	if about != "" { // what it answers stays behind
+		link = ""
 	}
 	body := strings.TrimSpace(text)
 	if link != "" && !strings.Contains(body, link) {
@@ -379,9 +323,7 @@ func (e *Engine) Forward(fromChat, id, toChat string) error {
 			body = body + "\n" + link
 		}
 	}
-	if body == "" && (kindStr == kindLink || kindStr == kindPlace || kindStr == kindContact) && e.knownToFacebook(fromChat, id, toChat) {
-		return e.passOn(fromChat, id, toChat) // it can't be put together again from what is stored here
-	} else if body == "" {
+	if body == "" {
 		return fmt.Errorf("Cannot forward %s", strings.ToLower(kindStr))
 	}
 	return e.say(toChat, body, "", "", marks{Forwarded: e.kindOf(number(toChat)).IsWhatsApp()})

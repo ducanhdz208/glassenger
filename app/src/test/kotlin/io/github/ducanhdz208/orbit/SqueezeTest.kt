@@ -53,6 +53,34 @@ class SqueezeTest {
             assertTrue("$seconds s", (plan.bits + 160_000L) * seconds / 8 <= open * 0.94)
         }
         assertEquals("few bits look better on a small picture", 720, plan(1920, 1080, 120, 17.0, most = open)!!.short)
-        assertNull("three minutes would only be a smear", plan(1920, 1080, 180, 17.0, most = open))
+    }
+
+    @Test
+    fun `a long one gets smaller still instead of being refused`() {
+        for ((seconds, side) in listOf(180 to 480, 260 to 480, 300 to 360, 420 to 360)) {
+            val plan = plan(1920, 1080, seconds, 17.0, most = open)!!
+            assertEquals("$seconds s", side, plan.short)
+            assertTrue("$seconds s", (plan.bits + 160_000L) * seconds / 8 <= open * 0.94)
+        }
+        assertNull("ten minutes would show nothing", plan(1920, 1080, 600, 17.0, most = open))
+        assertNull("one that fits as it is stays as it is", plan(640, 360, 300, 0.6, most = open))
+        assertEquals("never larger than it was", 240, plan(426, 240, 420, 2.0, most = open)!!.short)
+    }
+
+    @Test
+    fun `who saves data gets it smaller however fast the line is`() {
+        val saving = Squeeze.plan(1920, 1080, 30f, 30_000, mega(17.0) * 30 / 8, secret, mega(300.0), saving = true)!!
+        assertEquals(720, saving.short)
+        assertTrue("${saving.bits}", saving.bits <= 2_200_000)
+        assertNull("nothing to gain", Squeeze.plan(1280, 720, 30f, 30_000, mega(2.0) * 30 / 8, secret, mega(5.0), saving = true))
+        assertNull("too small to matter", Squeeze.plan(1920, 1080, 30f, 800, mega(17.0) * 800 / 8000, secret, mega(5.0), saving = true))
+    }
+
+    @Test
+    fun `what is written anew for a cut stays about as good`() {
+        val kept = Squeeze.keep(1080, 1920, 10_000, mega(4.0) * 10 / 8)
+        assertEquals(1080, kept.short)
+        assertTrue("${kept.bits}", kept.bits in 3_700_000..4_000_000)
+        assertEquals(360, Squeeze.keep(640, 360, 10_000, 500_000).short)
     }
 }

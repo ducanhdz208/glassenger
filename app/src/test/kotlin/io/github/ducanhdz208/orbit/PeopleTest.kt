@@ -82,4 +82,12 @@ class PeopleTest {
             assertFalse(rights.change || rights.picture || rights.admins || rights.mayRemove(other))
         }
     }
+
+    @Test
+    fun groupsAreOnlyThereForWhoAsks() {
+        val found = listOf(Found("1", "Hikers", group = true), Found("2", "Hikaru"))
+        assertEquals(listOf("2"), People.besides(emptyList(), emptyList(), found, "hik", answered = true).map { it.chat.id })
+        val all = People.besides(emptyList(), emptyList(), found, "hik", answered = true, groups = true)
+        assertEquals(listOf("1" to true, "2" to false), all.map { it.chat.id to it.chat.group })
+    }
 }

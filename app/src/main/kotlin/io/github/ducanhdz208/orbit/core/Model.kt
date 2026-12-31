@@ -43,6 +43,11 @@ data class Chat(
     val timer: Long = 0,
     /** How far the latest message has come if it is an own one: "sending", "failed", "sent", "delivered" or "seen". */
     val mark: String = "",
+    /** Up to when the person has read. What came later from others is new. 0 if that is not known. */
+    val readTo: Long = 0,
+    /** Its calls don't ring, though its messages may. And being named there is not told while the chat is muted. */
+    val callsMuted: Boolean = false,
+    val namesMuted: Boolean = false,
 ) {
     val title: String get() = name.ifBlank { "Somebody" }
 
@@ -109,6 +114,10 @@ data class Message(
     /** The number of the poll that it asks, and what can be chosen. */
     val poll: String = "",
     val ballot: Ballot? = null,
+    /** Who is named in [text], as it stands there behind the @. */
+    val mentions: List<Mention> = emptyList(),
+    /** A picture or video that may be looked at one time: [ONCE_NEW] or [ONCE_SEEN], 0 for all others. Its kind is that of what it is. */
+    val once: Int = 0,
 ) {
     val key: String get() = tag.ifEmpty { id }
 
@@ -137,6 +146,9 @@ data class Message(
         const val SENT = 0
         const val SENDING = 1
         const val FAILED = 2
+
+        const val ONCE_NEW = 1
+        const val ONCE_SEEN = 2
         private const val EDIT_FOR = 15 * 60_000L
 
         // The names that the engine gives to what it can tell apart, see kinds.go.
@@ -208,10 +220,10 @@ data class Me(val id: String = "", val name: String = "", val picture: String = 
 @Serializable
 data class Mention(val id: String, val name: String, val everyone: Boolean = false)
 
-/** Who is currently typing in a chat. */
+/** Who is currently typing in a chat, or [recording] a voice message. */
 @Immutable
 @Serializable
-data class Typist(val id: String = "", val name: String = "", val picture: String = "")
+data class Typist(val id: String = "", val name: String = "", val picture: String = "", val recording: Boolean = false)
 
 @Immutable
 @Serializable
@@ -235,7 +247,7 @@ interface Manage {
 }
 
 /** Where chats come from and messages go to. The app has one that talks to Messenger, and one with made-up chats for pictures. */
-interface Messenger : Telling, Themes, Carrier, Manage, Groups, More {
+interface Messenger : Telling, Themes, Carrier, Manage, Groups, More, Further {
     /** Null until the phone's storage has been read. */
     val loggedIn: StateFlow<Boolean?>
     val link: StateFlow<Link>
@@ -271,7 +283,7 @@ interface Messenger : Telling, Themes, Carrier, Manage, Groups, More {
     val typing: StateFlow<Set<String>>
 
     /** Who is typing in each chat (name + picture), when known. */
-    val typists: StateFlow<Map<String, Typist>>
+    val typists: StateFlow<Map<String, List<Typist>>>
 
     /** Emits whenever messages or chats change, even when the chat list snapshot looks equal. */
     val arrivals: Flow<Long>

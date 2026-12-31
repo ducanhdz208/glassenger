@@ -62,7 +62,7 @@ fun BubblePage(account: String, chat: String, onFull: () -> Unit) {
             // Every part of a chat asks for the account that is shown, so with another one nothing of this chat may be drawn. Asked for
             // directly as well: what was collected may be a moment old.
             if (seat.key == account && app.accounts.seat.value === seat) key(seat) { Alone(seat, chat, onFull) }
-            else Elsewhere("This chat belongs to your other account.", "Show it") { app.accounts.show(account) }
+            else Elsewhere("This chat belongs to your other account.", "Show it") { app.accounts.lend(account) }
             }
         }
     }

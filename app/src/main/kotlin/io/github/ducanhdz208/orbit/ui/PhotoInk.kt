@@ -2,13 +2,17 @@ package io.github.ducanhdz208.orbit.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.text.Layout
@@ -19,6 +23,8 @@ import io.github.ducanhdz208.orbit.R
 import io.github.ducanhdz208.orbit.core.Frame
 import io.github.ducanhdz208.orbit.core.Lens
 import io.github.ducanhdz208.orbit.core.Shape
+import io.github.ducanhdz208.orbit.core.Tilt
+import io.github.ducanhdz208.orbit.core.coverScale
 import io.github.ducanhdz208.orbit.core.Dot
 import io.github.ducanhdz208.orbit.core.Turn
 import java.io.File
@@ -37,8 +43,29 @@ import kotlin.math.sqrt
 /** Something on the photo. All places and sizes are in pixels of the photo itself. */
 internal sealed interface Mark
 
-/** A line that was drawn with a finger. */
-internal class Stroke(val points: List<Dot>, val colour: Int, val width: Float, val marker: Boolean) : Mark
+/** A line that was drawn with a finger. A [mosaic] one shows the photo below it in large blocks, so that nothing there can be made out. */
+internal class Stroke(val points: List<Dot>, val colour: Int, val width: Float, val marker: Boolean, val mosaic: Boolean = false) : Mark
+
+/** How the colours of the photo are changed. What is drawn and written on it keeps its own. */
+internal enum class Tone(val label: String) {
+    ORIGINAL("Original"), VIVID("Vivid"), WARM("Warm"), COOL("Cool"), MONO("Mono"), FADE("Fade");
+
+    fun filter(): ColorMatrixColorFilter? {
+        // Each colour becomes so much of red, green and blue, and something is added.
+        fun tinted(red: Float, green: Float, blue: Float, lift: Float = 0f) =
+            ColorMatrix(floatArrayOf(red, 0f, 0f, 0f, lift, 0f, green, 0f, 0f, lift, 0f, 0f, blue, 0f, lift, 0f, 0f, 0f, 1f, 0f))
+        fun saturated(by: Float) = ColorMatrix().apply { setSaturation(by) }
+        val matrix = when (this) {
+            ORIGINAL -> return null
+            VIVID -> saturated(1.4f).apply { postConcat(tinted(1.08f, 1.08f, 1.08f, -9f)) }
+            WARM -> tinted(1.1f, 1.01f, 0.88f)
+            COOL -> tinted(0.9f, 1f, 1.12f)
+            MONO -> saturated(0f).apply { postConcat(tinted(1.08f, 1.08f, 1.08f, -8f)) }
+            FADE -> saturated(0.8f).apply { postConcat(tinted(0.84f, 0.84f, 0.84f, 30f)) }
+        }
+        return ColorMatrixColorFilter(matrix)
+    }
+}
 
 /** Words or one emoji. [size] is the height of the letters, [wrap] where a line breaks, in hundredths of [size]. */
 @Immutable
@@ -49,7 +76,27 @@ internal data class Label(
 
 /** The photo as it is at one moment. A step back brings an earlier one. */
 @Immutable
-internal data class Edit(val turn: Turn, val crop: Frame, val shape: Shape, val tall: Boolean, val marks: List<Mark>)
+internal data class Edit(val turn: Turn, val crop: Frame, val shape: Shape, val tall: Boolean, val marks: List<Mark>, val tilt: Float = 0f, val tone: Tone = Tone.ORIGINAL)
+
+/** Blocks of so many pixels of the photo are large enough that no words can be read through them. */
+private fun block(width: Float, height: Float) = max(width, height) / 48
+
+/**
+ * What a mosaic line is painted with: the part of the photo in [picture], which lies at [at] in pixels of the whole photo of [width] by
+ * [height], in blocks of one colour each.
+ */
+internal fun mosaicOf(picture: Bitmap, at: RectF, width: Float, height: Float): Paint {
+    val across = max(1, ceil(at.width() / block(width, height)).toInt())
+    val down = max(1, ceil(at.height() / block(width, height)).toInt())
+    // Halved again and again, so that every block is the middle of all that was in it.
+    var small = picture
+    while (small.width > across * 2 && small.height > down * 2) small = Bitmap.createScaledBitmap(small, small.width / 2, small.height / 2, true)
+    small = Bitmap.createScaledBitmap(small, across, down, true)
+    val shader = BitmapShader(small, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    shader.filterMode = BitmapShader.FILTER_MODE_NEAREST
+    shader.setLocalMatrix(Matrix().apply { setScale(at.width() / across, at.height() / down); postTranslate(at.left, at.top) })
+    return Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+}
 
 /** The line through the middles between the points, curved toward the points themselves. It grows with the finger. */
 internal class Trail(first: Dot) {
@@ -84,6 +131,9 @@ internal class Ink(context: Context) {
     private val ground = Paint(Paint.ANTI_ALIAS_FLAG)
     private val matrix = Matrix()
 
+    /** What mosaic lines are painted with, see [mosaicOf]. */
+    var mosaic: Paint? = null
+
     /** Sets [canvas] up so that what is drawn in pixels of the photo lands where the photo is seen. */
     fun onPhoto(canvas: Canvas, turn: Turn, lens: Lens, width: Float, height: Float) {
         fun at(x: Float, y: Float) = lens.screen(turn.seen(Dot(x, y), width, height))
@@ -99,8 +149,8 @@ internal class Ink(context: Context) {
         when (mark) {
             is Stroke -> {
                 onPhoto(canvas, turn, lens, width, height)
-                if (mark.points.size == 1) dot(canvas, mark.points[0], mark.colour, mark.width, mark.marker)
-                else line(canvas, lines.getOrPut(mark) { Trail.of(mark.points) }, mark.colour, mark.width, mark.marker)
+                if (mark.points.size == 1) dot(canvas, mark.points[0], mark.colour, mark.width, mark.marker, mark.mosaic)
+                else line(canvas, lines.getOrPut(mark) { Trail.of(mark.points) }, mark.colour, mark.width, mark.marker, mark.mosaic)
             }
             is Label -> {
                 val at = lens.screen(turn.seen(mark.at, width, height))
@@ -115,7 +165,14 @@ internal class Ink(context: Context) {
     }
 
     /** In pixels of the photo, see [onPhoto]. */
-    fun line(canvas: Canvas, path: Path, colour: Int, width: Float, marker: Boolean) {
+    fun line(canvas: Canvas, path: Path, colour: Int, width: Float, marker: Boolean, blocks: Boolean = false) {
+        if (blocks) {
+            val paint = mosaic ?: return
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = width
+            canvas.drawPath(path, paint)
+            return
+        }
         pen.color = colour
         if (marker) pen.alpha = MARKER
         pen.strokeWidth = width
@@ -123,7 +180,13 @@ internal class Ink(context: Context) {
         canvas.drawPath(path, pen)
     }
 
-    fun dot(canvas: Canvas, at: Dot, colour: Int, width: Float, marker: Boolean) {
+    fun dot(canvas: Canvas, at: Dot, colour: Int, width: Float, marker: Boolean, blocks: Boolean = false) {
+        if (blocks) {
+            val paint = mosaic ?: return
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(at.x, at.y, width / 2, paint)
+            return
+        }
         pen.color = colour
         if (marker) pen.alpha = MARKER
         pen.style = Paint.Style.FILL
@@ -227,10 +290,14 @@ internal fun savePhoto(context: Context, uri: Uri, edit: Edit, ink: Ink): File {
         if (cut.width() < all.width || cut.height() < all.height) decoder.crop = cut
     }
     val clear = decoded.hasAlpha() && seenThrough(decoded)
+    val part = RectF(cut.left / shareX, cut.top / shareY, cut.right / shareX, cut.bottom / shareY)
+    // Taken before anything is painted over the photo.
+    if (edit.marks.any { it is Stroke && it.mosaic }) ink.mosaic = mosaicOf(decoded, part, width, height).apply { colorFilter = edit.tone.filter() }
     val turn = edit.turn
     val wide = if (turn.sideways) decoded.height else decoded.width
     val high = if (turn.sideways) decoded.width else decoded.height
-    val upright = turn.quarters == 0 && !turn.mirrored
+    // Only marks are added, so they can go straight onto what was read.
+    val upright = turn.quarters == 0 && !turn.mirrored && edit.tilt == 0f && edit.tone == Tone.ORIGINAL
     // The same kind of pixels: a photo of 16 bits has a colour space that 8 bits can't hold.
     val out = if (upright) decoded else Bitmap.createBitmap(wide, high, decoded.config!!, true, decoded.colorSpace!!)
     // A map of what shines brighter would go on shining through the marks.
@@ -239,10 +306,12 @@ internal fun savePhoto(context: Context, uri: Uri, edit: Edit, ink: Ink): File {
     // The lens that lays the cut part of the photo, as seen, exactly on the new picture.
     val kept = turn.seen(Frame(cut.left / shareX, cut.top / shareY, cut.right / shareX, cut.bottom / shareY), width, height)
     val lens = Lens(wide / kept.width, -kept.left * wide / kept.width, -kept.top * wide / kept.width)
+    // Straightened around the middle, as on the screen. A hair larger, or the soft edges of the corners would let the ground through.
+    if (edit.tilt != 0f) straighten(canvas, Tilt(edit.tilt, coverScale(edit.tilt, wide.toFloat(), high.toFloat()) * 1.003f, Dot(wide / 2f, high / 2f)))
     if (!upright) {
         canvas.save()
         ink.onPhoto(canvas, turn, lens, width, height)
-        canvas.drawBitmap(decoded, null, RectF(cut.left / shareX, cut.top / shareY, cut.right / shareX, cut.bottom / shareY), Paint(Paint.FILTER_BITMAP_FLAG))
+        canvas.drawBitmap(decoded, null, part, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = edit.tone.filter() })
         canvas.restore()
         decoded.recycle()
     }
@@ -254,8 +323,14 @@ internal fun savePhoto(context: Context, uri: Uri, edit: Edit, ink: Ink): File {
     return file
 }
 
+/** What is drawn next lies as [tilt] says. */
+internal fun straighten(canvas: Canvas, tilt: Tilt) {
+    canvas.rotate(tilt.degrees, tilt.about.x, tilt.about.y)
+    canvas.scale(tilt.scale, tilt.scale, tilt.about.x, tilt.about.y)
+}
+
 /** Whether any pixel lets something through. Many files have room for that and don't use it. */
-private fun seenThrough(bitmap: Bitmap): Boolean {
+internal fun seenThrough(bitmap: Bitmap): Boolean {
     val row = IntArray(bitmap.width)
     return (0 until bitmap.height).any { y ->
         bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)

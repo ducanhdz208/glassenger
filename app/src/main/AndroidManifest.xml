@@ -17,8 +17,9 @@
     <!-- For the app lock: asks the phone to make sure of the person. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
-    <!-- To show the latest photos below a chat. Without it, the phone's own picker is used. -->
+    <!-- To show the latest photos and videos below a chat. Without it, the phone's own picker is used. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <!-- For calls. The microphone and the camera are asked for with the first one. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

@@ -33,6 +33,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** The voice message that is being heard, and where it is from. */
+class Spoken(val account: String, val chat: String, val message: Message)
+
 /**
  * Plays voice messages, one at a time and one after the other. Held to the ear, a message goes on in the earpiece, and it stops when the phone is
  * taken away from there: nobody else should hear the rest of it.
@@ -43,6 +46,10 @@ class Voices(private val app: OrbitApp) {
     var current by mutableStateOf<String?>(null)
         private set
     var playing by mutableStateOf(false)
+        private set
+
+    /** The one of [current] as it stands in its chat. */
+    var said by mutableStateOf<Spoken?>(null)
         private set
 
     /** It is being fetched. */
@@ -65,16 +72,33 @@ class Voices(private val app: OrbitApp) {
     private var next: () -> (() -> Unit)? = { null }
     private var clock: Job? = null
     private var fetching: Job? = null
+    private var ready = false // the player has opened its file
+    private var wanted = false // and is to play as soon as it has
+    private var from = 0f // the share of the message at which it begins, where that was chosen before it was open
 
     /** Plays a message or stops it. [after] tells what follows a message when it is over. */
     fun toggle(chat: String, message: Message, after: (Message) -> Message?) {
-        if (current == message.key && player != null) return if (playing) pause() else resume()
+        if (current == message.key && player != null) return toggle()
         if (loading == message.key) return app.messenger.cancel(chat, message.id)
         play(chat, message, after, stay = false)
     }
 
+    /** Goes on or rests, as it is. */
+    fun toggle() {
+        if (player == null) return
+        if (playing) pause() else resume()
+    }
+
+    /** A finger on the line of a message: from there on, also before it has played at all. */
+    fun playFrom(chat: String, message: Message, after: (Message) -> Message?, share: Float) {
+        if (current == message.key && player != null) return seek(share)
+        if (loading != message.key) play(chat, message, after, stay = false)
+        from = share
+    }
+
     private fun play(chat: String, message: Message, after: (Message) -> Message?, stay: Boolean) {
         stop(stay)
+        val account = app.accounts.seat.value.key
         loading = message.key
         fetching = scope.launch {
             val found = app.messenger.file(chat, message.id)
@@ -86,16 +110,10 @@ class Voices(private val app: OrbitApp) {
                 if (found.problem != Carrier.STOPPED) Toast.makeText(app, found.problem, Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            said = Spoken(account, chat, message)
             start(message.key, path) { after(message)?.let { following -> { play(chat, following, after, stay = true) } } }
             if (message.wave.isEmpty() && message.key !in drawn) drawn[message.key] = withContext(Dispatchers.IO) { runCatching { Loudness.of(path) }.getOrDefault("") }
         }
-    }
-
-    /** Something that is not in a chat yet: what was just recorded. */
-    fun toggleFile(key: String, path: String) {
-        if (current == key && player != null) return if (playing) pause() else resume()
-        stop()
-        start(key, path) { null }
     }
 
     private fun start(key: String, path: String, follow: () -> (() -> Unit)?) {
@@ -116,14 +134,21 @@ class Voices(private val app: OrbitApp) {
         }
         val new = MediaPlayer()
         player = new
+        wanted = true
         runCatching {
             new.setAudioAttributes(AudioAttributes.Builder().setUsage(if (ear) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             new.setDataSource(path)
             new.setOnPreparedListener {
                 if (player !== new) return@setOnPreparedListener
                 length = new.duration.coerceAtLeast(0).toLong()
-                if (from > 0) new.seekTo(from, MediaPlayer.SEEK_CLOSEST)
-                if (app.inView) resume() else focus(false)
+                ready = true
+                val begin = if (this.from > 0f) (length * this.from).toLong() else from
+                this.from = 0f
+                if (begin > 0) {
+                    at = begin
+                    new.seekTo(begin, MediaPlayer.SEEK_CLOSEST)
+                }
+                if (app.inView && wanted) resume() else focus(false)
             }
             new.setOnCompletionListener { if (player === new) over() }
             new.setOnErrorListener { _, what, extra ->
@@ -144,7 +169,8 @@ class Voices(private val app: OrbitApp) {
 
     private fun resume() {
         val now = player ?: return
-        if (!focus(true)) return
+        wanted = true
+        if (!ready || !focus(true)) return
         runCatching {
             now.playbackParams = now.playbackParams.setSpeed(speed) // this starts it as well
             now.start()
@@ -162,6 +188,7 @@ class Voices(private val app: OrbitApp) {
 
     fun pause() {
         if (loading != null) return stop() // or it would begin to play for somebody who has left
+        wanted = false
         if (!playing) return
         playing = false
         clock?.cancel()
@@ -173,6 +200,10 @@ class Voices(private val app: OrbitApp) {
 
     /** To a [share] from 0 to 1 of the message. */
     fun seek(share: Float) {
+        if (!ready) {
+            from = share.coerceIn(0f, 1f)
+            return
+        }
         val to = (length * share.coerceIn(0f, 1f)).toLong()
         at = to
         runCatching { player?.seekTo(to, MediaPlayer.SEEK_CLOSEST) }
@@ -194,6 +225,8 @@ class Voices(private val app: OrbitApp) {
         playing = false
         clock?.cancel()
         current = null
+        said = null
+        from = 0f
         file = null
         next = { null }
         if (stay) return
@@ -203,6 +236,7 @@ class Voices(private val app: OrbitApp) {
     }
 
     private fun release() {
+        ready = false
         player?.let { old ->
             player = null
             runCatching { old.release() }
@@ -302,12 +336,18 @@ class Voices(private val app: OrbitApp) {
     private fun reopen(path: String, from: Long) {
         val new = MediaPlayer()
         player = new
+        wanted = false
         runCatching {
             new.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             new.setDataSource(path)
             new.setOnCompletionListener { if (player === new) over() }
-            new.prepare()
-            new.seekTo(from, MediaPlayer.SEEK_CLOSEST)
+            new.setOnPreparedListener {
+                if (player !== new) return@setOnPreparedListener
+                ready = true
+                new.seekTo(from, MediaPlayer.SEEK_CLOSEST)
+                if (wanted) resume()
+            }
+            new.prepareAsync()
         }.onFailure { stop() }
     }
 

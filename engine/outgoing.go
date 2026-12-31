@@ -49,6 +49,7 @@ type piece struct {
 	Height   int64  `json:"height"`
 	Duration int64  `json:"duration"`
 	Gift     bool   `json:"gift"` // the app has no use for the file any more, so it is moved and not copied
+	Once     bool   `json:"once"` // to be looked at one time, which Orbit can't send
 }
 
 // MostBytes is how large a file may be in this chat.
@@ -94,6 +95,9 @@ func (e *Engine) sendMarked(chat string, pieces []piece, words, replyToID, menti
 		}
 	}
 	words = strings.TrimSpace(words)
+	if err := tooLong(words); err != nil {
+		return err
+	}
 	var ready []message
 	now := e.sayAt(len(pieces) + 1)
 	for i, one := range pieces {
@@ -109,7 +113,7 @@ func (e *Engine) sendMarked(chat string, pieces []piece, words, replyToID, menti
 		if i == 0 {
 			m.ReplyID = replyToID
 		}
-		if words != "" && len(pieces) == 1 && carriesWords(one.Kind, kind) {
+		if words != "" && i == 0 && carriesWords(one.Kind, kind) {
 			m.Text, m.mentionsJSON, words = words, mentionsJSON, ""
 		}
 		to := e.wholeFile(chat, m.ID)
@@ -158,18 +162,24 @@ func (e *Engine) sendMarked(chat string, pieces []piece, words, replyToID, menti
 	return nil
 }
 
-// carriesWords tells whether words can stand in the same message. Messenger on the web leaves them out below what is encrypted, says
-// mautrix-meta, so there they follow as a message of their own.
+// carriesWords tells whether words can stand in the same message, as a caption. Messenger on the web leaves them out below what is
+// encrypted, says mautrix-meta, and a file has no field for them there. Rather than that nobody reads them, they follow as a message.
 func carriesWords(what string, kind table.ThreadType) bool {
 	return !kind.IsWhatsApp() && (what == kindPhoto || what == kindVideo || what == kindFile)
 }
 
 func (p *piece) isPicture() bool {
-	return p.Kind == kindPhoto || p.Kind == kindGIF || p.Kind == kindSticker
+	return p.Kind == kindPhoto || p.Kind == kindGIF && !film(p.Mime) || p.Kind == kindSticker
 }
+
+// film tells whether a GIF is a film and no picture.
+func film(mime string) bool { return strings.HasPrefix(mime, "video/") }
 
 // check completes what the app did not say, and refuses what can't be sent.
 func (p *piece) check(most int64) error {
+	if p.Once { // it must not go out as one that stays
+		return errors.New("Orbit can't send photos and videos to look at once yet")
+	}
 	info, err := os.Stat(p.File)
 	if err != nil || info.IsDir() {
 		return errors.New("the " + p.called() + " could not be read")
@@ -185,8 +195,8 @@ func (p *piece) check(most int64) error {
 			p.Poster = ""
 		}
 	}
-	switch p.Kind {
-	case kindPhoto, kindGIF, kindSticker:
+	switch {
+	case p.isPicture():
 		file, err := os.Open(p.File)
 		if err != nil {
 			return errors.New("the picture could not be read")
@@ -207,11 +217,15 @@ func (p *piece) check(most int64) error {
 		if p.Width <= 0 || p.Height <= 0 { // Messenger says "message unavailable" to a picture without a size
 			p.Width, p.Height = 512, 512
 		}
-	case kindVideo:
+	case p.Kind == kindGIF:
+		if p.Width <= 0 || p.Height <= 0 {
+			p.Width, p.Height = 512, 512
+		}
+	case p.Kind == kindVideo:
 		p.Mime = firstOf(p.Mime, "video/mp4")
-	case kindVoice:
+	case p.Kind == kindVoice:
 		p.Mime = firstOf(p.Mime, "audio/mp4")
-	case kindFile:
+	case p.Kind == kindFile:
 		p.Mime, p.Name = firstOf(p.Mime, "application/octet-stream"), firstOf(cleanName(p.Name), "File")
 	default:
 		return errors.New("this can't be sent")
@@ -279,6 +293,9 @@ func (e *Engine) sentFile(m message) (path, name string) {
 		_, ending, _ := strings.Cut(m.Mime, "/")
 		return e.pictureFile(chat, m.ID), "image." + strings.Replace(firstOf(ending, "jpg"), "jpeg", "jpg", 1)
 	case kindGIF:
+		if film(m.Mime) {
+			return e.wholeFile(chat, m.ID), "video.mp4"
+		}
 		return e.pictureFile(chat, m.ID), "image.gif"
 	case kindVoice:
 		return e.wholeFile(chat, m.ID), "voice.m4a"
@@ -332,7 +349,7 @@ func (e *Engine) uploadSecret(ctx context.Context, secret *whatsmeow.Client, m m
 	still := make(chan struct{})
 	go e.guard("poster", func() { // beside the video itself
 		defer close(still)
-		if m.Kind != kindVideo || m.URL == "" {
+		if m.Kind != kindVideo && !film(m.Mime) || m.URL == "" {
 			return
 		}
 		if small, err := os.ReadFile(e.pictureFile(strconv.FormatInt(m.Chat, 10), m.ID)); err == nil {
@@ -440,6 +457,9 @@ func secretContent(m message, up, poster whatsmeow.UploadResponse, posterWidth, 
 	}
 	width, height := proto.Uint32(uint32(m.Width)), proto.Uint32(uint32(m.Height))
 	words := &waCommon.MessageText{}
+	if m.Text != "" && (m.Kind == kindPhoto || m.Kind == kindVideo) {
+		words = secretText(m.Text, m.mentionsJSON)
+	}
 	content := &waConsumerApplication.ConsumerApplication_Content{}
 	var err error
 	switch m.Kind {
@@ -450,7 +470,7 @@ func secretContent(m message, up, poster whatsmeow.UploadResponse, posterWidth, 
 		if m.Duration > 0 {
 			extra.Seconds = proto.Uint32(uint32((m.Duration + 999) / 1000))
 		}
-		if m.Kind == kindVideo {
+		if m.Kind == kindVideo || film(m.Mime) {
 			about.FileLength, extra.Sidecar = nil, up.StreamingSidecar
 			if poster.DirectPath != "" {
 				about.Thumbnail = &waMediaTransport.WAMediaTransport_Ancillary_Thumbnail{

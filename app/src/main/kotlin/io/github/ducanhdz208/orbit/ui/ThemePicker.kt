@@ -89,10 +89,13 @@ fun ThemePicker(chat: Chat) {
     val palette = LocalPalette.current
     val themes by app.messenger.themes.collectAsStateWithLifecycle()
     var problem by remember { mutableStateOf<String?>(null) }
+    var answered by remember { mutableStateOf(false) }
     var tries by remember { mutableIntStateOf(0) }
     LaunchedEffect(tries) {
         problem = null
+        answered = false
         problem = app.messenger.lookForThemes()
+        answered = true
     }
     val worn = chat.theme.ifEmpty { MessengerTheme.USUAL }.let { if (themes[it]?.usual == true) MessengerTheme.USUAL else it }
     val before = remember { worn } // the one that the chat had when the page was opened stands first, and does not run away under the finger
@@ -100,8 +103,9 @@ fun ThemePicker(chat: Chat) {
         themes.values.filter { it.offered || it.id == before }.sortedBy { it.id != before }.partition { it.pictured }.toList().filter { it.isNotEmpty() }
     }
     var chosen by remember { mutableStateOf<MessengerTheme?>(null) }
-    val some = groups.any { it.size > 1 }
-    Crossfade(if (some) READY else if (problem != null) FAILED else WAITING, animationSpec = tween(320), label = "themes") { state ->
+    // More than the one that the chat wears, or all that there is: Messenger may offer no more than that one.
+    val some = groups.any { it.size > 1 } || answered && problem == null && groups.isNotEmpty()
+    Crossfade(if (some) READY else if (problem != null || answered) FAILED else WAITING, animationSpec = tween(320), label = "themes") { state ->
         when (state) {
             READY -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 for (group in groups) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

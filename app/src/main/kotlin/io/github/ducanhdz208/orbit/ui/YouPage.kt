@@ -65,7 +65,7 @@ import io.github.ducanhdz208.orbit.update.UpdateState
 import kotlinx.coroutines.launch
 
 @Composable
-fun YouPage(scroll: ScrollState, onBlocked: () -> Unit) {
+fun YouPage(scroll: ScrollState, onBlocked: () -> Unit, onLicences: () -> Unit) {
     val context = LocalContext.current
     val app = context.orbit
     val palette = LocalPalette.current
@@ -146,6 +146,11 @@ fun YouPage(scroll: ScrollState, onBlocked: () -> Unit) {
         Section("Notifications")
         NotificationCard()
 
+        OwnAccounts()
+
+        Section("Storage")
+        StorageCard()
+
         Section("Connection")
         Card {
             Fact("Messenger", connection(link))
@@ -184,6 +189,7 @@ fun YouPage(scroll: ScrollState, onBlocked: () -> Unit) {
                 Action("Stay") { leaving = false }
             }
         }
+        Card { Action("Licenses", tap = onLicences) }
         Text(
             "Orbit is not made by Meta. It stands on mautrix-meta and is free software under the AGPL.",
             Modifier.padding(horizontal = 18.dp, vertical = 6.dp), Type.footnote, palette.secondary,

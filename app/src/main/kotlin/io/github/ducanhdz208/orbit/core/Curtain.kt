@@ -5,12 +5,13 @@ package io.github.ducanhdz208.orbit.core
  * picture, nothing to tap but the notification itself, and no bubble.
  */
 object Curtain {
-    enum class About { MESSAGE, REACTION, UNSENT }
+    enum class About { MESSAGE, REACTION, UNSENT, CALL }
 
     fun words(about: About, count: Int = 1): String = when (about) {
         About.MESSAGE -> News.hidden(maxOf(1, count))
         About.REACTION -> "New reaction"
         About.UNSENT -> "A message was not sent"
+        About.CALL -> "Missed call"
     }
 
     /**

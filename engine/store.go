@@ -15,6 +15,7 @@ import (
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
+	"go.mau.fi/whatsmeow/proto/waCommon"
 
 	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
@@ -30,6 +31,8 @@ type archive struct {
 	db   *sql.DB
 	sure *sql.DB
 	self atomic.Int64 // whose account this is, which many read while one logs in or out
+
+	unseen atomic.Bool // the person does not want to be seen as active, and so is not told when others were there
 
 	closeLock sync.Mutex
 	close     closeness
@@ -94,11 +97,11 @@ func openStore(dir string) (*archive, error) {
 	}
 	// What is deleted is written over, and does not stay in the file until something else happens to need the room.
 	address := "file:" + file + "?_foreign_keys=on&_journal_mode=WAL&_busy_timeout=5000&_txlock=immediate&_secure_delete=on&_synchronous="
-	db, err := sql.Open("sqlite3", address+"NORMAL")
+	db, err := sql.Open(driver, address+"NORMAL")
 	if err != nil {
 		return nil, err
 	}
-	sure, err := sql.Open("sqlite3", address+"FULL")
+	sure, err := sql.Open(driver, address+"FULL")
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +116,7 @@ func openStore(dir string) (*archive, error) {
 		_, err = db.Exec(moved)
 	}
 	if err == nil {
-		_, err = db.Exec(manageSchema + extras)
+		_, err = db.Exec(manageSchema + extras + callsByTime + searchSchema)
 	}
 	if err != nil {
 		_, _ = db.Close(), sure.Close()
@@ -199,7 +202,16 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"orbit_messages", "source", "TEXT NOT NULL DEFAULT ''"}, // the message that this one passes on, until it is sent
 	{"orbit_chats", "timer", "INTEGER NOT NULL DEFAULT 0"},   // after how many seconds messages disappear
 	{"orbit_chats", "timer_at", "INTEGER NOT NULL DEFAULT 0"},
-	{"orbit_chats", "invite", "TEXT NOT NULL DEFAULT ''"}, // the link by which others can join a group
+	{"orbit_chats", "invite", "TEXT NOT NULL DEFAULT ''"},        // the link by which others can join a group
+	{"orbit_messages", "mentions", "TEXT NOT NULL DEFAULT ''"},   // who is named in it, see mentions.go
+	{"orbit_messages", "edits", "INTEGER NOT NULL DEFAULT 0"},    // how often the words were changed
+	{"orbit_messages", "once", "INTEGER NOT NULL DEFAULT 0"},     // may be looked at one time: 1, or has been: 2, see viewonce.go
+	{"orbit_messages", "lasting", "INTEGER NOT NULL DEFAULT 0"},  // after how many seconds it disappears once it is seen, see marks.go
+	{"orbit_chats", "muted_calls", "INTEGER NOT NULL DEFAULT 0"}, // until when, as with muted
+	{"orbit_chats", "names_muted", "INTEGER NOT NULL DEFAULT 0"}, // chosen on this phone: 1 muted, -1 not, 0 as Messenger says in muted_mentions
+	{"orbit_chats", "knocked", "INTEGER NOT NULL DEFAULT 0"},     // a request that the person has seen in its list
+	{"orbit_chats", "asks", "INTEGER NOT NULL DEFAULT 0"},        // whether an admin has to let in who comes by the link
+	{"orbit_chats", "no_picture", "INTEGER NOT NULL DEFAULT 0"},  // when Facebook last gave none for this group, see detour.go
 }
 
 // askAgain forgets once whom 0.2.0 and 0.2.1 had asked for a picture: they noted it even when no answer came.
@@ -258,8 +270,15 @@ func addColumns(db *sql.DB) error {
 		if _, err := db.Exec("ALTER TABLE " + c.table + " ADD COLUMN " + c.column + " " + c.kind); err != nil {
 			return err
 		}
-		if c.column == "news" {
-			if _, err := db.Exec(pastIsRead); err != nil {
+		var repair string
+		switch c.column {
+		case "news":
+			repair = pastIsRead
+		case "muted_calls": // muting has always muted both
+			repair = `UPDATE orbit_chats SET muted_calls = muted`
+		}
+		if repair != "" {
+			if _, err := db.Exec(repair); err != nil {
 				return err
 			}
 		}
@@ -301,10 +320,14 @@ type message struct {
 	// Reactions that came along out of the history, by person.
 	Reactions map[int64]string
 	reactedAt map[int64]int64
-	Edited    int64 // when the words were last changed, in an encrypted chat
-	Past      bool  // it comes from an old page or out of the backup, see unread.go
-	mentioned []string
-	aside     // the note or story that it answers
+	Edited    int64                 // when the words were last changed, in an encrypted chat
+	Past      bool                  // it comes from an old page or out of the backup, see unread.go
+	spoken    *waCommon.MessageText // what was said in an encrypted chat, with whom it names
+	secret    *onceKey              // opens what may be looked at one time
+	seenBy    []int64               // who has looked at it, as far as the backup tells
+	screen    int                   // a picture of the screen was taken (1) or a film of it (2)
+	more      []message             // the other pictures or contacts of an encrypted message, or the card below its words
+	aside                           // the note or story that it answers
 	marks
 	encrypted bool     // it came from somebody's device or out of the backup, with an ID that its sender chose
 	namesMe   bool     // the person is mentioned in it, see telling.go
@@ -390,6 +413,9 @@ func put(tx *sql.Tx, self int64, m message) error {
 		return err
 	}
 	if err = m.aside.put(tx, m); err != nil {
+		return err
+	}
+	if err = m.beside(tx, self); err != nil {
 		return err
 	}
 	if m.namesMe {
@@ -582,6 +608,8 @@ type Chat struct {
 	Left       bool   `json:"left,omitempty"`    // the person is not in this group any more
 	Blocked    bool   `json:"blocked,omitempty"` // by the person
 	Timer      int64  `json:"timer,omitempty"`   // after how many seconds messages disappear
+	CallsMuted bool   `json:"callsMuted,omitempty"`
+	NamesMuted bool   `json:"namesMuted,omitempty"` // being named there is not told while the chat is muted
 
 	Mark string `json:"mark,omitempty"` // how far the latest message has come, if it is an own one, see ownMark
 }
@@ -613,6 +641,7 @@ type Message struct {
 	Reactions   []Reaction `json:"reactions,omitempty"`
 	Named       bool       `json:"named,omitempty"` // the person was mentioned, see telling.go
 	Ballot      *Ballot    `json:"ballot,omitempty"`
+	Mentions    []Mention  `json:"mentions,omitempty"` // who is named in the words
 	details
 	marks
 }
@@ -623,7 +652,7 @@ const moved = `UPDATE orbit_chats SET type = 15, open_id = id, fb_key = 0, folde
 
 // The groups of a community stand among the other chats, as in the app.
 // A group that is moved to encryption gets another number. The old one is shown as long as the new one is not there.
-const lonely = `(c.folder = 'community' AND c.type IN (18, 21, 23, 27) OR c.folder = 'e2ee_cutover' AND c.type = 2 AND NOT EXISTS (
+const lonely = `(c.folder = 'community' AND c.type IN ` + communityTypes + ` OR c.folder = 'e2ee_cutover' AND c.type = 2 AND NOT EXISTS (
 	SELECT 1 FROM orbit_keys k JOIN orbit_chats o ON o.id = k.chat WHERE k.fb_key = c.id AND o.id <> c.id AND o.activity > 0))`
 
 // hidden folders hold message requests, spam, archived chats and old chats that were replaced by an encrypted one.
@@ -676,6 +705,9 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 		}
 		if !isChat(kind) {
 			continue
+		}
+		if s.unseen.Load() {
+			c.Seen = 0
 		}
 		c.ID = fmt.Sprint(id)
 		c.Encrypted = kind.IsWhatsApp()
@@ -862,15 +894,12 @@ func (s *archive) chatType(id int64) (kind table.ThreadType, fbKey int64) {
 	return
 }
 
-// communityChat is a kind that the library has no name for. It was seen in the folder of communities.
-const communityChat table.ThreadType = 27
-
 // isChat leaves out folders, stories and community channels, which are not conversations.
 func isChat(kind table.ThreadType) bool {
 	switch kind {
 	case table.ONE_TO_ONE, table.GROUP_THREAD, table.MARKETPLACE, table.ENCRYPTED_OVER_WA_ONE_TO_ONE,
 		table.ENCRYPTED_OVER_WA_GROUP, table.AI_BOT, table.TINCAN_ONE_TO_ONE, table.UNKNOWN_THREAD_TYPE, table.ROOM, table.TINCAN_GROUP_DISAPPEARING,
-		table.TINCAN_ONE_TO_ONE_DISAPPEARING, table.LWG, table.COMMUNITY_GROUP, communityChat, table.COMMUNITY_PRIVATE_HIDDEN_JOINED_THREAD, table.COMMUNITY_BROADCAST_JOINED_THREAD, table.DISCOVERABLE_PUBLIC_CHAT, table.DISCOVERABLE_PUBLIC_BROADCAST_CHAT, table.DISCOVERABLE_PUBLIC_CHAT_V2:
+		table.TINCAN_ONE_TO_ONE_DISAPPEARING, table.LWG, table.COMMUNITY_GROUP, communityChat, table.COMMUNITY_SUB_THREAD, table.COMMUNITY_PRIVATE_HIDDEN_JOINED_THREAD, table.COMMUNITY_BROADCAST_JOINED_THREAD, table.DISCOVERABLE_PUBLIC_CHAT, table.DISCOVERABLE_PUBLIC_BROADCAST_CHAT, table.DISCOVERABLE_PUBLIC_CHAT_V2:
 		return true
 	}
 	return false

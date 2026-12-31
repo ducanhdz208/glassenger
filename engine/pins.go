@@ -30,7 +30,8 @@ func (a *applier) pins(news *table.LSTable) {
 	}
 }
 
-// Pinned are the pinned messages of a chat as JSON, the one that was pinned last first. Those that are not on this phone are left out.
+// Pinned are the pinned messages of a chat as JSON, the one that was pinned last first. For one that is not on this phone there is only a
+// line that says so.
 func (e *Engine) Pinned(chat string) (string, error) {
 	id := number(chat)
 	list, err := e.store.said(id, 100, `AND m.kind <> '`+kindUnsent+`' AND m.id IN (SELECT id FROM orbit_pins WHERE chat = m.chat)`)
@@ -51,8 +52,25 @@ func (e *Engine) Pinned(chat string) (string, error) {
 		}
 		at[one] = when
 	}
+	if err = rows.Err(); err != nil {
+		return "", err
+	}
+	missing, err := e.store.db.Query(`SELECT id, at FROM orbit_pins p WHERE chat = ?1 AND NOT EXISTS (SELECT 1 FROM orbit_messages WHERE chat = ?1 AND id = p.id)
+		AND NOT EXISTS (SELECT 1 FROM orbit_changes WHERE chat = ?1 AND id = p.id AND gone > 0) LIMIT 50`, id)
+	if err != nil {
+		return "", err
+	}
+	defer missing.Close()
+	for missing.Next() {
+		var one string
+		var when int64
+		if err = missing.Scan(&one, &when); err != nil {
+			return "", err
+		}
+		list = append(list, Message{ID: one, Kind: kindText, Text: "This message is not on this phone"})
+	}
 	slices.SortStableFunc(list, func(a, b Message) int { return int(max(-1, min(1, at[b.ID]-at[a.ID]))) })
-	return toJSON(list), rows.Err()
+	return toJSON(list), missing.Err()
 }
 
 // pinTask and secretPinTask are not in the library. Labels, queues and fields are those that Messenger's own page uses.

@@ -4,18 +4,16 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.result.contract.ActivityResultContracts.CaptureVideo
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
-import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -44,12 +42,14 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
@@ -60,6 +60,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -72,7 +73,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.Lifecycle
@@ -89,9 +89,16 @@ import io.github.ducanhdz208.orbit.core.MentionCandidate
 import io.github.ducanhdz208.orbit.core.Mentions
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Piece
+import io.github.ducanhdz208.orbit.core.Talk
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.share.mayTake
+import io.github.ducanhdz208.orbit.ui.media.HeldMic
+import io.github.ducanhdz208.orbit.ui.media.HeldToSpeak
+import io.github.ducanhdz208.orbit.ui.media.HoldingBar
+import io.github.ducanhdz208.orbit.ui.media.LockHint
+import io.github.ducanhdz208.orbit.ui.media.TellsRecording
 import io.github.ducanhdz208.orbit.ui.media.VoiceRecorder
+import io.github.ducanhdz208.orbit.ui.media.holdToSpeak
 import io.github.ducanhdz208.orbit.ui.parts.GlassBar
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
@@ -101,7 +108,6 @@ import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.LocalTint
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.spoken
-import java.io.File
 import io.github.ducanhdz208.orbit.ui.parts.pane
 
 /** Where one writes: the field in its glass bar, what is answered or changed, and what goes along with the words. */
@@ -121,7 +127,7 @@ internal fun Composer(
     onClearReply: () -> Unit,
     onCancelEdit: () -> Unit,
     onPhotos: () -> Unit,
-    onCameraFallback: () -> Unit,
+    onCamera: () -> Unit,
     onStickers: () -> Unit,
     onMedia: (Uri) -> Unit,
     onWriting: (Boolean) -> Unit,
@@ -137,6 +143,10 @@ internal fun Composer(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val recorder = remember(chat.id) { VoiceRecorder(context, scope) }
+    val speaking = remember(chat.id) { HeldToSpeak() }
+    TellsRecording(chat.id, recorder.recording && !recorder.paused)
+    // What else is in the bar steps back while somebody holds the button and speaks.
+    val others = animateFloatAsState(if (speaking.held) 0f else 1f, spring(1f, 700f), label = "others")
     DisposableEffect(chat.id) { onDispose { recorder.cancel() } }
     // Out of sight Android gives an app nothing but silence.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { recorder.pause() }
@@ -149,21 +159,8 @@ internal fun Composer(
     }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var pendingCameraFile by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
-    val takeSystemPhoto = rememberLauncherForActivityResult(TakePicture()) { ok ->
-        val file = pendingCameraFile?.let { File(cameraFolder(context), it) }
-        pendingCameraFile = null
-        if (file != null) {
-            if (ok && file.length() > 0L && pictures.size < MOST_PICTURES) {
-                pictures += Uri.fromFile(file)
-            } else {
-                file.delete()
-                if (ok) Toast.makeText(context, "Could not add that photo", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-    fun launchStockCamera() {
-        if (pendingCameraFile != null) return
+    // Orbit's own camera, see CameraSheet. It films when its button is held.
+    fun openCamera() {
         if (pictures.size >= MOST_PICTURES) {
             Toast.makeText(context, "You can attach up to $MOST_PICTURES photos", Toast.LENGTH_SHORT).show()
             return
@@ -171,49 +168,18 @@ internal fun Composer(
         if (panel.open) panel.close()
         keyboard?.hide()
         focus.clearFocus()
-        val launched = runCatching {
-            val file = File.createTempFile("orbit-camera-", ".jpg", cameraFolder(context))
-            pendingCameraFile = file.name
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-            takeSystemPhoto.launch(uri)
-        }
-        if (launched.isFailure) {
-            pendingCameraFile?.let { File(cameraFolder(context), it).delete() }
-            pendingCameraFile = null
-            onCameraFallback()
-        }
+        onCamera()
     }
     val askCamera = rememberLauncherForActivityResult(RequestPermission()) { granted ->
-        if (granted) launchStockCamera() else Toast.makeText(context, "Camera permission is needed to take a photo", Toast.LENGTH_SHORT).show()
-    }
-    // Holding the camera films instead.
-    val film = rememberLauncherForActivityResult(CaptureVideo()) { ok ->
-        val file = pendingCameraFile?.let { File(cameraFolder(context), it) }
-        pendingCameraFile = null
-        if (file != null && ok && file.length() > 0L) onMedia(FileProvider.getUriForFile(context, "${context.packageName}.files", file)) else file?.delete()
-    }
-    fun launchFilm() {
-        if (pendingCameraFile != null) return
-        if (panel.open) panel.close()
-        keyboard?.hide()
-        focus.clearFocus()
-        runCatching {
-            val file = File.createTempFile("orbit-camera-", ".mp4", cameraFolder(context))
-            pendingCameraFile = file.name
-            film.launch(FileProvider.getUriForFile(context, "${context.packageName}.files", file))
-        }.onFailure {
-            pendingCameraFile?.let { File(cameraFolder(context), it).delete() }
-            pendingCameraFile = null
-            Toast.makeText(context, "No camera app on this phone films", Toast.LENGTH_SHORT).show()
-        }
-    }
-    val askFilm = rememberLauncherForActivityResult(RequestPermission()) { granted ->
-        if (granted) launchFilm() else Toast.makeText(context, "Camera permission is needed to film", Toast.LENGTH_SHORT).show()
+        if (granted) openCamera() else Toast.makeText(context, "Camera permission is needed to take a photo", Toast.LENGTH_SHORT).show()
     }
     val askMic = rememberLauncherForActivityResult(RequestPermission()) { granted ->
         if (granted) record() else Toast.makeText(context, "Microphone permission is needed to record voice", Toast.LENGTH_SHORT).show()
     }
     val ready by remember(draft, pictures, editing) { derivedStateOf { draft.text.isNotBlank() || (editing == null && pictures.isNotEmpty()) } }
+    // Only close to the most that Messenger takes does the field count, and beyond it nothing is sent.
+    val room by remember(draft) { derivedStateOf { Talk.room(draft.text.length) } }
+    val over by remember(draft) { derivedStateOf { draft.text.length > Talk.LONGEST } }
     val activeMention by remember(draft, editing, pickedMentions) {
         derivedStateOf { if (editing != null) null else Mentions.active(draft.text, draft.selection.end, pickedMentions) }
     }
@@ -225,6 +191,7 @@ internal fun Composer(
     }
 
     Column(modifier, Arrangement.spacedBy(8.dp)) {
+        LockHint(speaking, Modifier.align(Alignment.End).padding(end = 48.dp))
         // Live @mention picker floating directly above the composer
         AnimatedVisibility(
             candidates.isNotEmpty(),
@@ -262,7 +229,7 @@ internal fun Composer(
                             Alignment.CenterVertically,
                         ) {
                             Box(Modifier.width(3.dp).height(28.dp).clip(CircleShape).background(palette.accentBrush))
-                            if (!isEdit && target.url.isNotEmpty()) {
+                            if (!isEdit && target.url.isNotEmpty() && target.once == 0) {
                                 val thumb = rememberAddress(chat, target)
                                 if (!thumb.value.isNullOrEmpty()) {
                                     AsyncImage(
@@ -293,7 +260,17 @@ internal fun Composer(
                     }
                 }
                 if (editing == null) ChosenPictures(pictures, !panel.open)
-                if (recorder.recording) {
+                AnimatedVisibility(room != null, Modifier.align(Alignment.End), enter = expandVertically(spring(0.86f, 520f)) + fadeIn(tween(150)), exit = shrinkVertically(spring(1f, 700f)) + fadeOut(tween(100))) {
+                    // Stays what it was while it goes.
+                    var left by remember { mutableIntStateOf(0) }
+                    room?.let { left = it }
+                    Text(
+                        "$left",
+                        Modifier.padding(end = 20.dp, top = 8.dp).semantics { contentDescription = if (left < 0) "${-left} characters too many" else "$left characters left" },
+                        Type.caption, if (left < 0) palette.danger else palette.secondary,
+                    )
+                }
+                if (recorder.recording && !speaking.held) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 8.dp, vertical = 6.dp),
                         Arrangement.spacedBy(8.dp),
@@ -334,10 +311,10 @@ internal fun Composer(
                             Alignment.Center,
                         ) { Icon(Icons.ArrowUp, null, color = palette.onAccent) }
                     }
-                } else {
+                } else Box {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (editing == null) Row(
-                            Modifier.align(Alignment.Bottom).padding(start = 10.dp),
+                            Modifier.align(Alignment.Bottom).graphicsLayer { alpha = others.value }.padding(start = 10.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -345,14 +322,11 @@ internal fun Composer(
                             AnimatedVisibility(draft.text.isEmpty(), enter = expandHorizontally(spring(0.86f, 520f)) + fadeIn(), exit = shrinkHorizontally(spring(1f, 700f)) + fadeOut(tween(100))) {
                                 Box(
                                     Modifier.size(38.dp, 54.dp)
-                                        .combinedClickable(null, null, role = Role.Button, onLongClickLabel = "Film", onLongClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchFilm() else askFilm.launch(Manifest.permission.CAMERA)
-                                        }) {
-                                            if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) launchStockCamera()
+                                        .clickable(null, null, role = Role.Button) {
+                                            if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera()
                                             else askCamera.launch(Manifest.permission.CAMERA)
                                         }
-                                        .semantics { contentDescription = "Take photo" },
+                                        .semantics { contentDescription = "Camera" },
                                     Alignment.Center,
                                 ) { Icon(Icons.Camera, null, size = 24.dp, color = LocalPalette.current.control) }
                             }
@@ -360,7 +334,7 @@ internal fun Composer(
                         }
                         BasicTextField(
                             draft,
-                            Modifier.weight(1f).focusRequester(focusRequester).onFocusChanged { onWriting(it.isFocused) }
+                            Modifier.weight(1f).graphicsLayer { alpha = others.value }.focusRequester(focusRequester).onFocusChanged { onWriting(it.isFocused) }
                                 .contentReceiver { given ->
                                     // Stickers, GIFs and pictures of the keyboard, or what was copied.
                                     if (editing != null) given else given.consume { item ->
@@ -386,21 +360,25 @@ internal fun Composer(
                             },
                         )
                         if (editing == null) Box(
-                            Modifier.align(Alignment.Bottom).size(38.dp, 54.dp).clickable(null, null, role = Role.Button, onClick = onStickers).semantics { contentDescription = "Stickers and GIFs" }, Alignment.Center,
+                            Modifier.align(Alignment.Bottom).graphicsLayer { alpha = others.value }.size(38.dp, 54.dp).clickable(null, null, role = Role.Button, onClick = onStickers).semantics { contentDescription = "Stickers and GIFs" }, Alignment.Center,
                         ) { Icon(Icons.Shelf, null, size = 23.dp, color = LocalPalette.current.control) }
                         if (!ready && editing == null) {
+                            val may = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
                             Box(
-                                Modifier.align(Alignment.Bottom).size(40.dp, 54.dp)
-                                    .clickable(null, null, role = Role.Button) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) record()
-                                        else askMic.launch(Manifest.permission.RECORD_AUDIO)
-                                    }
-                                    .semantics { contentDescription = "Record voice message" },
+                                Modifier.align(Alignment.Bottom).size(40.dp, 54.dp).holdToSpeak(
+                                    speaking,
+                                    onTap = { if (may()) record() else askMic.launch(Manifest.permission.RECORD_AUDIO) },
+                                    onBegin = {
+                                        if (!may()) askMic.launch(Manifest.permission.RECORD_AUDIO) else record()
+                                        may() && recorder.recording
+                                    },
+                                    onSend = { recorder.finish()?.let(onVoice) },
+                                    onCancel = { recorder.cancel() },
+                                ),
                                 Alignment.Center,
-                            ) { Icon(Icons.Mic, null, size = 24.dp, color = LocalPalette.current.control) }
+                            ) { HeldMic(speaking) }
                         }
-                        Box(Modifier.align(Alignment.Bottom).size(50.dp, 54.dp), Alignment.Center) {
+                        Box(Modifier.align(Alignment.Bottom).graphicsLayer { alpha = others.value }.size(50.dp, 54.dp), Alignment.Center) {
                             androidx.compose.animation.AnimatedVisibility(!ready && editing == null, enter = fadeIn(spring(1f, 1400f)), exit = fadeOut(spring(1f, 1400f))) {
                                 QuickEmoji(emoji, onEmoji)
                             }
@@ -408,8 +386,9 @@ internal fun Composer(
                                 ready, enter = fadeIn(spring(1f, 1400f)) + scaleIn(spring(0.6f, 900f), 0.5f), exit = fadeOut(spring(1f, 1400f)) + scaleOut(spring(1f, 1400f), 0.5f),
                             ) {
                                 Box(
-                                    Modifier.size(42.dp).clip(CircleShape).background(palette.accentBrush)
+                                    Modifier.size(42.dp).graphicsLayer { alpha = if (over) 0.35f else 1f }.clip(CircleShape).background(palette.accentBrush)
                                         .clickable(role = Role.Button) {
+                                            if (over) return@clickable Toast.makeText(context, "That is too long to send", Toast.LENGTH_SHORT).show()
                                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                             onSend(draft.text.toString())
                                             draft.clearText()
@@ -420,6 +399,7 @@ internal fun Composer(
                             }
                         }
                     }
+                    HoldingBar(speaking, recorder, Modifier.matchParentSize().padding(end = 96.dp))
                 }
             }
         }

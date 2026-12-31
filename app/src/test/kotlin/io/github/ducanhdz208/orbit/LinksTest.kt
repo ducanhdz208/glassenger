@@ -76,4 +76,25 @@ class LinksTest {
         assertEquals(listOf("tel:0555010199", "mailto:a@example.com", "https://example.com"), targets(text))
         assertEquals(listOf("0555 010 199", "a@example.com", "https://example.com"), Links.find(text).map { text.substring(it.range) })
     }
+
+    @Test
+    fun `short addresses and those of many countries`() {
+        assertEquals(listOf("https://www.a.co"), targets("www.a.co"))
+        assertEquals(listOf("https://www.x.ai"), targets("see www.x.ai."))
+        for (address in listOf("claude.ai", "bbc.co.uk", "yahoo.co.jp", "heise.de", "gov.sg", "example.cc", "example.cloud", "example.tech", "bit.ly/a", "youtu.be/abc", "t.co/xyz", "goo.gl.it/x")) {
+            assertEquals(listOf("https://$address"), targets("go to $address now"))
+        }
+        assertEquals(emptyList<String>(), targets("www. and www.nothing"))
+        assertEquals(emptyList<String>(), targets("http:// and https://..."))
+    }
+
+    @Test
+    fun `a forgotten space or the name of a file is no address`() {
+        for (words in listOf("ok.thanks", "main.go", "build.sh", "notes.md", "script.py", "lib.so", "photo.jpg", "report.pdf", "ok.so", "go.to", "i.am", "join.us", "it.is.fun", "the.world", "done.Me", "done.In", "Ok.No")) {
+            assertEquals(words, emptyList<String>(), targets(words))
+        }
+        // Written with a path, or all in capitals, it is meant.
+        assertEquals(listOf("https://example.in/x"), targets("example.in/x"))
+        assertEquals(listOf("https://EXAMPLE.COM"), targets("EXAMPLE.COM"))
+    }
 }

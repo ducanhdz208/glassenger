@@ -1,12 +1,15 @@
 package io.github.ducanhdz208.orbit
 
 import android.content.Intent
+import android.text.format.DateFormat
+import io.github.ducanhdz208.orbit.core.Talk
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
+import io.github.ducanhdz208.orbit.data.Accounts
 import io.github.ducanhdz208.orbit.notify.Bell
 import io.github.ducanhdz208.orbit.ui.BubblePage
 import io.github.ducanhdz208.orbit.ui.parts.swift
@@ -38,6 +41,7 @@ class BubbleActivity : ComponentActivity() {
 
     override fun onStart() {
         show() // before the app is told that somebody is looking, so that it is this account that wakes up
+        Talk.hours12 = !DateFormat.is24HourFormat(this)
         super.onStart()
     }
 
@@ -48,9 +52,15 @@ class BubbleActivity : ComponentActivity() {
 
     private fun known(chat: Wanted) = orbit.accounts.book.value.list.any { it.key == chat.account }
 
-    /** Orbit shows one account at a time, and a bubble of another one brings that one forward. */
+    /** Orbit shows one account at a time, and a bubble of another one borrows that place, see [Accounts.lend]. */
     private fun show() {
-        chat?.takeIf { known(it) }?.let { orbit.accounts.show(it.account) }
+        chat?.takeIf { known(it) }?.let { orbit.accounts.lend(it.account) }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // With pages of Orbit on the screen, they get their account back now. Otherwise the next of them that comes does.
+        if (!isChangingConfigurations && orbit.paged.value) orbit.accounts.giveBack()
     }
 
     /**
@@ -61,6 +71,7 @@ class BubbleActivity : ComponentActivity() {
 
     /** What a bubble has no room for happens in the whole app, in this chat. */
     private fun full() {
+        chat?.let { orbit.accounts.show(it.account) } // the person goes over to this account
         orbit.wanted.value = chat
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         fold()

@@ -24,7 +24,18 @@ sealed interface Line {
 
     /** A new day, or a long silence. */
     data class Pause(val label: String, override val gap: Int, override val key: String) : Line
+
+    /** Above the first message that was not read when the chat was opened. */
+    data class Unread(override val gap: Int = 14) : Line {
+        override val key get() = "unread"
+    }
 }
+
+/** Why nothing can be written in a chat. A [REQUEST] and [SPAM] are open again once they are accepted. */
+enum class Shut { LEFT, BLOCKED, REQUEST, SPAM }
+
+/** What was not read when a chat was opened: what others said after [after] and up to [upTo]. */
+data class Fresh(val after: Long, val upTo: Long)
 
 /** Turns messages into lines. The room between them is real time: a quick exchange is tight, a silence is seen. */
 object Talk {
@@ -33,6 +44,73 @@ object Talk {
     private const val HOUR = 60 * MINUTE
 
     private const val CALLED = "call:" // how the engine names what the connection says about a call
+
+    /** Whether the phone tells the time with AM and PM. Set by the app, which alone knows the settings. */
+    @Volatile var hours12 = false
+
+    /**
+     * Whether Messenger can pin [message]: it has to have arrived, the connection's own word about a call is no message, and in an
+     * encrypted chat what is from before it was encrypted can't be.
+     */
+    fun pinnable(message: Message, encrypted: Boolean): Boolean =
+        message.state == Message.SENT && message.kind != Message.UNSENT && message.kind != Message.INFO && !message.id.startsWith(CALLED) && !(encrypted && message.id.startsWith("mid."))
+
+    /** Who has seen [message], as far as it is known: the others, without whoever wrote it. */
+    fun readBy(message: Message, readers: List<Reader>): List<Reader> =
+        if (message.state != Message.SENT) emptyList() else readers.filter { it.upTo >= message.ts && (message.mine || it.id != message.from) }
+
+    /** Whose phone has an own message that they have not seen yet. */
+    fun reached(message: Message, readers: List<Reader>): List<Reader> =
+        if (message.state != Message.SENT || !message.mine) emptyList() else readers.filter { it.got >= message.ts && it.upTo < message.ts }
+
+    /**
+     * Who reacted, made from what the message itself says, for when nothing more is known: the others by their names, as many as
+     * the count says, and oneself as [me].
+     */
+    fun reactors(reactions: List<Reaction>, me: Me): List<Reactor> = reactions.flatMap { one ->
+        val names = one.who.split(", ").filter { it.isNotBlank() }
+        val others = (one.count - if (one.mine) 1 else 0).coerceAtLeast(0)
+        val own = if (one.mine) listOf(Reactor(me.id, me.name, me.picture, one.emoji, me = true)) else emptyList()
+        own + List(others) { Reactor("", names.getOrElse(it) { "Somebody" }, emoji = one.emoji) }
+    }
+
+    /** What "Copy" takes of a message: of a card where it leads, of a call nothing, of all others the words. */
+    fun copied(message: Message): String = when (message.kind) {
+        Message.UNSENT, Message.CALL -> ""
+        Message.LINK, Message.PLACE -> message.link.ifEmpty { message.text }
+        Message.CONTACT -> message.link.removePrefix("tel:").ifEmpty { message.text }
+        else -> message.text
+    }
+
+    /** Why [chat] takes no words, or null where it does. An archived one does. */
+    fun shut(chat: Chat): Shut? = when {
+        chat.left -> Shut.LEFT
+        chat.blocked -> Shut.BLOCKED
+        chat.folder == "requests" -> Shut.REQUEST
+        chat.folder == "spam" -> Shut.SPAM
+        else -> null
+    }
+
+    /** How many letters Messenger takes in one message, and from how close to that on the field counts them. */
+    const val LONGEST = 20_000
+    private const val NEAR = 1_000
+
+    /** How many letters there is still room for, or null while that is too many to be of interest. Below 0 it can't be sent. */
+    fun room(written: Int): Int? = (LONGEST - written).takeIf { it <= NEAR }
+
+    /**
+     * The message above which the new ones begin, or null. [cut] is whether there is more of the chat than [messages]: then the first of
+     * them may not be the first that is new.
+     */
+    fun firstUnread(messages: List<Message>, fresh: Fresh?, cut: Boolean): String? {
+        if (fresh == null) return null
+        val at = messages.indexOfFirst { !it.mine && it.kind != Message.INFO && it.ts > fresh.after && it.ts <= fresh.upTo }
+        if (at < 0 || cut && messages.take(at).none { it.ts <= fresh.after }) return null
+        return messages[at].id
+    }
+
+    /** What others have said since [since]. */
+    fun arrived(messages: List<Message>, since: Long): Int = messages.count { !it.mine && it.kind != Message.INFO && it.ts > since }
 
     /**
      * Every call once. Messenger tells of one twice: the connection says how it ended and how long it was, and a card without that is sent
@@ -69,20 +147,24 @@ object Talk {
     private fun length(words: String): Long =
         if (!Regex("\\d{1,3}(:\\d{2}){1,2}").matches(words)) 0 else words.split(':').fold(0L) { all, part -> all * 60 + part.toLong() } * 1_000
 
-    fun lines(messages: List<Message>, zone: ZoneId, today: LocalDate, locale: Locale = Locale.ENGLISH): List<Line> {
+    /** [unread] is the message before which the line for new ones stands. */
+    fun lines(messages: List<Message>, zone: ZoneId, today: LocalDate, locale: Locale = Locale.ENGLISH, unread: String? = null): List<Line> {
         val lines = ArrayList<Line>(messages.size + 8)
         var before: Message? = null
         var day: LocalDate? = null
         for (message in messages) {
             val at = Instant.ofEpochMilli(message.ts).atZone(zone).toLocalDate()
             val silence = message.ts - (before?.ts ?: message.ts)
-            val paused = at != day || silence >= HOUR
+            val fresh = message.id == unread
+            val paused = at != day || silence >= HOUR || fresh
             if (at != day) {
-                lines += Line.Pause(dayName(at, today, locale), if (before == null) 8 else room(silence), "day ${message.id}")
+                lines += Line.Pause(dayName(at, today, locale), if (before == null) 8 else gapAfter(silence), "day ${message.id}")
             } else if (silence >= HOUR) {
-                lines += Line.Pause(quiet(silence), room(silence), "quiet ${message.id}")
+                // The room says how long it was quiet, the words when it went on.
+                lines += Line.Pause(clock(message.ts, zone), gapAfter(silence), "quiet ${message.id}")
             }
-            // Several pictures in one go stand together.
+            if (fresh) lines += Line.Unread()
+            // Several pictures and videos in one go stand together.
             val open = lines.lastOrNull() as? Line.Said
             if (!paused && open != null && before != null && goesAlong(before, message) && inAlbum(open.message) && open.more.size < MOST_IN_ALBUM - 1) {
                 lines[lines.lastIndex] = open.copy(more = open.more + message)
@@ -111,10 +193,10 @@ object Talk {
 
     private const val MOST_IN_ALBUM = 10
 
-    /** A picture that says nothing else. */
-    private fun inAlbum(message: Message) = message.kind == Message.PHOTO && message.url.isNotEmpty() && message.text.isEmpty() && message.about.isEmpty() && message.state != Message.FAILED
+    /** A picture or a video. The words of the first one stand below the whole block. */
+    private fun inAlbum(message: Message) = (message.kind == Message.PHOTO || message.kind == Message.VIDEO) && message.url.isNotEmpty() && message.about.isEmpty() && message.state != Message.FAILED && message.once == 0
 
-    private fun goesAlong(before: Message, message: Message) = inAlbum(before) && inAlbum(message) && before.mine == message.mine && before.from == message.from &&
+    private fun goesAlong(before: Message, message: Message) = inAlbum(before) && inAlbum(message) && message.text.isEmpty() && before.mine == message.mine && before.from == message.from &&
         before.sender == message.sender && before.forwarded == message.forwarded && message.replyId.isEmpty() && message.replyText.isEmpty() && message.ts - before.ts < MINUTE
 
     /** How many pictures of an album stand in each of its rows. */
@@ -156,12 +238,7 @@ object Talk {
         if (!message.mine || message.state != Message.SENT) emptyList() else readers.filter { it.upTo >= message.ts }
 
     /** Grows with the silence, but slower and slower: a month needs no page of its own. */
-    internal fun room(silence: Long): Int = min(64, 24 + (8 * ln(1.0 + silence.coerceAtLeast(0) / HOUR.toDouble())).toInt())
-
-    internal fun quiet(silence: Long): String {
-        val hours = silence / HOUR
-        return if (hours == 1L) "1 quiet hour" else "$hours quiet hours"
-    }
+    internal fun gapAfter(silence: Long): Int = min(64, 24 + (8 * ln(1.0 + silence.coerceAtLeast(0) / HOUR.toDouble())).toInt())
 
     fun dayName(day: LocalDate, today: LocalDate, locale: Locale = Locale.ENGLISH): String = when (ChronoUnit.DAYS.between(day, today)) {
         0L -> "Today"
@@ -180,7 +257,24 @@ object Talk {
         }
     }
 
-    fun clock(ts: Long, zone: ZoneId): String = Instant.ofEpochMilli(ts).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm"))
+    fun clock(ts: Long, zone: ZoneId): String = Instant.ofEpochMilli(ts).atZone(zone).format(DateTimeFormatter.ofPattern(if (hours12) "h:mm a" else "HH:mm", Locale.ENGLISH))
+
+    /** "Today at 14:05", or "Mon 3 Aug at 14:05". */
+    fun moment(ts: Long, zone: ZoneId, today: LocalDate): String = "${dayName(Instant.ofEpochMilli(ts).atZone(zone).toLocalDate(), today)} at ${clock(ts, zone)}"
+
+    /** What stands under the name of a chat while somebody writes or speaks there, or null while nobody does. */
+    fun typing(who: List<Typist>, group: Boolean): String? {
+        val first = who.firstOrNull() ?: return null
+        val speaks = who.all { it.recording }
+        if (!group) return if (speaks) "recording a voice message…" else "typing…"
+        val names = who.map { it.name.substringBefore(' ').ifEmpty { "Somebody" } }
+        return when {
+            who.size == 1 && first.name.isEmpty() -> if (speaks) "recording a voice message…" else "typing…"
+            who.size == 1 -> if (speaks) "${names[0]} is recording a voice message…" else "${names[0]} is typing…"
+            who.size == 2 -> if (speaks) "${names[0]} and ${names[1]} are recording voice messages…" else "${names[0]} and ${names[1]} are typing…"
+            else -> if (speaks) "${names[0]} and ${who.size - 1} others are recording voice messages…" else "${names[0]} and ${who.size - 1} others are typing…"
+        }
+    }
 
     private const val HERE = 2 * MINUTE
 

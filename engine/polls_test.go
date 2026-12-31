@@ -136,6 +136,7 @@ func TestAPollInAnEncryptedChatIsOnlyShown(t *testing.T) {
 }
 
 func TestPinnedMessages(t *testing.T) {
+	const away = "This message is not on this phone " // for the pinned one that was never loaded
 	e := open(t)
 	fill(e)
 	pinned := func(chat int64) (line string) {
@@ -155,14 +156,14 @@ func TestPinnedMessages(t *testing.T) {
 		},
 		LSSetPinnedMessage: []*table.LSSetPinnedMessage{{ThreadKey: holiday, MessageId: "mid.2", PinnedTimestampMs: 10}, {ThreadKey: holiday, MessageId: "mid.1", PinnedTimestampMs: 20}, {ThreadKey: holiday, MessageId: "mid.gone", PinnedTimestampMs: 30}},
 	})
-	if got := pinned(holiday); got != "tickets hotel " {
+	if got := pinned(holiday); got != away+"tickets hotel " {
 		t.Error(got)
 	}
 	asked, _ := answering(e)
-	if err := e.PinMessage("900", "mid.1", false); err != nil || pinned(holiday) != "hotel " {
+	if err := e.PinMessage("900", "mid.1", false); err != nil || pinned(holiday) != away+"hotel " {
 		t.Error(err, pinned(holiday))
 	}
-	if err := e.PinMessage("900", "mid.1", true); err != nil || pinned(holiday) != "tickets hotel " {
+	if err := e.PinMessage("900", "mid.1", true); err != nil || pinned(holiday) != "tickets "+away+"hotel " {
 		t.Error(err, pinned(holiday))
 	}
 	if got := fmt.Sprint(*asked); !strings.HasPrefix(got, `[431 unpin_msg_v2_900 {"thread_key":900,"message_id":"mid.1","timestamp_ms":`) || !strings.Contains(got, ` 430 pin_msg_v2_900 {`) {
@@ -177,7 +178,7 @@ func TestPinnedMessages(t *testing.T) {
 		t.Error(got)
 	}
 	e.pretend = func([]socket.Task) (*table.LSTable, error) { return nil, errors.New("no") }
-	if err := e.PinMessage("900", "mid.2", false); err == nil || pinned(holiday) != "tickets hotel " {
+	if err := e.PinMessage("900", "mid.2", false); err == nil || pinned(holiday) != "tickets "+away+"hotel " {
 		t.Error("a refusal has to be taken back", err, pinned(holiday))
 	}
 	e.take(&table.LSTable{LSClearPinnedMessages: []*table.LSClearPinnedMessages{{ThreadKey: holiday}}})

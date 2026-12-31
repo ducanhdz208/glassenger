@@ -27,6 +27,8 @@ interface CallCarrier {
     /** Whether the page is to go on as if it were seen while its screen is away: see [Sleepless]. */
     fun awake(on: Boolean) = Unit
     fun tap(what: CallPage.Tap)
+    /** Nothing that the page plays is to be heard, or all of it again. */
+    fun deafen(on: Boolean) = Unit
     /** The page's own sound of a phone that rings, once it is there. */
     fun tune(take: (ByteArray) -> Unit) = Unit
     fun stop()

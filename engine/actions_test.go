@@ -152,10 +152,11 @@ func TestTypingWhoTracksTypist(t *testing.T) {
 			{ThreadKey: mai, SenderId: mai, IsTyping: true},
 		},
 	})
-	var typist Typist
-	if err := json.Unmarshal([]byte(e.TypingWho(fmt.Sprint(mai))), &typist); err != nil {
-		t.Fatal(err)
+	var list []Typist
+	if err := json.Unmarshal([]byte(e.TypingWho(fmt.Sprint(mai))), &list); err != nil || len(list) != 1 {
+		t.Fatal(list, err)
 	}
+	typist := list[0]
 	if typist.ID != fmt.Sprint(mai) || typist.Name != "Mai" || typist.Picture != "https://pictures/mai" {
 		t.Fatalf("unexpected typist: %+v", typist)
 	}
@@ -164,7 +165,7 @@ func TestTypingWhoTracksTypist(t *testing.T) {
 			{ThreadKey: mai, SenderId: mai, IsTyping: false},
 		},
 	})
-	if got := e.TypingWho(fmt.Sprint(mai)); got != "" {
+	if got := e.TypingWho(fmt.Sprint(mai)); got != "[]" {
 		t.Fatalf("expected empty typist after stop, got %q", got)
 	}
 }

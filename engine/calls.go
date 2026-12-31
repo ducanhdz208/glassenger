@@ -18,6 +18,12 @@ import (
 
 const longestRing = 50 * time.Second // what is older has long stopped ringing
 
+// calledID begins the ID of what the connection itself writes down about a call. Messenger also sends a card, under an ID of its own.
+const calledID = "call:"
+
+// callsByTime finds the calls among all that was said, for the list of them.
+const callsByTime = `CREATE INDEX IF NOT EXISTS orbit_calls ON orbit_messages (ts) WHERE kind = '` + kindCall + `';`
+
 // callWord names the chat of a call, when it happened by the clock of the phone, and the call itself. The word about the end of one call may
 // come when the next one with the same person rings already, and is not to end that.
 func callWord(chat int64, call string, at time.Time) string {
@@ -92,6 +98,13 @@ func kindOfCall(kind string) string {
 	return kind
 }
 
+// callsMuted is whether the calls of a chat are not to ring.
+func (s *archive) callsMuted(chat int64) bool {
+	var until int64
+	_ = s.db.QueryRow(`SELECT muted_calls FROM orbit_chats WHERE id = ?`, chat).Scan(&until)
+	return stillMuted(until, time.Now().UnixMilli())
+}
+
 // takeCall rings for a call from one person, tells how a call goes on, and writes down in the chat how each one ended.
 func (e *Engine) takeCall(news *events.FBCallEvent) bool {
 	chat, caller := number(news.Chat.User), number(news.Actor.User)
@@ -105,8 +118,11 @@ func (e *Engine) takeCall(news *events.FBCallEvent) bool {
 	switch news.EventType {
 	case "started":
 		// Either clock may say that it is new: a ring too many is better than a call that nobody hears.
-		if group || min(time.Since(at), time.Since(news.Timestamp)) >= longestRing || e.heardOf(call, news.Timestamp) {
+		if min(time.Since(at), time.Since(news.Timestamp)) >= longestRing || e.heardOf(call, news.Timestamp) {
 			return true
+		}
+		if group {
+			return e.noteGroupCall(chat, caller, call, video, news.Timestamp)
 		}
 		what := "ring voice"
 		if caller == e.store.self.Load() { // from here, or from another device
@@ -148,7 +164,12 @@ func (e *Engine) takeCall(news *events.FBCallEvent) bool {
 		when = time.Now()
 	}
 	e.writing.Lock()
-	err := e.store.putForGood(message{Chat: chat, ID: "call:" + call, Sender: caller, TS: when.UnixMilli(), Kind: kindCall, Text: words}, kind)
+	// What was noted when a group was called keeps its place.
+	var began int64
+	if e.store.db.QueryRow(`SELECT ts FROM orbit_messages WHERE chat = ? AND id = ?`, chat, calledID+call).Scan(&began) == nil {
+		when = time.UnixMilli(began)
+	}
+	err := e.store.putForGood(message{Chat: chat, ID: calledID + call, Sender: caller, TS: when.UnixMilli(), Kind: kindCall, Text: words}, kind)
 	e.writing.Unlock()
 	if errors.Is(err, errNotTheirs) {
 		return true // it is written down already, in the name of the other one
@@ -159,6 +180,134 @@ func (e *Engine) takeCall(news *events.FBCallEvent) bool {
 	e.listener.Changed("messages", strconv.FormatInt(chat, 10))
 	e.listener.Changed("chats", "")
 	return true
+}
+
+// noteGroupCall writes into a group that somebody has begun a call there. Orbit can't take such a call, and does not ring for it: the line in
+// the chat is told like any message. Where a group is not to ring, it is left until the call is over.
+func (e *Engine) noteGroupCall(chat, caller int64, call string, video bool, at time.Time) bool {
+	if caller == e.store.self.Load() || e.store.callsMuted(chat) {
+		return true
+	}
+	// In other words than those of a call that is over, which are no news, see core/News.kt.
+	words := "Started a voice call"
+	if video {
+		words = "Started a video call"
+	}
+	if at.Before(time.UnixMilli(1)) {
+		at = time.Now()
+	}
+	e.writing.Lock()
+	err := e.store.putForGood(message{Chat: chat, ID: calledID + call, Sender: caller, TS: at.UnixMilli(), Kind: kindCall, Text: words}, table.ENCRYPTED_OVER_WA_GROUP)
+	e.writing.Unlock()
+	if errors.Is(err, errNotTheirs) {
+		return true
+	} else if err != nil {
+		e.log.Err(err).Msg("Could not store a call")
+		return false
+	}
+	e.listener.Changed("messages", strconv.FormatInt(chat, 10))
+	e.listener.Changed("chats", "")
+	return true
+}
+
+// ---- The list of all calls ----
+
+// Called is one call of those that were made or came in.
+type Called struct {
+	ID     string `json:"id"` // of the message that tells of it
+	Chat   string `json:"chat"`
+	TS     int64  `json:"ts"`
+	Video  bool   `json:"video,omitempty"`
+	Mine   bool   `json:"mine,omitempty"`
+	Missed bool   `json:"missed,omitempty"` // nobody took it
+	Length int64  `json:"length,omitempty"` // in thousandths of a second, 0 where nobody answered or nobody has told
+}
+
+const mostCalls = 500
+
+// Calls tells as JSON the latest calls of all chats, each of them once.
+func (e *Engine) Calls(limit int) (string, error) {
+	list, err := e.store.calls(min(limit, mostCalls))
+	return toJSON(list), err
+}
+
+func (s *archive) calls(limit int) ([]Called, error) {
+	list := []Called{}
+	if limit <= 0 {
+		return list, nil
+	}
+	// A call may stand here twice, so twice as many are read, and a few more for those whose other half is just beyond.
+	rows, err := s.db.Query(`SELECT chat, id, sender, ts, text FROM orbit_messages WHERE kind = '`+kindCall+`' AND (expires = 0 OR expires > ?) ORDER BY ts DESC LIMIT ?`,
+		time.Now().UnixMilli(), 2*limit+10)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var all []Called
+	for rows.Next() {
+		var chat, sender int64
+		var one Called
+		var words string
+		if err = rows.Scan(&chat, &one.ID, &sender, &one.TS, &words); err != nil {
+			return nil, err
+		}
+		first, rest, _ := strings.Cut(words, "\n")
+		first = strings.ToLower(first)
+		one.Chat, one.Mine = strconv.FormatInt(chat, 10), sender == s.self.Load()
+		// A card says it in the language of the account.
+		one.Video = strings.Contains(first, "video")
+		one.Missed = strings.Contains(first, "missed") || strings.Contains(first, "nhỡ") || rest == "No answer"
+		one.Length = lengthIn(rest)
+		all = append(all, one)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	// As Talk.once does it in a chat: the card that belongs to what the connection has told is left out. It comes somewhere between the
+	// beginning of the call and a while after its end.
+	const around = 2 * 60 * 1000
+	twice := make(map[int]bool)
+	for _, told := range all {
+		if !strings.HasPrefix(told.ID, calledID) {
+			continue
+		}
+		card := -1
+		for i, one := range all {
+			if strings.HasPrefix(one.ID, calledID) || one.Chat != told.Chat || twice[i] || one.TS < told.TS-told.Length-around || one.TS > told.TS+around {
+				continue
+			}
+			if card < 0 || distance(one.TS, told.TS) < distance(all[card].TS, told.TS) {
+				card = i
+			}
+		}
+		if card >= 0 {
+			twice[card] = true
+		}
+	}
+	for i, one := range all {
+		if !twice[i] && len(list) < limit {
+			list = append(list, one)
+		}
+	}
+	return list, nil
+}
+
+func distance(a, b int64) int64 { return max(a-b, b-a) }
+
+// lengthIn reads what length has written, in thousandths of a second.
+func lengthIn(words string) (all int64) {
+	parts := strings.Split(words, ":")
+	if len(parts) < 2 || len(parts) > 3 {
+		return 0
+	}
+	for _, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 {
+			return 0
+		}
+		all = all*60 + int64(n)
+	}
+	return all * 1000
 }
 
 func length(d time.Duration) string {

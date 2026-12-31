@@ -52,7 +52,7 @@ func TestTypingReachesTheRightChat(t *testing.T) {
 	jid := func(id string) waTypes.JID { return waTypes.JID{User: id, Server: waTypes.MessengerServer} }
 	e.secretPresence(&events.ChatPresence{MessageSource: waTypes.MessageSource{Chat: jid("200"), Sender: jid("200")}, State: waTypes.ChatPresencePaused})
 	heard := e.listener.(*quiet).heard
-	if !slices.Contains(heard, "typing200") || !slices.Contains(heard, "quiet200") || slices.Contains(heard, "typing555") {
+	if !slices.Contains(heard, "typing200 200") || !slices.Contains(heard, "quiet200 200") || slices.Contains(heard, "typing555 200") {
 		t.Error(heard)
 	}
 }

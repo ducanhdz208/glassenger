@@ -112,17 +112,21 @@ data class HeldMessage(
 @Composable
 fun MessageMenu(
     target: HeldMessage?,
+    mayWrite: Boolean,
     lift: Lift,
     onReact: (Message, String) -> Unit,
     onReply: (Message) -> Unit,
     onCopy: (Message) -> Unit,
     onForward: (Message) -> Unit,
     pinned: (Message) -> Boolean,
+    pinnable: (Message) -> Boolean,
     onPin: (Message, Boolean) -> Unit,
     onHand: (Message, Boolean) -> Unit,
     onEdit: (Message) -> Unit,
     onUnsend: (Message) -> Unit,
     onDeleteForMe: (Message) -> Unit,
+    onDetails: (Message) -> Unit,
+    onSelect: (Message) -> Unit,
     onClose: () -> Unit,
     bubble: @Composable (HeldMessage) -> Unit,
 ) {
@@ -146,6 +150,7 @@ fun MessageMenu(
     val active by remember(visible, kept) { derivedStateOf { kept != null && (visible || lift.up) } }
     if (active && kept != null) MessageMenuBody(
         held = kept,
+        mayWrite = mayWrite,
         onMore = { message ->
             keyboard?.hide()
             asking = message
@@ -158,11 +163,14 @@ fun MessageMenu(
         onCopy = onCopy,
         onForward = onForward,
         pinned = pinned,
+        pinnable = pinnable,
         onPin = onPin,
         onHand = onHand,
         onEdit = onEdit,
         onUnsend = onUnsend,
         onDeleteForMe = onDeleteForMe,
+        onDetails = onDetails,
+        onSelect = onSelect,
         onClose = onClose,
         bubble = bubble,
     )
@@ -174,6 +182,7 @@ fun MessageMenu(
 @Composable
 private fun MessageMenuBody(
     held: HeldMessage,
+    mayWrite: Boolean,
     visible: Boolean,
     progress: () -> Float,
     onReact: (Message, String) -> Unit,
@@ -181,11 +190,14 @@ private fun MessageMenuBody(
     onCopy: (Message) -> Unit,
     onForward: (Message) -> Unit,
     pinned: (Message) -> Boolean,
+    pinnable: (Message) -> Boolean,
     onPin: (Message, Boolean) -> Unit,
     onHand: (Message, Boolean) -> Unit,
     onEdit: (Message) -> Unit,
     onUnsend: (Message) -> Unit,
     onDeleteForMe: (Message) -> Unit,
+    onDetails: (Message) -> Unit,
+    onSelect: (Message) -> Unit,
     onClose: () -> Unit,
     onMore: (Message) -> Unit,
     bubble: @Composable (HeldMessage) -> Unit,
@@ -198,12 +210,14 @@ private fun MessageMenuBody(
     val settings by app.settings.state.collectAsStateWithLifecycle()
     BackHandler(visible, onClose)
     val under = LocalUnder.current
-    val canReact = kept.state == Message.SENT && kept.kind != Message.UNSENT
-    val canCopy = kept.text.isNotBlank() && kept.kind != Message.UNSENT
-    val media = kept.kind in listOf(Message.PHOTO, Message.GIF, Message.VIDEO, Message.VOICE, Message.FILE, Message.STICKER)
-    val canForward = kept.state == Message.SENT && (media || kept.kind in listOf(Message.TEXT, Message.LINK, Message.PLACE, Message.CONTACT)) && (media || kept.text.isNotBlank() || kept.link.isNotEmpty())
-    val canEdit = kept.mayEdit(remember(kept.key, visible) { System.currentTimeMillis() })
-    val canUnsend = kept.mine && kept.state == Message.SENT && kept.kind != Message.UNSENT
+    val canReact = mayWrite && kept.state == Message.SENT && kept.kind != Message.UNSENT
+    val canCopy = kept.once == 0 && Talk.copied(kept).isNotBlank()
+    val canSelect = kept.once == 0 && kept.words.isNotBlank() && kept.kind != Message.UNSENT && kept.kind !in CARDS
+    // What may be looked at once can't be copied, saved or passed on.
+    val media = kept.once == 0 && kept.kind in listOf(Message.PHOTO, Message.GIF, Message.VIDEO, Message.VOICE, Message.FILE, Message.STICKER)
+    val canForward = kept.once == 0 && kept.state == Message.SENT && (media || kept.kind in listOf(Message.TEXT, Message.LINK, Message.PLACE, Message.CONTACT)) && (media || kept.text.isNotBlank() || kept.link.isNotEmpty())
+    val canEdit = mayWrite && kept.mayEdit(remember(kept.key, visible) { System.currentTimeMillis() })
+    val canUnsend = mayWrite && kept.mine && kept.state == Message.SENT && kept.kind != Message.UNSENT
     val chosen = kept.reactions.firstOrNull { it.mine }?.emoji.orEmpty()
     val quick = remember(settings.skinTone, settings.quick) { Emojis.reactions(settings.quick, settings.skinTone) }
 
@@ -365,19 +379,21 @@ private fun MessageMenuBody(
             val choices = buildList {
                 if (canReact) add(Choice(Icons.Reply, "Reply") { onReply(kept) })
                 if (canCopy) add(Choice(Icons.Copy, "Copy") { onCopy(kept) })
+                if (canSelect) add(Choice(Icons.Letters, "Select text") { onSelect(kept) })
                 if (canForward) add(Choice(Icons.Share, "Forward") { onForward(kept) })
-                if (canReact) add(Choice(Icons.Pin, if (isPinned) "Unpin" else "Pin") { onPin(kept, !isPinned) })
+                if (mayWrite && (isPinned || pinnable(kept))) add(Choice(Icons.Pin, if (isPinned) "Unpin" else "Pin") { onPin(kept, !isPinned) })
                 if (media && kept.state == Message.SENT) {
                     add(Choice(Icons.Save, "Save") { onHand(kept, false) })
                     add(Choice(Icons.ShareOut, "Share") { onHand(kept, true) })
                 }
                 if (canEdit) add(Choice(Icons.Pen, "Edit") { onEdit(kept) })
+                add(Choice(Icons.Recent, "Info") { onDetails(kept) })
                 if (canUnsend) add(Choice(Icons.Unsend, "Unsend", danger = true) { onUnsend(kept) })
                 add(Choice(Icons.Trash, "For me", danger = true) { onDeleteForMe(kept) })
             }
-            val across = if (choices.size <= 5) choices.size else (choices.size + 1) / 2
+            val across = if (choices.size <= 5) choices.size else if (choices.size <= 10) (choices.size + 1) / 2 else (choices.size + 2) / 3
             Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().pane(under, s).padding(horizontal = 8.dp, vertical = 10.dp), Arrangement.spacedBy(4.dp)) {
-                for (row in choices.chunked(across)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
+                for (row in choices.chunked(across)) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp), Alignment.Top) {
                     for (one in row) ActionTile(one.icon, if (one.label == sure) "Tap again" else one.label, one.danger) {
                         if (one.danger && sure != one.label) sure = one.label else { onClose(); one.act() }
                     }
@@ -402,7 +418,7 @@ private fun RowScope.ActionTile(icon: ImageVector, label: String, danger: Boolea
         Box(Modifier.size(44.dp).clip(CircleShape).background(if (danger) palette.danger.copy(alpha = 0.12f) else palette.fill), Alignment.Center) {
             Icon(icon, null, size = 20.dp, color = tint)
         }
-        Text(label, style = Type.caption, color = tint, maxLines = 1, align = TextAlign.Center)
+        Text(label, style = Type.caption, color = tint, maxLines = 2, align = TextAlign.Center)
     }
 }
 

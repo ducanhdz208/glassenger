@@ -13,9 +13,10 @@ import (
 // itself, so they are asked for: when somebody looks at them, and the requests a few times a day, so that the list can say how many.
 
 const (
-	asideRequests = "requests"
-	asideSpam     = "spam"
-	asideArchived = "archived"
+	asideRequests   = "requests"
+	asideSpam       = "spam"
+	asideArchived   = "archived"
+	asideRestricted = "restricted" // only shown: nothing that is known here lifts a restriction
 
 	requestsEvery = day / 4
 )
@@ -28,8 +29,17 @@ var asideKeys = map[string][]int64{asideRequests: {-28, -12}, asideSpam: {-2}, a
 
 type asideList struct{ key, group int64 }
 
-// FetchAside asks for a list, or with more for its next page. The chats arrive like any others, some of them a moment later.
+// FetchAside asks for a list that somebody is looking at, or with more for its next page. The chats arrive like any others, some of them a
+// moment later. Looking at the requests settles them: they are not counted as new any more.
 func (e *Engine) FetchAside(which string, more bool) error {
+	if which == asideRequests {
+		e.settle()
+		defer e.settle() // those that came with the answer are being looked at as well
+	}
+	return e.fetchAside(which, more)
+}
+
+func (e *Engine) fetchAside(which string, more bool) error {
 	client, _ := e.clients()
 	var tasks []socket.Task
 	for _, group := range []int64{1, 95} {
@@ -94,16 +104,63 @@ func (e *Engine) countRequests(ctx context.Context) {
 	if last := number(e.store.note("requests asked")); e.isAway() || time.Now().UnixMilli()-last < requestsEvery {
 		return
 	}
-	if e.FetchAside(asideRequests, false) == nil {
+	if e.fetchAside(asideRequests, false) == nil {
 		_ = e.store.setNote("requests asked", strconv.FormatInt(time.Now().UnixMilli(), 10))
 	}
 }
 
-// isRequest is true for a chat with somebody whom one has not let in yet. They must not learn that one has looked.
-func (s *archive) isRequest(chat int64) bool {
+// ---- How many ask to be let in ----
+
+// newRequests are those requests that the person has not seen in their list. Whom they have blocked does not count.
+func (s *archive) newRequests() (count int) {
+	rows, err := s.db.Query(`SELECT c.type FROM orbit_chats c LEFT JOIN orbit_people p ON p.id = c.id
+		WHERE c.folder = 'pending' AND c.activity > 0 AND c.knocked = 0 AND coalesce(p.blocked, 0) = 0 AND NOT ` + deleted)
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind table.ThreadType
+		if rows.Scan(&kind) == nil && isChat(kind) {
+			count++
+		}
+	}
+	return count
+}
+
+// Knocks is how many message requests are new. The listener hears "knocks" when that changes.
+func (e *Engine) Knocks() int { return e.store.newRequests() }
+
+func (e *Engine) knock() {
+	if count := int32(e.store.newRequests()); e.knocks.Swap(count) != count {
+		e.listener.Changed("knocks", "")
+	}
+}
+
+func (e *Engine) settle() {
+	e.writing.Lock()
+	_, err := e.store.db.Exec(`UPDATE orbit_chats SET knocked = 1 WHERE folder = 'pending' AND knocked = 0`)
+	e.writing.Unlock()
+	if err != nil {
+		e.log.Err(err).Msg("Could not note that the requests were seen")
+	}
+	e.knock()
+}
+
+// asideList is the list beside the chats that a chat lies in, see asideOf.
+func (s *archive) asideList(chat int64) string {
 	var folder string
 	_ = s.db.QueryRow(`SELECT folder FROM orbit_chats WHERE id = ?`, chat).Scan(&folder)
-	return asideOf(folder) == asideRequests || asideOf(folder) == asideSpam
+	return asideOf(folder)
+}
+
+// isRequest is true for a chat with somebody whom one has not let in yet, or has restricted. They must not learn that one has looked.
+func (s *archive) isRequest(chat int64) bool {
+	switch s.asideList(chat) {
+	case asideRequests, asideSpam, asideRestricted:
+		return true
+	}
+	return false
 }
 
 // Accept lets somebody in: the chat moves to the others.
@@ -121,7 +178,7 @@ func (e *Engine) Accept(chat string) error {
 
 // letIn accepts a request because it is being answered. If that fails the answer is tried all the same, and says itself how it went.
 func (e *Engine) letIn(chat int64) {
-	if e.store.isRequest(chat) {
+	if list := e.store.asideList(chat); list == asideRequests || list == asideSpam {
 		_ = e.Accept(strconv.FormatInt(chat, 10))
 	}
 }

@@ -20,6 +20,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import io.github.ducanhdz208.orbit.core.Cut
 import io.github.ducanhdz208.orbit.core.Squeeze
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -32,11 +33,12 @@ import java.io.File
 import kotlin.coroutines.resume
 
 /**
- * Makes a video smaller as [plan] says, with the chips of the phone for that, and writes it to [to] as an MP4 that every phone can play. The sound stays as it is, and [millis] is how long it is.
- * Null when it went well, otherwise what the log may hold. [onShare] hears how much of a hundred is done.
+ * Makes a video smaller as [plan] says, with the chips of the phone for that, and writes it to [to] as an MP4 that every phone can play. The sound
+ * stays as it is, and [millis] is how long what is kept of it is. [cut] leaves out its ends or its sound. Null when it went well, otherwise what
+ * the log may hold. [onShare] hears how much of a hundred is done. Cancelling stops it.
  */
 @OptIn(UnstableApi::class)
-suspend fun squeeze(context: Context, video: Uri, millis: Long, plan: Squeeze.Plan, to: File, onShare: (Int) -> Unit): String? = withContext(Dispatchers.Main) {
+suspend fun squeeze(context: Context, video: Uri, millis: Long, plan: Squeeze.Plan, to: File, cut: Cut? = null, onShare: (Int) -> Unit): String? = withContext(Dispatchers.Main) {
     coroutineScope {
         val transformer = Transformer.Builder(context).setVideoMimeType(MimeTypes.VIDEO_H264)
             .setEncoderFactory(DefaultEncoderFactory.Builder(context).setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(plan.bits).build()).build())
@@ -54,7 +56,9 @@ suspend fun squeeze(context: Context, video: Uri, millis: Long, plan: Squeeze.Pl
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) { if (done.isActive) done.resume("") }
                 override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) { if (done.isActive) done.resume(exportException.errorCodeName) }
             })
-            val item = EditedMediaItem.Builder(MediaItem.fromUri(video)).setEffects(Effects(emptyList(), listOf<Effect>(Presentation.createForShortSide(plan.short)))).build()
+            val piece = MediaItem.Builder().setUri(video)
+            if (cut != null) piece.setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs(cut.from).setEndPositionMs(cut.to).build())
+            val item = EditedMediaItem.Builder(piece.build()).setRemoveAudio(cut?.mute == true).setEffects(Effects(emptyList(), listOf<Effect>(Presentation.createForShortSide(plan.short)))).build()
             // Colours that only the phone that filmed them can show would look pale on others.
             val whole = Composition.Builder(EditedMediaItemSequence.Builder(item).build()).setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL).build()
             runCatching { transformer.start(whole, to.path) }.onFailure { if (done.isActive) done.resume(it.javaClass.simpleName) }

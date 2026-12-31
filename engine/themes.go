@@ -504,17 +504,11 @@ var _ socket.Task = (*themeTask)(nil)
 // themeTaskFor addresses a chat as Messenger wants it. Encrypted ones go by the key in Facebook's own list, and have a sync group of
 // their own, as those of communities have: a change that is sent to another one is turned down.
 func (e *Engine) themeTaskFor(chat, theme int64) (*themeTask, error) {
-	kind, key := e.store.chatType(chat)
-	task := &themeTask{ThreadKey: chat, ThemeFBID: theme, SyncGroup: 1}
-	switch {
-	case kind.IsWhatsApp():
-		if task.ThreadKey, task.SyncGroup = key, 95; key == 0 {
-			return nil, errors.New("Messenger has not told enough about this chat yet")
-		}
-	case inCommunity(kind):
-		task.SyncGroup = 104
+	key, group, err := e.placeQuietly(chat)
+	if err != nil {
+		return nil, err
 	}
-	return task, nil
+	return &themeTask{ThreadKey: key, ThemeFBID: theme, SyncGroup: group}, nil
 }
 
 // SetTheme gives a chat another theme. Everybody in it sees that, in Messenger as well. It is shown at once, and gone again if
@@ -524,9 +518,8 @@ func (e *Engine) SetTheme(chat, theme string) error {
 	if id == 0 || wanted == 0 {
 		return errors.New("Unknown theme")
 	}
-	client, _ := e.clients()
-	if client == nil {
-		return errors.New("Not connected")
+	if client, _ := e.clients(); client == nil && e.pretend == nil {
+		return errOffline
 	}
 	task, err := e.themeTaskFor(id, wanted)
 	if err != nil {
@@ -538,7 +531,7 @@ func (e *Engine) SetTheme(chat, theme string) error {
 	}
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
 	defer cancel()
-	answer, err := client.ExecuteTasks(ctx, task)
+	answer, err := e.execute(ctx, task)
 	if err != nil {
 		settle(false)
 		e.log.Err(err).Msg("Could not set a theme")

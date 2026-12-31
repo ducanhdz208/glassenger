@@ -38,8 +38,8 @@ import (
 	"go.mau.fi/mautrix-meta/pkg/messagix/types"
 )
 
-// Listener hears that something changed: "chats", "messages" (with the chat), "typing" and "quiet" (with the chat), "progress" (with the
-// chat, the message and how much of a hundred is done) or "state".
+// Listener hears that something changed: "chats", "messages" (with the chat), "typing" and "quiet" (with the chat and the person), "progress"
+// (with the chat, the message and how much of a hundred is done), "people", "themes", "knocks" or "state".
 // It is called from many threads and has to return quickly.
 type Listener interface {
 	Changed(what string, chat string)
@@ -115,9 +115,9 @@ type Engine struct {
 	unwatch    context.CancelFunc // ends the listening for who is there
 	present    map[int64]bool     // who was there at the last look, and when that was, see here.go
 	presentAt  time.Time
-	lookedAt   time.Time       // when it was last tried
-	unwelcome  bool            // Facebook refused to tell who is there
-	typists    map[int64]int64 // chat -> sender currently typing
+	lookedAt   time.Time                  // when it was last tried
+	unwelcome  bool                       // Facebook refused to tell who is there
+	typists    map[int64]map[int64]writer // chat -> who is typing there
 
 	saying    sync.Mutex              // whether somebody looks at the app, see appState
 	greeting  sync.Mutex              // the same on the encrypted line
@@ -143,13 +143,17 @@ type Engine struct {
 	cardsNoted atomic.Int32 // how many are in cards
 
 	discreet atomic.Bool // others do not learn what was read, see SetReceipts
+	indexed  atomic.Bool // the search has the words of every message, see search.go
+	knocks   atomic.Int32
 	toGo     *time.Timer // for the next message that disappears, see vanish
 	finds    sync.Map    // stickers and GIFs that were found lately
 
 	lookedInto sync.Map                                          // the encrypted groups whose people were asked for
 	reached    sync.Map                                          // how far the lists beside the chats were read, see requests.go
 	pretend    func(tasks []socket.Task) (*table.LSTable, error) // answers for Facebook in tests
-	makeLine   func() *whatsmeow.Client                          // makes the encrypted line in tests
+
+	pretendGroups groupLine                // answers about encrypted groups in tests
+	makeLine      func() *whatsmeow.Client // makes the encrypted line in tests
 
 	askNow  chan struct{} // for who is there, before it is time again
 	session int64         // the number by which Facebook knows the line for that
@@ -182,6 +186,10 @@ func Open(dir string, listener Listener) (*Engine, error) {
 	e.pictures = filepath.Join(dir, "pictures")
 	e.vanish()
 	go e.tidyPictures()
+	e.indexed.Store(s.note(indexNote) == "all")
+	if !e.indexed.Load() {
+		go e.guard("search index", func() { e.indexOld(context.Background(), 30*time.Millisecond) })
+	}
 	return e, nil
 }
 
@@ -404,6 +412,7 @@ func (e *Engine) take(news *table.LSTable) map[int64]bool {
 		e.listener.Changed("messages", strconv.FormatInt(chat, 10))
 	}
 	e.listener.Changed("chats", "")
+	e.knock()
 	// If the currently open chat bumped its activity (e.g. sent from another device) without delivering the message body yet, catch up automatically.
 	e.lock.Lock()
 	reading := e.reads
@@ -540,6 +549,7 @@ func (e *Engine) Forget() error {
 	e.devices = keys(e.store.db, e.log) // the old one remembers some of what it had read
 	e.unremember()
 	e.listener.Changed("chats", "")
+	e.knock()
 	return err
 }
 

@@ -420,7 +420,9 @@ func (e *Engine) People() (string, error) {
 		if f.Me {
 			f.Usual = usual
 		}
-		if e.present[id] {
+		if e.hidden {
+			f.Seen = 0
+		} else if e.present[id] {
 			f.Seen = e.presentAt.UnixMilli() + here
 		}
 		list = append(list, f)

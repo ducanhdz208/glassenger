@@ -75,13 +75,28 @@ object Mentions {
         return updated to (active.start + inserted.length)
     }
 
-    /** Retains only picked mentions still present in [text]. */
-    fun collect(text: String, picked: List<Mention>): List<Mention> {
-        if (picked.isEmpty()) return emptyList()
-        val seen = HashSet<String>()
-        return picked.filter { m ->
-            val token = if (m.everyone) "@everyone" else "@${m.name}"
-            token in text && seen.add("${m.everyone}:${m.id}:${m.name}")
+    /**
+     * Where the named people stand in [text], each time they do. A longer name goes before a shorter one that it begins with. Of two
+     * people of the same name the first one named is the first one meant.
+     */
+    fun where(text: String, mentions: List<Mention>): List<Pair<IntRange, Mention>> {
+        if (mentions.isEmpty() || '@' !in text) return emptyList()
+        val named = mentions.filter { it.everyone || it.name.isNotBlank() }.groupBy { if (it.everyone) "@everyone" else "@${it.name}" }
+        val found = ArrayList<Pair<IntRange, Mention>>()
+        for (token in named.keys.sortedByDescending { it.length }) {
+            val whom = named.getValue(token)
+            var at = text.indexOf(token)
+            var time = 0
+            while (at >= 0) {
+                val end = at + token.length
+                val alone = (at == 0 || !Character.isLetterOrDigit(text.codePointBefore(at))) && (end == text.length || !Character.isLetterOrDigit(text.codePointAt(end)))
+                if (alone && found.none { at <= it.first.last && end > it.first.first }) found += (at until end) to whom[minOf(time++, whom.lastIndex)]
+                at = text.indexOf(token, at + 1)
+            }
         }
+        return found.sortedBy { it.first.first }
     }
+
+    /** One of the picked for every time their name stands in [text], in the order in which they stand there: the engine goes by that. */
+    fun collect(text: String, picked: List<Mention>): List<Mention> = where(text, picked).map { it.second }
 }

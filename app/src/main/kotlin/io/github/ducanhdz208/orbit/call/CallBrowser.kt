@@ -247,6 +247,17 @@ class CallBrowser private constructor(
     override fun edges(top: Int, bottom: Int) = run("window.orbitVideo&&orbitVideo.edges($top,$bottom)")
     override fun tap(what: CallPage.Tap) = run(CallPage.tap(what))
 
+    private var deaf = false
+    override fun deafen(on: Boolean) {
+        deaf = on
+        for (window in listOfNotNull(call, rang, ear, leaving)) hush(window)
+    }
+
+    /** By the browser, so that the page knows nothing of it. A browser that can't do this goes on playing. */
+    private fun hush(window: WebView) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) WebViewCompat.setAudioMuted(window, deaf)
+    }
+
     override fun part(part: Float) {
         this.part = part
         run("window.orbitVideo&&orbitVideo.part($part)")
@@ -598,6 +609,7 @@ class CallBrowser private constructor(
 
     private fun put(window: WebView) {
         (window.parent as? ViewGroup)?.removeView(window)
+        if (deaf) hush(window)
         val under = place
         if (under != null) return under.addView(window, if (window === rang) 0 else -1, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val screen = context.resources.displayMetrics // a page without a size is slowed down

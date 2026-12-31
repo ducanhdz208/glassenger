@@ -2,6 +2,8 @@ package io.github.ducanhdz208.orbit
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.format.DateFormat
+import io.github.ducanhdz208.orbit.core.Talk
 import android.widget.Toast
 import io.github.ducanhdz208.orbit.share.Incoming
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -47,6 +49,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The setting can be changed while the app is away.
+        Talk.hours12 = !DateFormat.is24HourFormat(this)
         orbit.lock.done()
         Frames.watch(this)
     }

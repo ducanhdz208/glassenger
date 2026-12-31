@@ -37,6 +37,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -70,6 +71,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -117,7 +119,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -131,14 +137,21 @@ import io.github.ducanhdz208.orbit.core.Lens
 import io.github.ducanhdz208.orbit.core.Shape
 import io.github.ducanhdz208.orbit.core.Dot
 import io.github.ducanhdz208.orbit.core.Turn
+import io.github.ducanhdz208.orbit.core.Tilt
+import io.github.ducanhdz208.orbit.core.coverScale
 import io.github.ducanhdz208.orbit.core.dragged
 import io.github.ducanhdz208.orbit.core.handleAt
 import io.github.ducanhdz208.orbit.core.shaped
 import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.media.Choices
+import io.github.ducanhdz208.orbit.ui.media.VideoCut
+import io.github.ducanhdz208.orbit.ui.media.isVideo
+import io.github.ducanhdz208.orbit.ui.media.mimeOf
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Text
 import io.github.ducanhdz208.orbit.ui.parts.Clock
+import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import io.github.ducanhdz208.orbit.ui.theme.plainPalette
 import kotlinx.coroutines.CoroutineStart
@@ -171,26 +184,22 @@ private val originals = HashMap<Uri, Uri>()
 /** What was chosen from the phone, if this is an edited copy of it: the photos of the phone still show that one as chosen. */
 internal fun originalOf(one: Uri): Uri = originals[one] ?: one
 
-private fun moves(context: Context, one: Uri): Boolean {
-    val kind = context.contentResolver.getType(one) ?: one.lastPathSegment.orEmpty().substringAfterLast('.').lowercase()
-    return kind.endsWith("gif") || kind.startsWith("video")
-}
-
-/** Over a chosen photo: a tap anywhere opens the editor, and a small pen says so. */
+/** Over a chosen photo: a tap anywhere opens the editor, and a small pen says so. A video can be cut there, a GIF stays as it is. */
 @Composable
 internal fun PhotoEditButton(photo: Uri) {
     val editing = LocalPhotoEditing.current ?: return
     val context = LocalContext.current
-    if (remember(photo) { moves(context, photo) }) return
+    if (remember(photo) { mimeOf(context, photo) == "image/gif" }) return
+    val video = remember(photo) { isVideo(context, photo) }
     Box(
         Modifier.size(84.dp).onGloballyPositioned {
             val at = it.positionInWindow()
             val size = it.size.toSize()
             editing.places[photo] = Frame(at.x, at.y, at.x + size.width, at.y + size.height)
-        }.clickable(null, null, role = Role.Button) { editing.open(photo) }.semantics { contentDescription = "Edit this photo" },
+        }.clickable(null, null, role = Role.Button) { editing.open(photo) }.semantics { contentDescription = if (video) "Cut or mute this video" else "Edit this photo" },
         Alignment.BottomStart,
     ) {
-        Box(Modifier.padding(5.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), Alignment.Center) { Icon(Icons.Pen, null, size = 13.dp, color = Color.White) }
+        Box(Modifier.padding(5.dp).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), Alignment.Center) { Icon(if (video) Icons.Crop else Icons.Pen, null, size = 13.dp, color = Color.White) }
     }
 }
 
@@ -198,6 +207,8 @@ internal fun PhotoEditButton(photo: Uri) {
 @Composable
 fun PhotoEditorOver(editing: PhotoEditing, chosen: SnapshotStateList<Uri>, pickEmoji: ((onPicked: (String) -> Unit) -> Unit)? = null) {
     val photo = editing.photo ?: return
+    val context = LocalContext.current
+    if (remember(photo) { isVideo(context, photo) }) return key(photo) { VideoCut(photo, editing::close) }
     key(photo) {
         val made = remember { arrayOfNulls<Uri>(1) }
         PhotoEditor(
@@ -205,6 +216,8 @@ fun PhotoEditorOver(editing: PhotoEditing, chosen: SnapshotStateList<Uri>, pickE
             from = { made[0]?.let(editing.places::get) ?: editing.places[photo] },
             onDone = { new ->
                 originals[new] = originalOf(photo)
+                // What was to be looked at one time stays that.
+                if (Choices.once.remove(photo)) Choices.once += new
                 made[0] = new
                 val at = chosen.indexOf(photo)
                 if (at >= 0) chosen[at] = new
@@ -242,15 +255,13 @@ fun PhotoEditor(photo: Uri, from: () -> Frame?, onDone: (Uri) -> Unit, onClose: 
     }
 }
 
-private enum class Tool { CROP, DRAW }
+private enum class Tool { CROP, DRAW, FILTER }
 
 private val COLOURS = listOf(
     "White" to 0xFFFFFFFF, "Black" to 0xFF000000, "Red" to 0xFFFF3B30, "Orange" to 0xFFFF9500, "Yellow" to 0xFFFFD60A,
     "Green" to 0xFF30D158, "Blue" to 0xFF0A84FF, "Purple" to 0xFFBF5AF2, "Pink" to 0xFFFF375F,
 ).map { (name, colour) -> name to Color(colour).toArgb() }
 private val WIDTHS = listOf(4, 8, 14, 24) // dp on the screen, the marker twice as wide
-private val EMOJI = listOf("😀", "😂", "🤣", "😍", "🥰", "😘", "😎", "🤔", "😭", "😡", "🥳", "😴", "👍", "👎", "👏", "🙏", "💪", "❤️", "🔥", "✨", "🎉", "⭐", "🌈", "🐶")
-
 private const val TEXT_DP = 30
 private const val EMOJI_DP = 64
 
@@ -261,24 +272,37 @@ private class Studio(val width: Float, val height: Float) {
     var edit by mutableStateOf(first)
         private set
     private var earlier by mutableStateOf(emptyList<Edit>())
+    private var later by mutableStateOf(emptyList<Edit>()) // what a step back has left, until something else is done
     var tool by mutableStateOf<Tool?>(null)
     var colour by mutableIntStateOf(COLOURS[2].second)
     var thickness by mutableIntStateOf(1)
     var marker by mutableStateOf(false)
+    var mosaic by mutableStateOf(false)
 
     // A shape that was chosen and cuts nothing off is no change.
-    val changed get() = edit.turn != first.turn || edit.marks != first.marks || !same(edit.crop, first.crop)
+    val changed get() = edit.turn != first.turn || edit.marks != first.marks || !same(edit.crop, first.crop) || edit.tilt != 0f || edit.tone != Tone.ORIGINAL
     val previous get() = earlier.lastOrNull()
+    val following get() = later.lastOrNull()
 
     fun push(next: Edit) {
         if (next == edit) return
         earlier = earlier + edit
+        later = emptyList()
         edit = next
     }
 
     fun back() {
-        edit = earlier.lastOrNull() ?: return
+        val to = earlier.lastOrNull() ?: return
+        later = later + edit
         earlier = earlier.dropLast(1)
+        edit = to
+    }
+
+    fun forth() {
+        val to = later.lastOrNull() ?: return
+        earlier = earlier + edit
+        later = later.dropLast(1)
+        edit = to
     }
 
     fun cropSeen(of: Edit = edit) = of.turn.seen(of.crop, width, height)
@@ -303,7 +327,10 @@ private fun between(a: Frame, b: Frame, share: Float) = Frame(
 private fun Offset.toDot() = Dot(x, y)
 
 /** The line under the finger before it is a mark. */
-private class Live(val trail: Trail, val colour: Int, val width: Float, val marker: Boolean)
+private class Live(val trail: Trail, val colour: Int, val width: Float, val marker: Boolean, val mosaic: Boolean)
+
+/** How a frame on the screen shows a picture that is straightened by [degrees]. */
+private fun tiltOf(window: Frame, degrees: Float) = Tilt(degrees, coverScale(degrees, window.width, window.height), window.center)
 
 @Composable
 private fun BoxScope.Desk(
@@ -335,7 +362,7 @@ private fun BoxScope.Desk(
             val lies = wide > high
             val side = (if (lies) 124 else 8).dp.toPx()
             val top = edges.getTop(this) + (if (lies) 8 else 68).dp.toPx()
-            val bottom = high - edges.getBottom(this) - (TOOLS + if (tool != null) OPTIONS else 8).dp.toPx()
+            val bottom = high - edges.getBottom(this) - (TOOLS + if (tool == null) 8 else if (tool == Tool.CROP && !lies) CROP_OPTIONS else OPTIONS).dp.toPx()
             Frame(edges.getLeft(this, layout) + side, top, wide - edges.getRight(this, layout) - side, max(bottom, top + 100f))
         }
     }
@@ -381,7 +408,16 @@ private fun BoxScope.Desk(
 
     val cropness = animateFloatAsState(if (studio.tool == Tool.CROP) 1f else 0f, spring(1f, 400f), label = "cropness")
     val cropShows by remember { derivedStateOf { cropness.value > 0f } }
-    val grid by animateFloatAsState(if (touching && studio.tool == Tool.CROP) 1f else 0f, spring(1f, 500f), label = "grid")
+    // While the dial is drawn, and while a handle is: then the photo must not move under the finger.
+    var dialled by remember { mutableStateOf<Float?>(null) }
+    var frozen by remember { mutableStateOf<Tilt?>(null) }
+    fun lay(window: Frame) = frozen ?: tiltOf(window, dialled ?: studio.edit.tilt)
+    val grid by animateFloatAsState(if ((touching || dialled != null) && studio.tool == Tool.CROP) 1f else 0f, spring(1f, 500f), label = "grid")
+    // Made once, when somebody first wants to hide something.
+    fun blocks(tone: Tone) {
+        val paint = ink.mosaic ?: mosaicOf(opened.bitmap, NativeRect(0f, 0f, studio.width, studio.height), studio.width, studio.height).also { ink.mosaic = it }
+        paint.colorFilter = tone.filter()
+    }
 
     var live by remember { mutableStateOf<Live?>(null) }
     var liveTick by remember { mutableIntStateOf(0) }
@@ -417,6 +453,10 @@ private fun BoxScope.Desk(
     fun undo() {
         val earlier = studio.previous ?: return
         change(earlier) { studio.back() }
+    }
+    fun redo() {
+        val next = studio.following ?: return
+        change(next) { studio.forth() }
     }
 
     fun done() {
@@ -505,9 +545,11 @@ private fun BoxScope.Desk(
                         if (!window.value.holds(down.position.toDot())) return@awaitEachGesture
                         val edit = studio.edit
                         val to = lens.value
-                        fun onPhoto(at: Offset) = edit.turn.photo(to.seen(at.toDot()), studio.width, studio.height)
-                        val dp = WIDTHS[studio.thickness] * if (studio.marker) 2 else 1
-                        val line = Live(Trail(onPhoto(down.position)), studio.colour, dp.dp.toPx() / to.scale, studio.marker)
+                        val lies = lay(window.value)
+                        fun onPhoto(at: Offset) = edit.turn.photo(to.seen(lies.under(at.toDot())), studio.width, studio.height)
+                        val dp = WIDTHS[studio.thickness] * if (studio.mosaic) 3 else if (studio.marker) 2 else 1
+                        if (studio.mosaic) blocks(edit.tone)
+                        val line = Live(Trail(onPhoto(down.position)), studio.colour, dp.dp.toPx() / to.scale / lies.scale, studio.marker, studio.mosaic)
                         var last = down.position
                         live = line
                         liveTick++
@@ -522,7 +564,7 @@ private fun BoxScope.Desk(
                             liveTick++
                         }
                         live = null
-                        if (kept) studio.push(studio.edit.copy(marks = studio.edit.marks + Stroke(line.trail.points.toList(), line.colour, line.width, line.marker)))
+                        if (kept) studio.push(studio.edit.copy(marks = studio.edit.marks + Stroke(line.trail.points.toList(), line.colour, line.width, line.marker, line.mosaic)))
                     }
                     Tool.CROP -> {
                         val edit = studio.edit
@@ -533,6 +575,8 @@ private fun BoxScope.Desk(
                         var to = began
                         var frame = start
                         var moved = false
+                        val lies = tiltOf(start, edit.tilt)
+                        frozen = lies.takeIf { handle != null }
                         touching = true
                         scope.launch(start = CoroutineStart.UNDISPATCHED) { lens.snapTo(began) }
                         scope.launch(start = CoroutineStart.UNDISPATCHED) { window.snapTo(start) }
@@ -560,7 +604,8 @@ private fun BoxScope.Desk(
                                     if (pan != Offset.Zero || zoom != 1f) {
                                         moved = true
                                         val about = event.calculateCentroid(useCurrent = false)
-                                        to = to.moved(about.toDot(), zoom, pan.x, pan.y).filling(start, whole.width, whole.height, min(start.width, start.height) / 32)
+                                        val way = lies.undone(pan.toDot())
+                                        to = to.moved(lies.under(about.toDot()), zoom, way.x, way.y).filling(start, whole.width, whole.height, min(start.width, start.height) / 32)
                                         val now = to
                                         scope.launch(start = CoroutineStart.UNDISPATCHED) { lens.snapTo(now) }
                                         event.changes.forEach { it.consume() }
@@ -568,17 +613,25 @@ private fun BoxScope.Desk(
                                 }
                             }
                         } finally {
+                            // A frame of another shape straightens a little differently. The photo stays where it is seen all the same.
+                            if (handle != null && moved) {
+                                val kept = lies.moved(to, frame.center, tiltOf(frame, edit.tilt).scale)
+                                to = kept
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) { lens.snapTo(kept) }
+                            }
+                            frozen = null
                             val crop = studio.cropped(to.seen(frame))
                             if (moved && !studio.same(crop, edit.crop)) studio.push(studio.edit.copy(crop = crop))
                             touching = false
                             settle++
                         }
                     }
-                    null -> {
+                    null, Tool.FILTER -> {
                         val edit = studio.edit
                         val to = lens.value
+                        val lies = lay(window.value)
                         fun find(at: Offset) = if (!window.value.holds(at.toDot())) null else edit.marks.asReversed().filterIsInstance<Label>()
-                            .firstOrNull { ink.hits(it, at.toDot(), edit.turn, to, studio.width, studio.height, 48.dp.toPx()) }
+                            .firstOrNull { ink.hits(it, lies.under(at.toDot()), edit.turn, to, studio.width, studio.height, 48.dp.toPx()) }
                         var taken = find(down.position)
                         var now = taken
                         var moved = false
@@ -606,7 +659,7 @@ private fun BoxScope.Desk(
                             if (moved) {
                                 val middle = to.screen(edit.turn.seen(label.at, studio.width, studio.height))
                                 // What was held back until it was sure to be a drag comes along now.
-                                val by = if (held == null) travelled else pan
+                                val by = lies.undone((if (held == null) travelled else pan).toDot())
                                 val next = label.copy(
                                     at = edit.turn.photo(to.seen(Dot(middle.x + by.x, middle.y + by.y)), studio.width, studio.height),
                                     size = (label.size * zoom).coerceIn(12.dp.toPx() / to.scale, 600.dp.toPx() / to.scale),
@@ -672,10 +725,13 @@ private fun BoxScope.Desk(
                 clip.addRoundRect(frame.left, frame.top, frame.right, frame.bottom, round, round, NativePath.Direction.CW)
                 native.clipPath(clip)
             }
+            straighten(native, lay(frame))
             native.save()
             ink.onPhoto(native, edit.turn, to, studio.width, studio.height)
+            paint.colorFilter = edit.tone.filter()
             native.drawBitmap(opened.bitmap, null, NativeRect(0f, 0f, studio.width, studio.height), paint)
             native.restore()
+            if (edit.marks.any { it is Stroke && it.mosaic }) blocks(edit.tone)
             for (mark in edit.marks) if (mark !is Label || mark.id != hidden) ink.draw(native, mark, edit.turn, to, studio.width, studio.height)
             native.restore()
         }
@@ -697,9 +753,10 @@ private fun BoxScope.Desk(
             val native = canvas.nativeCanvas
             native.save()
             native.clipRect(frame.left, frame.top, frame.right, frame.bottom)
+            straighten(native, lay(frame))
             ink.onPhoto(native, studio.edit.turn, to, studio.width, studio.height)
             val points = line.trail.points
-            if (points.size == 1) ink.dot(native, points[0], line.colour, line.width, line.marker) else ink.line(native, line.trail.line(), line.colour, line.width, line.marker)
+            if (points.size == 1) ink.dot(native, points[0], line.colour, line.width, line.marker, line.mosaic) else ink.line(native, line.trail.line(), line.colour, line.width, line.marker, line.mosaic)
             native.restore()
         }
     }
@@ -732,7 +789,13 @@ private fun BoxScope.Desk(
     ) {
         val label = held ?: gone ?: return@Canvas
         val to = lens.value
-        drawIntoCanvas { ink.draw(it.nativeCanvas, label, studio.edit.turn, to, studio.width, studio.height) }
+        drawIntoCanvas {
+            val native = it.nativeCanvas
+            native.save()
+            straighten(native, lay(window.value))
+            ink.draw(native, label, studio.edit.turn, to, studio.width, studio.height)
+            native.restore()
+        }
     }
 
     if (cropShows) Canvas(turning) { cropFrame(placed().second, cropness.value * hero.value.coerceIn(0f, 1f), grid) }
@@ -751,6 +814,9 @@ private fun BoxScope.Desk(
         val can = studio.previous != null
         val there by animateFloatAsState(if (can) 1f else 0.35f, label = "undo")
         Key("Undo", { if (!saving && !closing) undo() }, Modifier.graphicsLayer { alpha = there }, enabled = can) { Icon(Icons.Undo, null, size = 21.dp, color = Color.White) }
+        val again = studio.following != null
+        val back by animateFloatAsState(if (again) 1f else 0.35f, label = "redo")
+        Key("Redo", { if (!saving && !closing) redo() }, Modifier.graphicsLayer { alpha = back }, enabled = again) { Icon(Icons.Undo, null, Modifier.graphicsLayer { scaleX = -1f }, size = 21.dp, color = Color.White) }
         Box(Modifier.weight(1f))
         Box(
             Modifier.heightIn(min = 44.dp).widthIn(min = 84.dp).clip(CircleShape).background(accent.accentBrush)
@@ -772,14 +838,20 @@ private fun BoxScope.Desk(
             label = "options",
         ) { tool ->
             when (tool) {
-                Tool.CROP -> CropOptions(studio, ::push)
+                Tool.CROP -> CropOptions(studio, wide > high, ::push) { dialled = it }
                 Tool.DRAW -> DrawOptions(studio)
+                Tool.FILTER -> Column(Modifier.fillMaxWidth().height(OPTIONS.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
+                        for (tone in Tone.entries) Chip(tone.label, studio.edit.tone == tone, "Filter ${tone.label}") { studio.push(studio.edit.copy(tone = tone)) }
+                    }
+                }
                 null -> Box(Modifier.fillMaxWidth())
             }
         }
-        Row(Modifier.height(TOOLS.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Row(Modifier.height(TOOLS.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             Way("Crop", Icons.Crop, studio.tool == Tool.CROP) { studio.tool = if (studio.tool == Tool.CROP) null else Tool.CROP }
             Way("Draw", Icons.Pen, studio.tool == Tool.DRAW) { studio.tool = if (studio.tool == Tool.DRAW) null else Tool.DRAW }
+            Way("Filter", Icons.Flash, studio.tool == Tool.FILTER) { studio.tool = if (studio.tool == Tool.FILTER) null else Tool.FILTER }
             Way("Text", Icons.Letters, false) { write() }
             Way("Emoji", Icons.Smile, picking) { emoji() }
         }
@@ -789,18 +861,16 @@ private fun BoxScope.Desk(
         picking, Modifier.align(Alignment.BottomCenter),
         enter = fadeIn(tween(140)) + slideInVertically(spring(0.86f, 420f)) { it }, exit = fadeOut(tween(160)) + slideOutVertically(spring(1f, 600f)) { it },
     ) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Color(0xFF1C1C1E)).pointerInput(Unit) { detectTapGestures {} }
-                .navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp),
-        ) {
-            for (row in EMOJI.chunked(6)) Row(Modifier.fillMaxWidth()) {
-                for (one in row) Box(
-                    Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button) {
-                        picking = false
-                        studio.push(studio.edit.copy(marks = studio.edit.marks + fresh(one, true, EMOJI_DP)))
-                    }.semantics { contentDescription = "Add $one" },
-                    Alignment.Center,
-                ) { Text(one, style = Type.title.copy(fontSize = 30.sp, lineHeight = 38.sp)) }
+        // All of them, on the dark of the editor in every look.
+        CompositionLocalProvider(LocalPalette provides accent) {
+            Box(
+                Modifier.fillMaxWidth().height(with(density) { (high * 0.55f).toDp() }).clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Color(0xFF1C1C1E))
+                    .pointerInput(Unit) { detectTapGestures {} }.imePadding().navigationBarsPadding(),
+            ) {
+                EmojiPicker("", Modifier.fillMaxSize().padding(top = 8.dp)) { one ->
+                    picking = false
+                    studio.push(studio.edit.copy(marks = studio.edit.marks + fresh(one, true, EMOJI_DP)))
+                }
             }
         }
     }
@@ -834,6 +904,8 @@ private fun BoxScope.Desk(
 
 private const val TOOLS = 72
 private const val OPTIONS = 112
+private const val CROP_OPTIONS = 164
+private const val MOST_TILT = 45f
 
 /** Waits for one finger until it is lifted. False if the gesture was taken away, by the system for one. */
 private suspend fun AwaitPointerEventScope.follow(down: PointerInputChange, move: (PointerInputChange) -> Unit): Boolean {
@@ -899,7 +971,7 @@ private fun Way(name: String, icon: ImageVector, on: Boolean, onClick: () -> Uni
     val fill by animateColorAsState(if (on) Color.White else Color.Transparent, spring(1f, 600f), label = "way")
     val ink by animateColorAsState(if (on) Color.Black else Color.White, spring(1f, 600f), label = "wayInk")
     Column(
-        Modifier.width(72.dp).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = name; selected = on }.padding(vertical = 5.dp),
+        Modifier.width(66.dp).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = name; selected = on }.padding(vertical = 5.dp),
         Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(52.dp, 34.dp).clip(CircleShape).background(fill), Alignment.Center) { Icon(icon, null, size = 22.dp, color = ink) }
@@ -925,35 +997,92 @@ private fun Chip(name: String, on: Boolean, label: String, onClick: () -> Unit) 
 }
 
 @Composable
-private fun CropOptions(studio: Studio, push: (Edit) -> Unit) = Column(Modifier.fillMaxWidth().height(OPTIONS.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-    val edit = studio.edit
-    val whole = studio.wholeSeen()
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp)) {
-        for (shape in Shape.entries) {
-            val on = edit.shape == shape
-            // Upright to begin with where what is there is upright.
-            val turned = if (on) edit.tall else (shape == Shape.FOUR_THREE || shape == Shape.WIDE) && studio.cropSeen().let { it.height > it.width }
-            val name = when (shape) {
-                Shape.FREE -> "Free"
-                Shape.ORIGINAL -> "Original"
-                Shape.SQUARE -> "1:1"
-                Shape.FOUR_THREE -> if (turned) "3:4" else "4:3"
-                Shape.WIDE -> if (turned) "9:16" else "16:9"
-            }
-            Chip(name, on, "Shape $name") {
-                val tall = if (on) !edit.tall else turned
-                val ratio = shape.ratio(tall, whole.width, whole.height)
-                val crop = if (ratio == null) edit.crop else studio.cropped(studio.cropSeen().shaped(ratio, whole))
-                push(edit.copy(shape = shape, tall = tall && shape != Shape.FREE && shape != Shape.SQUARE, crop = crop))
+private fun CropOptions(studio: Studio, lies: Boolean, push: (Edit) -> Unit, onDial: (Float?) -> Unit) =
+    Column(Modifier.fillMaxWidth().height((if (lies) OPTIONS else CROP_OPTIONS).dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        val edit = studio.edit
+        val whole = studio.wholeSeen()
+        val shapes: @Composable () -> Unit = {
+            for (shape in Shape.entries) {
+                val on = edit.shape == shape
+                // Upright to begin with where what is there is upright.
+                val turned = if (on) edit.tall else (shape == Shape.FOUR_THREE || shape == Shape.WIDE) && studio.cropSeen().let { it.height > it.width }
+                val name = when (shape) {
+                    Shape.FREE -> "Free"
+                    Shape.ORIGINAL -> "Original"
+                    Shape.SQUARE -> "1:1"
+                    Shape.FOUR_THREE -> if (turned) "3:4" else "4:3"
+                    Shape.WIDE -> if (turned) "9:16" else "16:9"
+                }
+                Chip(name, on, "Shape $name") {
+                    val tall = if (on) !edit.tall else turned
+                    val ratio = shape.ratio(tall, whole.width, whole.height)
+                    val crop = if (ratio == null) edit.crop else studio.cropped(studio.cropSeen().shaped(ratio, whole))
+                    push(edit.copy(shape = shape, tall = tall && shape != Shape.FREE && shape != Shape.SQUARE, crop = crop))
+                }
             }
         }
+        val keys: @Composable () -> Unit = {
+            // The shape of the crop turns with the photo.
+            fun turned(to: (Turn) -> Turn) = push(studio.edit.let { it.copy(turn = to(it.turn), tall = it.shape != Shape.FREE && it.shape != Shape.SQUARE && it.shape != Shape.ORIGINAL && !it.tall) })
+            Key("Turn left", { turned { it.turnedLeft() } }) { Icon(Icons.Turn, null, size = 22.dp, color = Color.White) }
+            // A mirror turns a tilt the other way round.
+            Key("Mirror", { push(studio.edit.let { it.copy(turn = it.turn.flipped(), tilt = -it.tilt) }) }) { Icon(Icons.Mirror, null, size = 22.dp, color = Color.White) }
+            Key("Turn right", { turned { it.turnedRight() } }) { Icon(Icons.Turn, null, Modifier.graphicsLayer { scaleX = -1f }, size = 22.dp, color = Color.White) }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            shapes()
+            if (lies) keys()
+        }
+        Dial(edit.tilt, onDial) { push(studio.edit.copy(tilt = it)) }
+        if (!lies) Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(28.dp)) { keys() }
     }
-    Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(28.dp)) {
-        // The shape of the crop turns with the photo.
-        Key("Turn left", { push(studio.edit.let { it.copy(turn = it.turn.turnedLeft(), tall = it.shape != Shape.FREE && it.shape != Shape.SQUARE && it.shape != Shape.ORIGINAL && !it.tall) }) }) {
-            Icon(Icons.Turn, null, size = 22.dp, color = Color.White)
+
+/** Straightens by a few degrees: the finger draws the scale past the middle. [onMove] hears it on the way, and [onDone] where it was left. */
+@Composable
+private fun Dial(tilt: Float, onMove: (Float?) -> Unit, onDone: (Float) -> Unit) {
+    var drawn by remember { mutableStateOf<Float?>(null) }
+    val now = drawn ?: tilt
+    val shown by rememberUpdatedState(tilt)
+    val done by rememberUpdatedState(onDone)
+    val move by rememberUpdatedState(onMove)
+    val words = "${now.roundToInt()}°"
+    Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(words, style = Type.caption.copy(fontFeatureSettings = "tnum"), color = if (now == 0f) Color.White.copy(alpha = 0.6f) else Color(0xFFFFD60A), maxLines = 1)
+        Canvas(
+            Modifier.fillMaxWidth().height(36.dp)
+                .semantics {
+                    contentDescription = "Straighten"
+                    stateDescription = words
+                    progressBarRangeInfo = ProgressBarRangeInfo(shown, -MOST_TILT..MOST_TILT)
+                    setProgress { done(it.coerceIn(-MOST_TILT, MOST_TILT)); true }
+                }
+                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { done(0f) }) }
+                .pointerInput(Unit) {
+                    var at = 0f
+                    fun resting() = if (abs(at) < 0.8f) 0f else at // straight is easy to find
+                    fun over() {
+                        done(resting())
+                        drawn = null
+                        move(null)
+                    }
+                    detectHorizontalDragGestures(onDragStart = { at = shown }, onDragEnd = { over() }, onDragCancel = { over() }) { change, by ->
+                        change.consume()
+                        at = (at - by / 6.dp.toPx()).coerceIn(-MOST_TILT, MOST_TILT)
+                        drawn = resting()
+                        move(resting())
+                    }
+                },
+        ) {
+            val step = 6.dp.toPx()
+            for (mark in -45..45 step 3) {
+                val x = center.x + (mark - now) * step
+                if (x < 0 || x > size.width) continue
+                val long = if (mark % 15 == 0) 14.dp.toPx() else 8.dp.toPx()
+                val faded = 1f - abs(x - center.x) / center.x
+                drawLine(Color.White.copy(alpha = (0.15f + 0.6f * faded).coerceIn(0f, 1f)), Offset(x, center.y - long / 2), Offset(x, center.y + long / 2), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+            drawLine(Color(0xFFFFD60A), Offset(center.x, center.y - 10.dp.toPx()), Offset(center.x, center.y + 10.dp.toPx()), 2.5.dp.toPx(), StrokeCap.Round)
         }
-        Key("Mirror", { push(studio.edit.let { it.copy(turn = it.turn.flipped()) }) }) { Icon(Icons.Mirror, null, size = 22.dp, color = Color.White) }
     }
 }
 
@@ -961,8 +1090,9 @@ private fun CropOptions(studio: Studio, push: (Edit) -> Unit) = Column(Modifier.
 private fun DrawOptions(studio: Studio) = Column(Modifier.fillMaxWidth().height(OPTIONS.dp), Arrangement.Center, Alignment.CenterHorizontally) {
     Colours(studio.colour) { studio.colour = it }
     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Kind("Pen", Icons.Pen, !studio.marker) { studio.marker = false }
-        Kind("Marker", Icons.Marker, studio.marker) { studio.marker = true }
+        Kind("Pen", Icons.Pen, !studio.marker && !studio.mosaic) { studio.marker = false; studio.mosaic = false }
+        Kind("Marker", Icons.Marker, studio.marker) { studio.marker = true; studio.mosaic = false }
+        Kind("Pixelate", Icons.Mosaic, studio.mosaic) { studio.mosaic = true; studio.marker = false }
         Box(Modifier.padding(horizontal = 14.dp).size(1.dp, 24.dp).background(Color.White.copy(alpha = 0.25f)))
         for ((index, width) in WIDTHS.withIndex()) {
             val on = studio.thickness == index

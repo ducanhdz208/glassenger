@@ -18,6 +18,7 @@ import io.github.ducanhdz208.orbit.core.Phone
 object Channels {
     const val MESSAGES = "messages2"
     const val CONNECTION = "connection"
+    const val MISSED = "missed calls"
 
     /** Up to 1.2.0. It had no vibration, and the sound was left to the phone. */
     private const val BEFORE = "messages"
@@ -33,12 +34,53 @@ object Channels {
         if (system.getNotificationChannel(MESSAGES) == null) system.createNotificationChannel(messages(before))
         if (before != null) system.deleteNotificationChannel(BEFORE)
         system.createNotificationChannel(
+            NotificationChannel(MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Calls that did not ring here. They make no sound."
+                setSound(null, null)
+                enableVibration(false)
+            },
+        )
+        system.createNotificationChannel(
             NotificationChannel(CONNECTION, "Connection", NotificationManager.IMPORTANCE_MIN).apply {
                 description = "Android shows this while Orbit waits for messages. It can be hidden here."
                 setShowBadge(false)
             },
         )
     }
+
+    /**
+     * A category for one conversation alone, which begins as that of all messages is. Android uses it by itself for whatever carries the
+     * shortcut [conversation], and there the person can give it a sound and a vibration of its own.
+     */
+    fun conversation(context: Context, conversation: String, name: String) {
+        val system = context.getSystemService(NotificationManager::class.java)
+        if (system.getNotificationChannel(MESSAGES, conversation)?.conversationId == conversation) return
+        val common = system.getNotificationChannel(MESSAGES) ?: return
+        system.createNotificationChannel(
+            NotificationChannel("$MESSAGES/$conversation", name, common.importance).apply {
+                setSound(common.sound, common.audioAttributes)
+                enableVibration(common.shouldVibrate())
+                vibrationPattern = common.vibrationPattern
+                enableLights(common.shouldShowLights())
+                setShowBadge(common.canShowBadge())
+                lockscreenVisibility = common.lockscreenVisibility
+                setConversationId(MESSAGES, conversation)
+            },
+        )
+    }
+
+    /** Those of conversations of accounts that have logged out go. */
+    fun forget(context: Context, gone: (String) -> Boolean) {
+        val system = context.getSystemService(NotificationManager::class.java)
+        for (channel in system.notificationChannels) {
+            val conversation = channel.conversationId ?: continue
+            if (gone(conversation.substringBefore('/'))) system.deleteNotificationChannel(channel.id)
+        }
+    }
+
+    /** That of this conversation where it has one of its own, and otherwise that of all messages. */
+    fun of(context: Context, conversation: String?): NotificationChannel? = context.getSystemService(NotificationManager::class.java)
+        .let { if (conversation == null) it.getNotificationChannel(MESSAGES) else it.getNotificationChannel(MESSAGES, conversation) }
 
     /** What the person had changed in the one [before] stays as they wanted it. */
     private fun messages(before: NotificationChannel?): NotificationChannel {
@@ -56,9 +98,9 @@ object Channels {
     }
 
     /** How the phone stands to notifications. What makers add to Android can't be read by any app. */
-    fun phone(context: Context, on: Boolean): Phone {
+    fun phone(context: Context, on: Boolean, conversation: String? = null): Phone {
         val system = context.getSystemService(NotificationManager::class.java)
-        val channel = system.getNotificationChannel(MESSAGES)
+        val channel = of(context, conversation)
         val importance = channel?.importance ?: NotificationManager.IMPORTANCE_HIGH
         val loud = importance >= NotificationManager.IMPORTANCE_DEFAULT
         return Phone(

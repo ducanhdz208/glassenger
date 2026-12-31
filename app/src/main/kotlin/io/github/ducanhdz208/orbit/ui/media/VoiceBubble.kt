@@ -71,7 +71,7 @@ import io.github.ducanhdz208.orbit.ui.theme.spoken
 
 /** A voice message: a button, how loud it is as a line of bars that one can wind through, its time, and how fast it goes. */
 @Composable
-fun VoiceBubble(message: Message, shape: Shape, onMenu: () -> Unit, onToggle: () -> Unit) {
+fun VoiceBubble(message: Message, shape: Shape, onMenu: () -> Unit, onFrom: (Float) -> Unit, onToggle: () -> Unit) {
     val app = LocalContext.current.orbit
     val palette = LocalPalette.current
     val voices = app.voices
@@ -90,10 +90,10 @@ fun VoiceBubble(message: Message, shape: Shape, onMenu: () -> Unit, onToggle: ()
         Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
     ) {
         PlayButton(
-            here && voices.playing, if (voices.loading == message.key) progress[message.id] ?: -1 else null, lit, if (mine) ownWords.first else palette.bubble, 40.dp,
+            here && voices.playing, if (voices.loading == message.key) progress[message.id] ?: -1 else progress[message.id].takeIf { message.state == Message.SENDING }, lit, if (mine) ownWords.first else palette.bubble, 40.dp,
             if (here && voices.playing) "Pause the voice message" else "Play the voice message", onMenu, onToggle,
         )
-        WaveLine(heights, { if (here && voices.length > 0) voices.at / voices.length.toFloat() else 0f }, lit, Modifier.width((bars * 4.5f).dp).height(28.dp), voices::seek.takeIf { here })
+        WaveLine(heights, { if (here && voices.length > 0) voices.at / voices.length.toFloat() else 0f }, lit, Modifier.width((bars * 4.5f).dp).height(28.dp), voices::seek.takeIf { here }, onFrom.takeIf { message.state == Message.SENT }, onMenu)
         val time = if (here && voices.length > 0) Measure.clock(voices.at) else if (length > 0) Measure.clock(length) else "Voice"
         Text(time, style = Type.footnote.copy(fontFeatureSettings = "tnum"), color = ink.copy(alpha = 0.88f), maxLines = 1)
         AnimatedVisibility(here, enter = expandHorizontally(spring(0.86f, 560f)) + fadeIn(), exit = shrinkHorizontally(spring(1f, 700f)) + fadeOut()) { Speed(voices, ink) }
@@ -113,7 +113,7 @@ internal fun Speed(voices: Voices, ink: Color) = Box(
 /** Play and pause in a filled circle. [share] is how much was loaded, null when nothing is on its way; then a tap stops that. */
 @Composable
 internal fun PlayButton(playing: Boolean, share: Int?, ground: Color, sign: Color, size: Dp, says: String, onHold: (() -> Unit)?, onTap: () -> Unit) = Box(
-    Modifier.size(size.coerceAtLeast(42.dp)).combinedClickable(null, null, role = Role.Button, onLongClick = onHold, onClick = onTap).semantics { contentDescription = if (share != null) "Stop loading" else says },
+    Modifier.size(size.coerceAtLeast(42.dp)).combinedClickable(null, null, role = Role.Button, onLongClick = onHold, onClick = onTap).semantics { contentDescription = if (share != null) "Stop" else says },
     Alignment.Center,
 ) {
     Box(Modifier.size(size - 2.dp).clip(CircleShape).background(ground), Alignment.Center) {
@@ -138,11 +138,12 @@ fun Ring(share: Int, color: Color, modifier: Modifier = Modifier, width: Dp = 2.
     }
 }
 
-/** The bars. What was heard is lit. With [onSeek] a finger winds through them. */
+/** The bars. What was heard is lit. With [onSeek] a finger winds through them; with only [onFrom] a tap begins at that place, and drawing across them stays free for an answer. */
 @Composable
-fun WaveLine(heights: List<Float>, share: () -> Float, color: Color, modifier: Modifier = Modifier, onSeek: ((Float) -> Unit)? = null) = Box(
+fun WaveLine(heights: List<Float>, share: () -> Float, color: Color, modifier: Modifier = Modifier, onSeek: ((Float) -> Unit)? = null, onFrom: ((Float) -> Unit)? = null, onHold: (() -> Unit)? = null) = Box(
     modifier.then(
-        if (onSeek == null) Modifier else Modifier.pointerInput(onSeek) { detectTapGestures { onSeek(it.x / size.width) } }.pointerInput(onSeek) {
+        if (onSeek == null) if (onFrom == null) Modifier else Modifier.pointerInput(onFrom) { detectTapGestures(onLongPress = { onHold?.invoke() }) { onFrom(it.x / size.width) } }
+        else Modifier.pointerInput(onSeek) { detectTapGestures(onLongPress = { onHold?.invoke() }) { onSeek(it.x / size.width) } }.pointerInput(onSeek) {
             detectHorizontalDragGestures { change, _ ->
                 change.consume()
                 onSeek(change.position.x / size.width)

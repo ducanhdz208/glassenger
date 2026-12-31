@@ -29,6 +29,7 @@ data class Turn(val quarters: Int = 0, val mirrored: Boolean = false) {
     val sideways get() = quarters % 2 != 0
 
     fun turnedLeft() = copy(quarters = (quarters + 3) % 4)
+    fun turnedRight() = copy(quarters = (quarters + 1) % 4)
 
     /** What is seen, mirrored from left to right: the mirror goes before the turns, which then run the other way. */
     fun flipped() = Turn((4 - quarters) % 4, !mirrored)
@@ -166,4 +167,44 @@ fun Frame.shaped(ratio: Float, bounds: Frame): Frame {
     val x = (center.x - wide / 2).coerceIn(bounds.left, max(bounds.left, bounds.right - wide))
     val y = (center.y - high / 2).coerceIn(bounds.top, max(bounds.top, bounds.bottom - high))
     return Frame(x, y, x + wide, y + high)
+}
+
+/**
+ * How much larger a picture has to be drawn, turned by [degrees] around the middle of a frame of [width] by [height], so that the frame has no
+ * empty corners. Then all that is seen lies inside what the frame showed before.
+ */
+fun coverScale(degrees: Float, width: Float, height: Float): Float {
+    if (degrees == 0f || width <= 0 || height <= 0) return 1f
+    val turned = Math.toRadians(abs(degrees).toDouble())
+    return (kotlin.math.cos(turned) + max(height / width, width / height) * kotlin.math.sin(turned)).toFloat()
+}
+
+/** [at] turned by [degrees] with the clock, around nothing. */
+fun rotated(at: Dot, degrees: Float): Dot {
+    if (degrees == 0f) return at
+    val turned = Math.toRadians(degrees.toDouble())
+    val across = kotlin.math.cos(turned).toFloat()
+    val down = kotlin.math.sin(turned).toFloat()
+    return Dot(at.x * across - at.y * down, at.x * down + at.y * across)
+}
+
+/** How a straightened picture lies on the screen: turned by [degrees] and drawn [scale] times as large, around [about]. */
+data class Tilt(val degrees: Float, val scale: Float, val about: Dot) {
+    fun shown(at: Dot): Dot = rotated(Dot((at.x - about.x) * scale, (at.y - about.y) * scale), degrees).let { Dot(it.x + about.x, it.y + about.y) }
+
+    /** The other way round: where a finger at [at] is on the picture as it was before. */
+    fun under(at: Dot): Dot = rotated(Dot(at.x - about.x, at.y - about.y), -degrees).let { Dot(it.x / scale + about.x, it.y / scale + about.y) }
+
+    /** A way of the finger as a way of the picture below. */
+    fun undone(way: Dot): Dot = rotated(way, -degrees).let { Dot(it.x / scale, it.y / scale) }
+
+    /**
+     * The lens under which the picture, straightened around the middle of [frame] with [next] times the size, lies where it lies now. So a
+     * frame that was drawn to another shape changes nothing that is seen.
+     */
+    fun moved(lens: Lens, frame: Dot, next: Float): Lens {
+        val off = rotated(Dot(about.x - frame.x, about.y - frame.y), -degrees)
+        val ratio = scale / next
+        return Lens(lens.scale * ratio, frame.x + off.x / next + ratio * (lens.x - about.x), frame.y + off.y / next + ratio * (lens.y - about.y))
+    }
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -115,12 +116,15 @@ func whereTo(answer *http.Response, body []byte) (string, []byte, error) {
 
 // find gives an address for a detour that the app can load. table is orbit_people or orbit_chats.
 func (e *Engine) find(ctx context.Context, client *messagix.Client, table string, id int64) error {
-	var detour string
-	if err := e.store.db.QueryRow(`SELECT detour FROM `+table+` WHERE id = ? AND picture = ''`, id).Scan(&detour); err != nil || detour == "" {
+	detour := e.store.detourOf(table, id)
+	if detour == "" {
 		return errNoDetour
 	}
 	address, picture, err := e.followDetour(ctx, client, detour)
 	if err != nil {
+		if table == "orbit_chats" && errors.Is(err, errElsewhere) {
+			e.noPictureThere(id)
+		}
 		return err
 	}
 	if picture != nil {
@@ -140,26 +144,53 @@ func (e *Engine) find(ctx context.Context, client *messagix.Client, table string
 	return err
 }
 
-// findGroups finds the pictures of groups. Those of people are looked for one by one, see askFor.
-func (e *Engine) findGroups(ctx context.Context, client *messagix.Client) {
-	rows, err := e.store.db.Query(`SELECT id FROM orbit_chats WHERE picture = '' AND detour <> '' AND type IN (2, 16) AND activity > 0 AND folder NOT IN ` + hidden + ` ORDER BY activity DESC LIMIT 40`)
-	if err != nil {
-		return
+// noneFor is how long a group is left alone for which Facebook gave no picture. Some have none any more, and would be asked for at every
+// start. News of another picture ends it at once.
+const noneFor = 7 * day
+
+// detourOf is the path to a picture that is still to be followed, or nothing.
+func (s *archive) detourOf(table string, id int64) (detour string) {
+	only := ""
+	if table == "orbit_chats" {
+		only = ` AND no_picture < ` + strconv.FormatInt(time.Now().UnixMilli()-noneFor, 10)
 	}
-	var ids []int64
+	_ = s.db.QueryRow(`SELECT detour FROM `+table+` WHERE id = ? AND picture = ''`+only, id).Scan(&detour)
+	return detour
+}
+
+// noPictureThere notes that Facebook has answered, and not with a picture. A network that is gone says nothing.
+func (e *Engine) noPictureThere(chat int64) {
+	e.writing.Lock()
+	defer e.writing.Unlock()
+	_, _ = e.store.db.Exec(`UPDATE orbit_chats SET no_picture = ? WHERE id = ?`, time.Now().UnixMilli(), chat)
+}
+
+// groupsWithoutPicture are those whose picture is worth looking for.
+func (s *archive) groupsWithoutPicture() (ids []int64) {
+	rows, err := s.db.Query(`SELECT id FROM orbit_chats WHERE picture = '' AND detour <> '' AND type IN (2, 16) AND activity > 0 AND no_picture < ? AND folder NOT IN `+hidden+` ORDER BY activity DESC LIMIT 40`,
+		time.Now().UnixMilli()-noneFor)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
 	for rows.Next() {
 		var id int64
 		if rows.Scan(&id) == nil {
 			ids = append(ids, id)
 		}
 	}
-	_ = rows.Close()
+	return ids
+}
+
+// findGroups finds the pictures of groups. Those of people are looked for one by one, see askFor.
+func (e *Engine) findGroups(ctx context.Context, client *messagix.Client) {
+	ids := e.store.groupsWithoutPicture()
 	found, wrong := 0, 0
 	for _, id := range ids {
 		if ctx.Err() != nil || wrong >= 3 { // when it does not work it does not work
 			break
 		}
-		if err = e.find(ctx, client, "orbit_chats", id); err != nil {
+		if err := e.find(ctx, client, "orbit_chats", id); err != nil {
 			e.log.Err(err).Msg("Could not find the picture of a group")
 			wrong++
 		} else {

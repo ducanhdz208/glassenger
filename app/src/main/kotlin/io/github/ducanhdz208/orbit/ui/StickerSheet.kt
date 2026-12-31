@@ -1,14 +1,19 @@
 package io.github.ducanhdz208.orbit.ui
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +44,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +55,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -66,6 +74,7 @@ import io.github.ducanhdz208.orbit.core.Lot
 import io.github.ducanhdz208.orbit.core.Pack
 import io.github.ducanhdz208.orbit.core.Picked
 import io.github.ducanhdz208.orbit.orbit
+import io.github.ducanhdz208.orbit.ui.media.KeptStickers
 import io.github.ducanhdz208.orbit.ui.parts.Chips
 import io.github.ducanhdz208.orbit.ui.parts.Icon
 import io.github.ducanhdz208.orbit.ui.parts.Icons
@@ -75,6 +84,7 @@ import io.github.ducanhdz208.orbit.ui.parts.rememberPicture
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Type
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class Shelf(val title: String) { STICKERS("Stickers"), GIFS("GIFs") }
 
@@ -122,17 +132,29 @@ private fun <T> found(words: String, tries: Int, more: Any? = null, find: suspen
 
 private val roomBelow @Composable get() = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
 
+/** The shelves of this phone, which stand before the packs. */
+private const val OF_LATE = "of late"
+private const val LIKED = "liked"
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Stickers(words: String, onPick: (Picked) -> Unit) {
-    val messenger = LocalContext.current.orbit.messenger
+    val context = LocalContext.current
+    val app = context.orbit
+    val messenger = app.messenger
     val palette = LocalPalette.current
+    val haptics = LocalHapticFeedback.current
+    val kept = remember { KeptStickers.of(context) }
+    val shelf by kept.shelf.collectAsState()
     var tries by remember { mutableIntStateOf(0) }
     val packs = found<Pack>("", tries) { messenger.stickerPacks() }
-    var pack by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(packs) { packs?.list?.let { all -> if (all.isNotEmpty() && all.none { it.id == pack }) pack = all.first().id } }
+    var pack by rememberSaveable { mutableStateOf(if (shelf.recent.isEmpty()) "" else OF_LATE) }
+    val own = if (words.isNotEmpty()) null else when (pack) { OF_LATE -> shelf.recent; LIKED -> shelf.favourites; else -> null }
+    LaunchedEffect(packs) { packs?.list?.let { all -> if (all.isNotEmpty() && pack != OF_LATE && pack != LIKED && all.none { it.id == pack }) pack = all.first().id } }
     val lot = found(words, tries, pack to (packs != null)) {
         when {
             words.isNotEmpty() -> messenger.findStickers(words)
+            pack == OF_LATE || pack == LIKED -> Lot()
             pack.isNotEmpty() -> messenger.stickers(pack)
             packs?.problem != null -> Lot(problem = packs.problem)
             packs != null -> messenger.findStickers("hello") // somebody who has no packs of their own
@@ -140,18 +162,38 @@ private fun Stickers(words: String, onPick: (Picked) -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        if (words.isEmpty() && packs != null && packs.list.size > 1) Row(
+        if (words.isEmpty()) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 12.dp).padding(top = 8.dp), Arrangement.spacedBy(4.dp),
         ) {
-            for (one in packs.list) Box(
+            val shelves = listOfNotNull(Pack(OF_LATE, "Recent").takeIf { shelf.recent.isNotEmpty() }, Pack(LIKED, "Favourites"))
+            for (one in shelves + packs?.list.orEmpty()) Box(
                 Modifier.heightIn(min = 44.dp).clip(Capsule()).background(if (one.id == pack) palette.fill else Color.Transparent).selectable(one.id == pack, role = Role.Tab) { pack = one.id }.padding(horizontal = 14.dp), Alignment.Center,
             ) { Text(one.name.ifEmpty { "Stickers" }, style = Type.subheadStrong, color = if (one.id == pack) palette.ink else palette.secondary, maxLines = 1) }
         }
-        State(lot, "No stickers found", { tries++ }) { list ->
+        State(if (own != null) Lot(own) else lot, if (pack == LIKED && words.isEmpty()) "Hold a sticker to keep it here" else "No stickers found", { tries++ }) { list ->
             LazyVerticalGrid(GridCells.Adaptive(82.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = roomBelow), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(list ?: List(20) { Picked("$it") }, { it.id }) { one ->
-                    Box(Modifier.aspectRatio(1f).clip(RoundedRectangle(16.dp)).then(if (list == null) Modifier.background(palette.fill.copy(alpha = 0.5f)) else Modifier.clickable(role = Role.Button, onClickLabel = "Send") { onPick(one) })) {
-                        if (one.look.isNotEmpty()) AsyncImage(rememberPicture(one.look), one.title.ifEmpty { "Sticker" }, Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit)
+                    val liked = shelf.isFavourite(one)
+                    Box(
+                        Modifier.aspectRatio(1f).clip(RoundedRectangle(16.dp)).then(
+                            if (list == null) Modifier.background(palette.fill.copy(alpha = 0.5f)) else Modifier.combinedClickable(
+                                role = Role.Button, onClickLabel = "Send", onLongClickLabel = if (liked) "Remove from favourites" else "Add to favourites",
+                                onLongClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    app.scope.launch { kept.favour(one, !liked) }
+                                    Toast.makeText(context, if (liked) "Removed from favourites" else "Added to favourites", Toast.LENGTH_SHORT).show()
+                                },
+                            ) {
+                                app.scope.launch { kept.used(one) }
+                                onPick(one)
+                            },
+                        ),
+                    ) {
+                        val look = if (list == null) "" else kept.look(one)
+                        if (look.isNotEmpty()) AsyncImage(rememberPicture(look), one.title.ifEmpty { "Sticker" }, Modifier.fillMaxSize().padding(5.dp), contentScale = ContentScale.Fit)
+                        androidx.compose.animation.AnimatedVisibility(liked, Modifier.align(Alignment.TopEnd).padding(3.dp), enter = fadeIn() + scaleIn(spring(0.55f, 700f), 0.4f), exit = fadeOut() + scaleOut()) {
+                            Icon(Icons.Star, "Favourite", size = 13.dp, color = palette.control)
+                        }
                     }
                 }
             }

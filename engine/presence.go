@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"time"
 
@@ -91,9 +94,20 @@ func (e *Engine) notePresence(news *table.LSTable) {
 }
 
 type Typist struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Picture string `json:"picture"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Picture   string `json:"picture"`
+	Recording bool   `json:"recording,omitempty"` // speaking a voice message, which only encrypted chats tell
+}
+
+// typingLasts is how long somebody is taken to be at it when nothing more is heard. Messenger does not always say when one stops. The app
+// waits as long for each person.
+const typingLasts = 12 * time.Second
+
+// writer is somebody who types in a chat.
+type writer struct {
+	since, until time.Time
+	recording    bool
 }
 
 func (e *Engine) typing(news *table.LSTable) {
@@ -101,7 +115,7 @@ func (e *Engine) typing(news *table.LSTable) {
 		if t.SenderId == e.store.self.Load() {
 			continue
 		}
-		e.tellTyping(e.store.behind(t.ThreadKey), t.SenderId, t.IsTyping)
+		e.tellTyping(e.store.behind(t.ThreadKey), t.SenderId, t.IsTyping, false)
 	}
 }
 
@@ -121,48 +135,72 @@ func (e *Engine) haveSpoken(news *table.LSTable) {
 		if nobody {
 			return
 		}
-		e.tellTyping(e.store.behind(m.ThreadKey), m.SenderId, false)
+		e.tellTyping(e.store.behind(m.ThreadKey), m.SenderId, false, false)
 	}
 }
 
-// tellTyping notes who types in a chat. Only the one who does can end it.
-func (e *Engine) tellTyping(chat, sender int64, on bool) {
+// tellTyping notes who types in a chat. Only the one who does can end it. The listener hears "typing" or "quiet" with "chat person".
+func (e *Engine) tellTyping(chat, sender int64, on, recording bool) {
 	e.lock.Lock()
-	if !on && e.typists[chat] != sender {
+	before, was := e.typists[chat][sender]
+	now := time.Now()
+	switch {
+	case on:
+		if e.typists == nil {
+			e.typists = make(map[int64]map[int64]writer)
+		}
+		if e.typists[chat] == nil {
+			e.typists[chat] = make(map[int64]writer)
+		}
+		if !was || now.After(before.until) {
+			before.since = now
+		}
+		e.typists[chat][sender] = writer{before.since, now.Add(typingLasts), recording}
+	case !was:
 		e.lock.Unlock()
 		return
-	}
-	if e.typists == nil {
-		e.typists = make(map[int64]int64)
-	}
-	if on {
-		e.typists[chat] = sender
-	} else {
-		delete(e.typists, chat)
+	default:
+		if delete(e.typists[chat], sender); len(e.typists[chat]) == 0 {
+			delete(e.typists, chat)
+		}
 	}
 	e.lock.Unlock()
 	what := "quiet"
 	if on {
 		what = "typing"
 	}
-	e.listener.Changed(what, strconv.FormatInt(chat, 10))
+	e.listener.Changed(what, strconv.FormatInt(chat, 10)+" "+strconv.FormatInt(sender, 10))
 }
 
-// TypingWho tells as JSON who is typing in a chat, or empty string if nobody is.
+// TypingWho tells as a JSON list who is typing in a chat, whoever began first in front.
 func (e *Engine) TypingWho(chat string) string {
-	id := number(chat)
+	id, now := number(chat), time.Now()
 	e.lock.Lock()
-	sender := e.typists[id]
-	e.lock.Unlock()
-	if sender == 0 {
-		return ""
+	writing := make(map[int64]writer)
+	for person, w := range e.typists[id] {
+		if now.Before(w.until) {
+			writing[person] = w
+		} else {
+			delete(e.typists[id], person)
+		}
 	}
-	out := Typist{ID: strconv.FormatInt(sender, 10)}
-	_ = e.store.db.QueryRow(`
-		SELECT coalesce(nullif(m.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
-		FROM orbit_people p LEFT JOIN orbit_members m ON m.chat = ? AND m.person = p.id
-		WHERE p.id = ?`, id, sender).Scan(&out.Name, &out.Picture)
-	return toJSON(out)
+	if len(e.typists[id]) == 0 {
+		delete(e.typists, id)
+	}
+	e.lock.Unlock()
+	people := slices.SortedFunc(maps.Keys(writing), func(a, b int64) int {
+		return cmp.Or(writing[a].since.Compare(writing[b].since), cmp.Compare(a, b))
+	})
+	list := []Typist{}
+	for _, person := range people {
+		one := Typist{ID: strconv.FormatInt(person, 10), Recording: writing[person].recording}
+		_ = e.store.db.QueryRow(`
+			SELECT coalesce(nullif(m.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
+			FROM orbit_people p LEFT JOIN orbit_members m ON m.chat = ? AND m.person = p.id
+			WHERE p.id = ?`, id, person).Scan(&one.Name, &one.Picture)
+		list = append(list, one)
+	}
+	return toJSON(list)
 }
 
 // secretPresence takes what the encrypted connection tells about people.
@@ -185,7 +223,7 @@ func (e *Engine) secretPresence(event any) {
 	case *events.ChatPresence:
 		on := news.State == waTypes.ChatPresenceComposing
 		sender := number(news.Sender.User)
-		e.tellTyping(number(news.Chat.User), sender, on && sender != e.store.self.Load())
+		e.tellTyping(number(news.Chat.User), sender, on && sender != e.store.self.Load(), news.Media == waTypes.ChatPresenceMediaAudio)
 		if on {
 			seen(news.Sender, time.Now())
 		}

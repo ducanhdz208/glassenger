@@ -23,15 +23,17 @@ import (
 // Groups, and people one has no chat with yet. In a normal group Facebook's own tasks change things. An encrypted one is kept by the
 // encrypted connection, which knows its people and its name but no picture for Messenger.
 
-// Found is somebody whom a search for a name has found.
+// Found is somebody, or a group, that a search for a name has found.
 type Found struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Picture string `json:"picture"`
 	About   string `json:"about"` // what Messenger says about them, such as where they live
+	Group   bool   `json:"group,omitempty"`
 }
 
-// FindPeople looks for people on Messenger by name, as JSON, also those one has never written with.
+// FindPeople looks for people on Messenger by name, as JSON, also those one has never written with. Groups that Messenger names in the same
+// answer come along.
 func (e *Engine) FindPeople(words string) (string, error) {
 	answer, err := e.once("a search for people", &socket.SearchUserTask{
 		Query:          strings.TrimSpace(words),
@@ -48,6 +50,13 @@ func (e *Engine) FindPeople(words string) (string, error) {
 	err = e.store.write(func(tx *sql.Tx) error {
 		a := applier{tx: tx, self: e.store.self.Load(), changed: map[int64]bool{}}
 		for _, r := range answer.LSInsertSearchResult {
+			if r.ThreadType == table.GROUP_THREAD || r.ThreadType == table.ENCRYPTED_OVER_WA_GROUP {
+				if g, ok := a.foundGroup(r); ok && !known[number(g.ID)] {
+					known[number(g.ID)] = true
+					list = append(list, g)
+				}
+				continue
+			}
 			id := r.GetFBID()
 			if known[id] || !r.ThreadType.IsOneToOne() || !r.CanViewerMessage && (r.OtherUserId == 0 || r.BlockedByViewerStatus != 0) {
 				continue
@@ -62,11 +71,43 @@ func (e *Engine) FindPeople(words string) (string, error) {
 	return toJSON(list), err
 }
 
+// foundGroup is a group of an answer, if it is one that can be opened: one that is here already, or one that is not encrypted and that the
+// person may write to. What kind it is gets written down, or Meet would take it for a person. It does not stand in the list by that.
+func (a *applier) foundGroup(r *table.LSInsertSearchResult) (Found, bool) {
+	key := number(r.ResultId)
+	if key == 0 || a.err != nil {
+		return Found{}, false
+	}
+	id := key
+	if err := a.tx.QueryRow(`SELECT chat FROM orbit_keys WHERE fb_key = ?`, key).Scan(&id); err != nil && err != sql.ErrNoRows {
+		a.err = err
+	}
+	var there bool
+	if a.err == nil {
+		a.err = a.tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_chats WHERE id = ? AND type IN (2, 16))`, id).Scan(&there)
+	}
+	picture, detour := sorted(r.ProfilePicUrl, r.SecondaryProfilePicUrl)
+	if !there {
+		if r.ThreadType != table.GROUP_THREAD || !r.CanViewerMessage {
+			return Found{}, false
+		}
+		a.run(`INSERT INTO orbit_chats (id, type, name, picture, detour, folder) VALUES (?, ?, ?, ?, ?, 'inbox') ON CONFLICT (id) DO NOTHING`,
+			id, int64(table.GROUP_THREAD), r.DisplayName, picture, detour)
+	}
+	return Found{ID: strconv.FormatInt(id, 10), Name: r.DisplayName, Picture: picture, About: r.ContextLine, Group: true}, a.err == nil
+}
+
 // Meet makes sure that there is a chat with somebody, so that it is known whether what is said there has to be encrypted. New chats
 // between two people are, unless Facebook says otherwise.
 func (e *Engine) Meet(person string) error {
 	id := number(person)
 	if kind, _ := e.store.chatType(id); kind != table.UNKNOWN_THREAD_TYPE {
+		var silent bool // a group that a search has found, of which nothing else is known yet
+		_ = e.store.db.QueryRow(`SELECT activity = 0 FROM orbit_chats WHERE id = ?`, id).Scan(&silent)
+		if kind == table.GROUP_THREAD && silent {
+			_, err := e.once("a group that was found", &socket.CreateThreadTask{ThreadFBID: id, SyncGroup: 1})
+			return err
+		}
 		return nil
 	}
 	if _, err := e.once("a new chat", &socket.CreateThreadTask{ThreadFBID: id, SyncGroup: 1}); err != nil {

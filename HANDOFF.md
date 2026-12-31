@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.9.1 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.10.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,27 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.10.0
+
+What an audit of all features found missing, as far as Facebook's side allows it. Go tests (race detector) and Kotlin tests, and on an emulator with made-up people: the lists, search, requests, calls with the stand-in page (also with a call of the
+phone and a second caller in between), camera, editor, voice, sharing, notifications. **Nothing was tried with the real Facebook.** What to try first there, because its form is only known from mautrix-meta: forwarding with `FORWARD`, places in encrypted chats,
+@everyone in encrypted groups, GIFs as MP4, compound reactions (❤️‍🔥), a view-once picture, typing and recording signs of several people.
+
+- **The contract** between engine and pages for all of this is `core/Further.kt`; `MakeFurther.kt` and `MakeTalk.kt` answer it in the debug app.
+- **Engine**: `mentions.go` (who is named, kept for sending again and editing), `viewonce.go` (opens once, the key goes from the database, never through `Media()`), `incoming.go` (cards, galleries, contacts), `search.go`, `invite.go`, `space.go`.
+  - Search reads `orbit_words`, a narrow table with folded words that triggers keep right ("duc" finds "Đức"). 100,000 messages take 0.4 to 12 ms, FTS5 took up to 128 and needed a build tag. An older database is filled in the background after the update.
+  - Reactions go out as Messenger has them: one character without U+FE0F, compound ones with it (`onWire`).
+  - Words with an encrypted picture still follow as a message: Messenger on the web hides captions there.
+  - Whoever hides that they are active doesn't see it of others.
+- **What the library can't do for Messenger**, and Orbit therefore doesn't offer: new encrypted groups, changing the link of a group, joining a group by link (a link into one's own group opens it), sending view-once pictures (`mayOnce` is false), timers in encrypted groups.
+- **Pages**: a chat that was left, blocked or is a request has a bar in place of the field (`ClosedBar`); all links open through `openLink`; formatting is `core/Format.kt`; a call from a card in the chat needs its button, so that nobody is called by a touch in passing.
+- **Notifications**: whether Orbit is looked at goes by paused and resumed (`Front` in `core/Sight.kt`). Before, whatever came in the second after leaving was lost. Quiet hours, a sound for single chats, settings for each account (`core/OwnSettings.kt`, `Settings.of`).
+- **Calls**: with a call of the phone the microphone and the page go silent and come back (`CallAudio.phone`, goes by `MODE_IN_CALL`). Telecom (`ConnectionService`) was left out: it takes over the sound and the way a call starts, which can't be proven without the owner's phone.
+- **Camera**: Orbit's own comes first (`CameraSheet`, now with `camera-video`), the phone's is one button away. On the emulator it stays black for some seconds, because CameraX waits for a front camera that is not there.
+- **Voice** goes on when the chat is left, with a small player above the pages. The choice HD or data saver is `save data` in `shared_prefs/sending.xml`.
+- **Licenses**: `scripts/licenses.sh` collects those of all Go modules. Run it when one comes or goes.
+- A number inside `LiquidBottomTabs` is tinted away under the glass, so the signs on the tabs are drawn above the bar.
 
 ## New in 1.9.1
 

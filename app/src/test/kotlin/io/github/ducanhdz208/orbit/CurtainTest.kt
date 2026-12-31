@@ -17,6 +17,7 @@ class CurtainTest {
         assertEquals("a number that Android never set", "New message", Curtain.words(About.MESSAGE, 0))
         assertEquals("New reaction", Curtain.words(About.REACTION, 4))
         assertEquals("A message was not sent", Curtain.words(About.UNSENT))
+        assertEquals("Missed call", Curtain.words(About.CALL))
     }
 
     @Test

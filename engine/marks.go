@@ -24,6 +24,9 @@ type marks struct {
 	Big       int    `json:"big,omitempty"`     // from 1 to 3
 	Expires   int64  `json:"expires,omitempty"` // when it disappears, in an encrypted chat
 	Poll      string `json:"poll,omitempty"`    // see polls.go
+	Once      int    `json:"once,omitempty"`    // may be looked at one time, or has been: see viewonce.go
+	Lasting   int64  `json:"-"`                 // after how many seconds it disappears, counted from when it is seen
+	edits     int    // how often the words were changed, as far as Facebook tells
 	source    string // the message that an own one passes on as it is, until it is sent
 }
 
@@ -31,12 +34,17 @@ type marks struct {
 // An index with a condition is only used by a query in which the same condition stands, and is in nobody's way otherwise.
 const extras = `
 CREATE INDEX IF NOT EXISTS orbit_messages_to_go ON orbit_messages (expires) WHERE expires > 0;
+CREATE INDEX IF NOT EXISTS orbit_messages_unseen ON orbit_messages (chat, ts) WHERE lasting > 0 AND expires = 0;
 CREATE INDEX IF NOT EXISTS orbit_messages_waiting ON orbit_messages (chat, ts) WHERE state <> 0;
 CREATE INDEX IF NOT EXISTS orbit_messages_by_sender ON orbit_messages (chat, sender, ts) WHERE ts > 0;
 CREATE TABLE IF NOT EXISTS orbit_delivered (chat INTEGER NOT NULL, person INTEGER NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (chat, person));
 CREATE TABLE IF NOT EXISTS orbit_pins (chat INTEGER NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chat, id));
 CREATE TABLE IF NOT EXISTS orbit_options (poll TEXT NOT NULL, id INTEGER NOT NULL, text TEXT NOT NULL, rank INTEGER NOT NULL, PRIMARY KEY (poll, id));
 CREATE TABLE IF NOT EXISTS orbit_votes (poll TEXT NOT NULL, option INTEGER NOT NULL, person INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (poll, option, person));
+CREATE TABLE IF NOT EXISTS orbit_once (chat INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (chat, id));
+CREATE TRIGGER IF NOT EXISTS orbit_once_gone AFTER DELETE ON orbit_messages BEGIN
+	DELETE FROM orbit_once WHERE chat = OLD.chat AND id = OLD.id;
+END;
 `
 
 // write stores the marks. What is not told now may have been told before, and stays.
@@ -45,16 +53,35 @@ func (m marks) write(tx *sql.Tx, chat int64, id string) error {
 		return nil
 	}
 	_, err := tx.Exec(`UPDATE orbit_messages SET changed = max(changed, ?1), forwarded = max(forwarded, ?2), big = max(big, ?3),
-		expires = CASE WHEN ?4 > 0 THEN ?4 ELSE expires END, poll = CASE WHEN ?5 <> '' THEN ?5 ELSE poll END, source = ?8 WHERE chat = ?6 AND id = ?7`,
-		m.Changed, m.Forwarded, m.Big, m.Expires, m.Poll, chat, id, m.source)
+		expires = CASE WHEN ?4 > 0 THEN ?4 ELSE expires END, poll = CASE WHEN ?5 <> '' THEN ?5 ELSE poll END, source = ?8, edits = max(edits, ?9), once = max(once, ?10),
+		lasting = CASE WHEN ?11 > 0 THEN ?11 ELSE lasting END WHERE chat = ?6 AND id = ?7`,
+		m.Changed, m.Forwarded, m.Big, m.Expires, m.Poll, chat, id, m.source, m.edits, m.Once, m.Lasting)
 	return err
+}
+
+// beside stores what belongs to a message that was just stored, besides its row and its marks.
+func (m message) beside(tx *sql.Tx, self int64) error {
+	if err := m.keepOnce(tx); err != nil {
+		return err
+	}
+	for _, part := range m.parts() {
+		if err := put(tx, self, part); err != nil {
+			return err
+		}
+	}
+	if m.mentionsJSON != "" {
+		if _, err := tx.Exec(`UPDATE orbit_messages SET mentions = ? WHERE chat = ? AND id = ?`, m.mentionsJSON, m.Chat, m.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // marksOf reads them off a message that is not encrypted.
 func marksOf(m *table.WrappedMessage) marks {
 	found := marks{
 		Changed: m.EditCount > 0, Forwarded: m.IsForwarded || m.ForwardScore > 0 || m.ReplySourceTypeV2 == table.ReplySourceTypeForward,
-		Big: int(min(max(m.HotEmojiSize, 0), 3)),
+		Big: int(min(max(m.HotEmojiSize, 0), 3)), edits: int(max(m.EditCount, 0)),
 	}
 	if m.IsAdminMessage || m.IsUnsent {
 		return marks{}
@@ -65,26 +92,79 @@ func marksOf(m *table.WrappedMessage) marks {
 // secretMarks reads them off an encrypted one. at is when it was sent.
 func secretMarks(news *events.FBMessage, at int64) marks {
 	about := news.FBApplication.GetMetadata()
-	return marks{Forwarded: about.GetIsForwarded() || about.GetForwardingScore() > 0, Expires: endOf(about.GetChatEphemeralSetting(), at)}
+	set := about.GetChatEphemeralSetting()
+	return marks{Forwarded: about.GetIsForwarded() || about.GetForwardingScore() > 0, Expires: endOf(set, at), Lasting: onceSeenFor(set)}
 }
 
 // ---- Messages that disappear ----
 
-// Only encrypted chats have them. Whoever sends a message says with it how long it lasts, counted from when it was sent. Nobody deletes
-// it but the phones themselves, so Orbit has to do it as well.
+// Only encrypted chats have them. Whoever sends a message says with it how long it lasts, counted from when it was sent or from when it
+// was seen. Nobody deletes it but the phones themselves, so Orbit has to do it as well.
 
 // longestTimer is what Messenger allows. Anything above is no time at all, and deletes nothing.
 const longestTimer = 90 * 24 * 60 * 60
 
 func endOf(set *waMsgApplication.MessageApplication_EphemeralSetting, at int64) int64 {
 	seconds := int64(set.GetEphemeralExpiration())
-	if set.GetEphemeralityType() == waMsgApplication.MessageApplication_EphemeralSetting_SEEN_ONCE {
-		seconds = 24 * 60 * 60 // it would go as soon as it was seen, which nobody can follow who still wants to read it
-	}
-	if seconds <= 0 || seconds > longestTimer || at <= 0 {
+	if seconds <= 0 || seconds > longestTimer || at <= 0 || onceSeenFor(set) > 0 {
 		return 0
 	}
 	return at + seconds*1000
+}
+
+// afterSeeing is how long a message of the vanish mode stays once it was seen, as mautrix-meta has it. Gone at once, nobody could follow
+// who still wants to read it.
+const afterSeeing = 5 * 60
+
+// onceSeenFor is after how many seconds a message goes that only starts to run out when it is seen, or 0 for every other one.
+func onceSeenFor(set *waMsgApplication.MessageApplication_EphemeralSetting) int64 {
+	switch set.GetEphemeralityType() {
+	case waMsgApplication.MessageApplication_EphemeralSetting_SEEN_ONCE:
+		return afterSeeing
+	case waMsgApplication.MessageApplication_EphemeralSetting_SEEN_BASED_WITH_TIMER:
+		if seconds := int64(set.GetEphemeralExpiration()); seconds > 0 && seconds <= longestTimer {
+			return seconds
+		}
+	}
+	return 0
+}
+
+// unseen are those whose time has not begun to run, and seen those of them that have been: what others wrote when the person has read
+// that far, and what the person wrote when somebody else has.
+const (
+	unseen = `lasting > 0 AND expires = 0 AND state = 0`
+	seen   = unseen + ` AND (sender <> ?1 AND ts <= (SELECT read_to FROM orbit_chats WHERE id = orbit_messages.chat)
+		OR sender = ?1 AND ts <= (SELECT coalesce(max(upto), 0) FROM orbit_reads WHERE chat = orbit_messages.chat AND person <> ?1))`
+)
+
+// startClocks begins to count for what was seen since the last look.
+func (e *Engine) startClocks(now int64) {
+	self := e.store.self.Load()
+	rows, err := e.store.db.Query(`SELECT DISTINCT chat FROM orbit_messages WHERE `+seen, self)
+	if err != nil {
+		return
+	}
+	var chats []int64
+	for rows.Next() {
+		var chat int64
+		if rows.Scan(&chat) == nil {
+			chats = append(chats, chat)
+		}
+	}
+	_ = rows.Close()
+	if len(chats) == 0 {
+		return
+	}
+	e.writing.Lock()
+	_, err = e.store.db.Exec(`UPDATE orbit_messages SET expires = ?2 + lasting * 1000 WHERE `+seen, self, now)
+	e.writing.Unlock()
+	if err != nil {
+		e.log.Err(err).Msg("Could not note when messages disappear")
+		return
+	}
+	for _, chat := range chats {
+		e.listener.Changed("messages", strconv.FormatInt(chat, 10))
+	}
 }
 
 // timerOf is what goes along with what is said in a chat, or nothing where it stays.
@@ -145,11 +225,14 @@ func (e *Engine) hearTimer(chat, at int64, set *waMsgApplication.MessageApplicat
 }
 
 // SetTimer lets what is said from now on in an encrypted chat of two disappear after so many seconds, or stay with 0. The other one is
-// told, and it holds for both.
+// told, and it holds for both. Not in groups: mautrix-meta refuses that too, and nobody knows whether the others would heed it. A timer
+// that somebody else has set there is followed all the same.
 func (e *Engine) SetTimer(chat string, seconds int64) error {
 	id := number(chat)
 	kind, _ := e.store.chatType(id)
-	if kind != table.ENCRYPTED_OVER_WA_ONE_TO_ONE {
+	if kind == table.ENCRYPTED_OVER_WA_GROUP {
+		return errGroupTimer
+	} else if kind != table.ENCRYPTED_OVER_WA_ONE_TO_ONE {
 		return errNoTimer
 	} else if seconds < 0 || seconds > longestTimer {
 		return errNoTimer
@@ -169,7 +252,10 @@ func (e *Engine) SetTimer(chat string, seconds int64) error {
 	return e.here(id, `UPDATE orbit_chats SET timer = ?, timer_at = ? WHERE id = ?`, seconds, now, id)
 }
 
-var errNoTimer = errors.New("Messages only disappear in encrypted chats between two people")
+var (
+	errNoTimer    = errors.New("Messages only disappear in encrypted chats between two people")
+	errGroupTimer = errors.New("Orbit can't set disappearing messages for a group yet. You can do that in Messenger itself.")
+)
 
 func (e *Engine) sendTimer(chat int64, kind table.ThreadType, set *waMsgApplication.MessageApplication_Metadata_ChatEphemeralSetting) error {
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
@@ -211,6 +297,7 @@ func timerWords(seconds int64) string {
 // vanish deletes what has had its time, and comes back when the next one has. Nothing brings it back: put knows how long it lasted.
 func (e *Engine) vanish() {
 	now := time.Now().UnixMilli()
+	e.startClocks(now)
 	var gone []place
 	latest := make(map[int64]int64) // of those in each chat
 	rows, err := e.store.db.Query(`SELECT chat, id, ts FROM orbit_messages WHERE expires > 0 AND expires <= ?`, now)
@@ -229,8 +316,18 @@ func (e *Engine) vanish() {
 		e.writing.Lock()
 		err = e.store.write(func(tx *sql.Tx) error {
 			for _, p := range gone {
+				// Its time is not told by the message itself, so the backup, which still has it, would bring it back.
+				var lasting bool
+				if err := tx.QueryRow(`SELECT lasting > 0 FROM orbit_messages WHERE chat = ? AND id = ?`, p.chat, p.id).Scan(&lasting); err != nil && err != sql.ErrNoRows {
+					return err
+				}
 				for _, name := range []string{"messages", "media", "reactions", "pins", "named", "changes"} {
 					if _, err := tx.Exec(`DELETE FROM orbit_`+name+` WHERE chat = ? AND id = ?`, p.chat, p.id); err != nil {
+						return err
+					}
+				}
+				if lasting { // as with what was deleted for oneself, see isGone
+					if _, err := tx.Exec(`INSERT INTO orbit_changes (chat, id, sender, gone, at) VALUES (?, ?, 0, 1, ?) ON CONFLICT DO NOTHING`, p.chat, p.id, now); err != nil {
 						return err
 					}
 				}
@@ -268,7 +365,8 @@ func (e *Engine) vanish() {
 // overdue looks whether something should be gone by now: the clock that vanish set stands still while the phone sleeps.
 func (e *Engine) overdue() {
 	var due bool
-	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_messages WHERE expires > 0 AND expires <= ?)`, time.Now().UnixMilli()).Scan(&due) == nil && due {
+	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_messages WHERE expires > 0 AND expires <= ?2) OR EXISTS (SELECT 1 FROM orbit_messages WHERE `+seen+`)`,
+		e.store.self.Load(), time.Now().UnixMilli()).Scan(&due) == nil && due {
 		e.vanish()
 	}
 }

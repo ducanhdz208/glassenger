@@ -10,7 +10,6 @@ import (
 
 	"go.mau.fi/util/exhttp"
 	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
 	"go.mau.fi/whatsmeow/store"
 	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -144,6 +143,8 @@ func (e *Engine) handleSecret(ctx context.Context, client *messagix.Client, secr
 		return e.takeCall(news)
 	case *events.GroupInfo:
 		e.secretGroupNews(news)
+	case *events.IdentityChange:
+		e.newKey(news)
 	case *events.ChatPresence, *events.Receipt:
 		e.secretPresence(event)
 	case *events.UndecryptableMessage:
@@ -269,13 +270,18 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 		return done
 	}
 	if edit := payload.GetContent().GetEditMessage(); edit != nil {
-		words := edit.GetMessage().GetText()
-		if jids := edit.GetMessage().GetMentionedJID(); len(jids) > 0 {
-			words = e.resolveSecretMentions(chatID, words, jids)
-		}
+		words, named, _ := e.heard(chatID, edit.GetMessage().GetText(), edit.GetMessage())
+		id, when := edit.GetKey().GetID(), editedAt(edit, at)
 		return e.alter(news.Info, func(tx *sql.Tx) error {
-			return rewrite(tx, chatID, edit.GetKey().GetID(), sender, words, editedAt(edit, at))
+			if err := rewrite(tx, chatID, id, sender, words, when); err != nil {
+				return err
+			}
+			_, err := tx.Exec(`UPDATE orbit_messages SET mentions = ? WHERE chat = ? AND id = ? AND sender = ? AND text = ?`, writeMentions(named), chatID, id, sender, words)
+			return err
 		})
+	}
+	if notif := news.GetArmadillo().GetPayload().GetContent().GetRavenActionNotifMessage(); notif != nil {
+		return e.looked(news.Info, chatID, sender, notif)
 	}
 	if read := news.GetArmadillo().GetPayload().GetApplicationData().GetMetadataSync(); read != nil {
 		return e.readElsewhere(news.Info, read)
@@ -298,17 +304,15 @@ func (e *Engine) takeSecret(news *events.FBMessage) bool {
 	}
 	e.noteAnatomy(news)
 	content := said(news)
-	namesMe := false
-	if jids := secretMentionedJIDs(content); len(jids) > 0 {
-		text = e.resolveSecretMentions(chatID, text, jids)
-		namesMe = mentionsIn(e.store.self.Load(), jids)
-	}
 	var replyID string
 	if qm := news.FBApplication.GetMetadata().GetQuotedMessage(); qm != nil {
 		replyID = qm.GetStanzaID()
 	}
-	return e.keep(news.Info, message{ID: news.Info.ID, Kind: kind, Text: text, Link: linkOf(news), ReplyID: replyID, Media: openMedia(content, nil), aside: answeredSecret(news),
-		marks: secretMarks(news, at), choices: choicesOf(content), namesMe: namesMe})
+	m := message{Chat: chatID, Sender: sender, ID: news.Info.ID, Kind: kind, Text: text, Link: linkOf(news), ReplyID: replyID, Media: openMedia(content, nil), aside: answeredSecret(news),
+		marks: secretMarks(news, at), choices: choicesOf(content)}
+	m.read(news, nil)
+	e.complete(&m)
+	return e.keep(news.Info, m)
 }
 
 // whereItWent puts a message that was sent from another device of the person into the chat that it was sent to. Such a message comes from
@@ -321,19 +325,6 @@ func (e *Engine) whereItWent(news *events.FBMessage) {
 	if to, err := waTypes.ParseJID(named); err == nil && number(to.User) != 0 && number(news.Info.Chat.User) != number(to.User) {
 		news.Info.Chat = to
 	}
-}
-
-func secretMentionedJIDs(content *waConsumerApplication.ConsumerApplication_Content) []string {
-	if content == nil {
-		return nil
-	}
-	switch c := content.GetContent().(type) {
-	case *waConsumerApplication.ConsumerApplication_Content_MessageText:
-		return c.MessageText.GetMentionedJID()
-	case *waConsumerApplication.ConsumerApplication_Content_ExtendedTextMessage:
-		return c.ExtendedTextMessage.GetText().GetMentionedJID()
-	}
-	return nil
 }
 
 // describeSecret sums up an encrypted message. The last value is false for housekeeping and reactions.
@@ -359,13 +350,16 @@ func (e *Engine) keep(info waTypes.MessageInfo, m message) bool {
 	e.writing.Unlock()
 	if m.Sender != e.store.self.Load() {
 		e.pace.came(info.Timestamp)
-		e.tellTyping(m.Chat, m.Sender, false) // they have said it
+		e.tellTyping(m.Chat, m.Sender, false, false) // they have said it
 	}
 	if m.Expires > 0 {
 		go e.guard("disappearing", e.vanish)
 	}
 	if err == nil {
 		e.fetchAhead(m)
+		for _, part := range m.parts() {
+			e.fetchAhead(part)
+		}
 	}
 	return e.told(info, err)
 }
@@ -384,3 +378,35 @@ func (e *Engine) told(info waTypes.MessageInfo, err error) bool {
 }
 
 func chatOf(info waTypes.MessageInfo) int64 { return number(info.Chat.User) }
+
+// newKey says in the chat with somebody that the key of their encryption is another one, as after a new phone. It is told for each of
+// their devices, and said once.
+func (e *Engine) newKey(news *events.IdentityChange) {
+	person := number(news.JID.User)
+	self := e.store.self.Load()
+	if person == 0 || person == self || news.JID.Server != waTypes.MessengerServer {
+		return
+	}
+	var there bool
+	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_chats WHERE id = ? AND type = ? AND activity > 0)`, person, int64(table.ENCRYPTED_OVER_WA_ONE_TO_ONE)).Scan(&there) != nil || !there {
+		return
+	}
+	now := time.Now().UnixMilli()
+	words := fmt.Sprintf("%s's encryption key changed", e.calledHere(person, person))
+	e.writing.Lock()
+	defer e.writing.Unlock()
+	var said bool
+	if e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_messages WHERE chat = ?1 AND id LIKE 'key:%' AND ts > ?2)
+		OR coalesce((SELECT text = ?3 AND kind = ?4 FROM orbit_messages WHERE chat = ?1 ORDER BY ts DESC, id DESC LIMIT 1), 0)`,
+		person, now-int64(time.Hour/time.Millisecond), words, kindInfo).Scan(&said) != nil || said {
+		return
+	}
+	// It is no news to be told of: the chat does not count as unread for it.
+	m := message{Chat: person, ID: "key:" + strconv.FormatInt(now, 10), Sender: person, TS: now, Kind: kindInfo, Text: words, Past: true}
+	if err := e.store.putMessage(m, table.ENCRYPTED_OVER_WA_ONE_TO_ONE); err != nil {
+		e.log.Err(err).Msg("Could not note a new key")
+		return
+	}
+	e.listener.Changed("messages", strconv.FormatInt(person, 10))
+	e.listener.Changed("chats", "")
+}

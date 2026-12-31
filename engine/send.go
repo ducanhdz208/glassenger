@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/proto/waCommon"
+	armadillo "go.mau.fi/whatsmeow/proto"
 	"go.mau.fi/whatsmeow/proto/waConsumerApplication"
 	"go.mau.fi/whatsmeow/proto/waMsgApplication"
 	waTypes "go.mau.fi/whatsmeow/types"
@@ -50,6 +51,10 @@ func (e *Engine) say(chat, text, replyToID, mentionsJSON string, beside marks) e
 	m := e.outgoing(id, kind, e.sayAt(1))
 	m.Kind, m.Text, m.ReplyID, m.mentionsJSON = kindText, text, replyToID, mentionsJSON
 	m.Changed, m.Forwarded, m.Big = false, beside.Forwarded, beside.Big
+	refused := tooLong(text)
+	if refused != nil {
+		m.State = stateFailed // it stays in the chat, or what was written would be gone
+	}
 	e.writing.Lock()
 	err := e.store.putMessage(m, kind)
 	e.writing.Unlock()
@@ -58,6 +63,9 @@ func (e *Engine) say(chat, text, replyToID, mentionsJSON string, beside marks) e
 	}
 	e.listener.Changed("messages", chat)
 	e.listener.Changed("chats", "")
+	if refused != nil {
+		return refused
+	}
 	wait, done := e.inTurn(id, turnTakes)
 	go e.guard("sending", func() {
 		defer done()
@@ -100,13 +108,16 @@ func (e *Engine) inTurn(chat int64, most time.Duration) (wait, done func()) {
 // Again sends a message that failed. It keeps its ID, so it can't arrive twice.
 func (e *Engine) Again(chat, id string) error {
 	m := message{Chat: number(chat), ID: id, Sender: e.store.self.Load(), State: stateSending}
-	err := e.store.db.QueryRow(`SELECT kind, text, url, otid, width, height, reply_id, ts, forwarded > 0, big, source FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).
-		Scan(&m.Kind, &m.Text, &m.URL, &m.OTID, &m.Width, &m.Height, &m.ReplyID, &m.TS, &m.Forwarded, &m.Big, &m.source)
+	err := e.store.db.QueryRow(`SELECT kind, text, url, link, otid, width, height, reply_id, ts, forwarded > 0, big, source, mentions FROM orbit_messages WHERE chat = ? AND id = ? AND state = ?`, m.Chat, id, stateFailed).
+		Scan(&m.Kind, &m.Text, &m.URL, &m.Link, &m.OTID, &m.Width, &m.Height, &m.ReplyID, &m.TS, &m.Forwarded, &m.Big, &m.source, &m.mentionsJSON)
 	if err == nil {
 		m.details, err = e.store.detailsOf(m.Chat, id)
 	}
 	if err != nil {
 		return errors.New("nothing to send again")
+	}
+	if err = tooLong(m.Text); err != nil {
+		return err
 	}
 	if err = e.store.settle(m.Chat, id, "", 0, stateSending); err != nil {
 		return err
@@ -217,6 +228,9 @@ func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadTy
 			ReplySender:     replySender,
 		}
 	}
+	if hasLink(task.Text) {
+		task.TextHasLinks = 1
+	}
 	if m.mentionsJSON != "" {
 		openMentions, _, _ := buildMentions(m.Text, m.mentionsJSON, m.Chat)
 		if len(openMentions) > 0 {
@@ -253,6 +267,11 @@ func (e *Engine) deliverOpen(ctx context.Context, m message, kind table.ThreadTy
 	return sentID(answer, m.OTID)
 }
 
+var linked = regexp.MustCompile(`(?i)\bhttps?://\S|\bwww\.\S`)
+
+// hasLink tells Facebook to look for links in a message, as its own apps do.
+func hasLink(text string) bool { return linked.MatchString(text) }
+
 // sentID finds the ID that Facebook gave to the message with this otid.
 func sentID(answer *table.LSTable, otid string) (string, error) {
 	for _, done := range answer.LSReplaceOptimsiticMessage {
@@ -279,26 +298,21 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 	if secret == nil {
 		return 0, errNoSecretLine
 	}
-	wireText := m.Text
-	var mentionedJIDs []string
-	if m.mentionsJSON != "" {
-		_, waText, jids := buildMentions(m.Text, m.mentionsJSON, m.Chat)
-		wireText, mentionedJIDs = waText, jids
-	}
 	said := &waConsumerApplication.ConsumerApplication_Content{
-		Content: &waConsumerApplication.ConsumerApplication_Content_MessageText{
-			MessageText: &waCommon.MessageText{Text: proto.String(wireText), MentionedJID: mentionedJIDs},
-		},
+		Content: &waConsumerApplication.ConsumerApplication_Content_MessageText{MessageText: secretText(m.Text, m.mentionsJSON)},
 	}
-	if m.Kind != kindText {
+	if m.load != nil {
 		said = m.load.content
 	}
-	content := &waConsumerApplication.ConsumerApplication{
+	var content armadillo.RealMessageApplicationSub = &waConsumerApplication.ConsumerApplication{
 		Payload: &waConsumerApplication.ConsumerApplication_Payload{
 			Payload: &waConsumerApplication.ConsumerApplication_Payload_Content{
 				Content: said,
 			},
 		},
+	}
+	if latitude, longitude, ok := coordinates(m.Link); ok && m.Kind == kindPlace {
+		content = placeCard(m.Text, latitude, longitude)
 	}
 	meta := e.lasts(m.Chat)
 	if m.Forwarded {
@@ -313,6 +327,7 @@ func (e *Engine) deliverSecret(ctx context.Context, m message, kind table.Thread
 		}
 		meta.QuotedMessage = &waMsgApplication.MessageApplication_Metadata_QuotedMessage{
 			StanzaID:    proto.String(m.ReplyID),
+			RemoteJID:   proto.String(address(m.Chat, kind).String()),
 			Participant: proto.String(participant),
 		}
 	}

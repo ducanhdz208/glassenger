@@ -119,7 +119,7 @@ func TestPeopleAreFoundByName(t *testing.T) {
 		{ResultId: fmt.Sprint(me), ThreadType: table.ONE_TO_ONE, DisplayName: "Me", CanViewerMessage: true},
 	}
 	got, err := e.FindPeople("lan")
-	if err != nil || got != `[{"id":"400","name":"Lan","picture":"","about":"Hanoi"}]` {
+	if err != nil || got != `[{"id":"400","name":"Lan","picture":"","about":"Hanoi"},{"id":"402","name":"A group","picture":"","about":"","group":true}]` {
 		t.Error(got, err)
 	}
 }

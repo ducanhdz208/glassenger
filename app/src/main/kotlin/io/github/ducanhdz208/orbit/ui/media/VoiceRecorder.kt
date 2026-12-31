@@ -1,6 +1,10 @@
 package io.github.ducanhdz208.orbit.ui.media
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.widget.Toast
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaMuxer
@@ -13,6 +17,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.ducanhdz208.orbit.core.Holding
 import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.Piece
 import io.github.ducanhdz208.orbit.core.Wave
@@ -54,6 +59,12 @@ class VoiceRecorder(private val context: Context, private val scope: CoroutineSc
     private var listening: Job? = null
     private val samples = ArrayList<Float>()
 
+    // Music rests while somebody speaks or listens to what was said, and goes on afterwards.
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        .setOnAudioFocusChangeListener { if (it < 0) pause() }.build()
+
     fun start(): Boolean {
         if (recording) return true
         clear()
@@ -65,6 +76,7 @@ class VoiceRecorder(private val context: Context, private val scope: CoroutineSc
     private fun begin(): Boolean {
         val file = File(context.cacheDir, "voice-${System.nanoTime()}.m4a")
         val rec = MediaRecorder(context)
+        audio.requestAudioFocus(focus)
         runCatching {
             rec.apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -79,6 +91,7 @@ class VoiceRecorder(private val context: Context, private val scope: CoroutineSc
         }.onFailure {
             rec.release()
             file.delete()
+            audio.abandonAudioFocusRequest(focus)
             return false
         }
         recorder = rec
@@ -104,6 +117,7 @@ class VoiceRecorder(private val context: Context, private val scope: CoroutineSc
         ticker = null
         val rec = recorder ?: return
         recorder = null
+        audio.abandonAudioFocusRequest(focus)
         val long = SystemClock.elapsedRealtime() - startedAt
         val fine = runCatching { rec.stop() }.isSuccess
         runCatching { rec.release() }
@@ -132,21 +146,28 @@ class VoiceRecorder(private val context: Context, private val scope: CoroutineSc
         if (playing) return hush()
         val file = whole() ?: return
         val made = MediaPlayer()
-        if (runCatching { made.setDataSource(file.path); made.prepare(); made.start() }.isFailure) return made.release()
-        made.setOnCompletionListener { hush() }
         player = made
         playing = true
-        listening = scope.launch {
-            while (isActive) {
-                heardMs = runCatching { made.currentPosition.toLong() }.getOrDefault(0)
-                delay(60)
+        made.setOnCompletionListener { hush() }
+        made.setOnErrorListener { _, _, _ -> hush(); true }
+        made.setOnPreparedListener {
+            if (player !== made) return@setOnPreparedListener
+            audio.requestAudioFocus(focus)
+            made.start()
+            listening = scope.launch {
+                while (isActive) {
+                    heardMs = runCatching { made.currentPosition.toLong() }.getOrDefault(0)
+                    delay(60)
+                }
             }
         }
+        runCatching { made.setDataSource(file.path); made.prepareAsync() }.onFailure { hush() }
     }
 
     private fun hush() {
         listening?.cancel()
         listening = null
+        if (player != null) audio.abandonAudioFocusRequest(focus)
         runCatching { player?.release() }
         player = null
         playing = false
@@ -179,8 +200,9 @@ class VoiceRecorder(private val context: Context, private val scope: CoroutineSc
         val wave = Wave.write(samples)
         parts.remove(file)
         clear()
-        if (file == null || !file.exists() || file.length() == 0L || duration < 600L) {
+        if (file == null || !file.exists() || file.length() == 0L || duration < Holding.LEAST) {
             file?.delete()
+            Toast.makeText(context, "Hold to record", Toast.LENGTH_SHORT).show()
             return null
         }
         return Piece(kind = Message.VOICE, file = file.path, mime = "audio/mp4", wave = wave, duration = duration)

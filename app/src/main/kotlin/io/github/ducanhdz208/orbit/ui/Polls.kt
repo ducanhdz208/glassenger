@@ -41,6 +41,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -190,19 +192,30 @@ private fun androidx.compose.foundation.layout.ColumnScope.NewPoll(chat: Chat, s
     }
     val given by remember { derivedStateOf { options.map { it.text.toString().trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() } } }
     val ready by remember { derivedStateOf { question.text.isNotBlank() && given.size >= 2 } }
+    // The sheet stays until Messenger has the poll, so that nothing that was typed is lost when it refuses.
+    var asking by remember { mutableStateOf(false) }
+    val there by rememberUpdatedState(shown)
     fun create() {
-        if (!ready) return
+        if (!ready || asking) return
         val words = question.text.toString().trim()
         val answers = given
-        onClose()
-        app.scope.launch(Dispatchers.Main) { app.messenger.newPoll(chat.id, words, answers)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
+        asking = true
+        app.scope.launch(Dispatchers.Main) {
+            val problem = app.messenger.newPoll(chat.id, words, answers)
+            asking = false
+            if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
+            else if (there) onClose() // unless it was closed meanwhile, and something else is up
+        }
     }
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text("New poll", Modifier.semantics { heading() }, Type.headline)
-        LiquidButton(::create, rememberCardBackdrop(palette.sheet), enabled = ready, height = 42.dp, floats = false, lit = ready) { Text("Create", style = Type.subheadStrong, color = if (ready) palette.onAccent else palette.secondary) }
+        val may = ready && !asking
+        LiquidButton(::create, rememberCardBackdrop(palette.sheet), enabled = may, height = 48.dp, floats = false, lit = may) {
+            Text(if (asking) "Creating…" else "Create", style = Type.subheadStrong, color = if (may) palette.onAccent else palette.secondary)
+        }
     }
     Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
-        Field { OneLine(question, "Ask a question", Modifier.focusRequester(focus), 200, sentence) { } }
+        Field { OneLine(question, "Ask a question", Modifier.focusRequester(focus), LONGEST_OPTION, sentence) { } }
         Box(Modifier.height(4.dp))
         options.forEachIndexed { index, option ->
             key(option) { Field { OneLine(option, "Option ${index + 1}", most = LONGEST_OPTION, options = sentence) { } } }
@@ -224,17 +237,26 @@ private fun AddOption(chat: Chat, message: Message, shown: Boolean, onClose: () 
     val words = remember(message.key) { TextFieldState() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(shown) { if (shown) { delay(260); runCatching { focus.requestFocus() } } else keyboard?.hide() }
+    var asking by remember(message.key) { mutableStateOf(false) }
+    val there by rememberUpdatedState(shown)
     fun add() {
         val text = words.text.toString().trim()
-        if (text.isEmpty()) return
-        onClose()
-        app.scope.launch(Dispatchers.Main) { app.messenger.addOption(chat.id, message.poll, text)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
+        if (text.isEmpty() || asking) return
+        asking = true
+        app.scope.launch(Dispatchers.Main) {
+            val problem = app.messenger.addOption(chat.id, message.poll, text)
+            asking = false
+            if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
+            else if (there) onClose()
+        }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 18.dp), Arrangement.spacedBy(14.dp)) {
         Text("Add an option", Modifier.semantics { heading() }, Type.headline)
         Text(message.text, style = Type.subhead, color = palette.secondary, maxLines = 2)
         Field { OneLine(words, "Your answer", Modifier.focusRequester(focus), LONGEST_OPTION, KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done)) { add() } }
-        LiquidButton(::add, rememberCardBackdrop(palette.sheet), Modifier.align(Alignment.End), height = 48.dp, floats = false, lit = true) { Text("Add", style = Type.subheadStrong, color = palette.onAccent) }
+        LiquidButton(::add, rememberCardBackdrop(palette.sheet), Modifier.align(Alignment.End), enabled = !asking, height = 48.dp, floats = false, lit = !asking) {
+            Text(if (asking) "Adding…" else "Add", style = Type.subheadStrong, color = if (asking) palette.secondary else palette.onAccent)
+        }
     }
 }
 

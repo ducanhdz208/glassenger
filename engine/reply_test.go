@@ -131,3 +131,21 @@ func TestPutGapMessagePreservesArchiveCursor(t *testing.T) {
 		t.Errorf("archive cursor mutated: to=%d end=%d", to, end)
 	}
 }
+
+func TestAnAnswerKeepsNothingOfWhatWasTakenBack(t *testing.T) {
+	e := open(t)
+	e.take(&table.LSTable{LSInsertMessage: []*table.LSInsertMessage{
+		{ThreadKey: mai, MessageId: "mid.p", SenderId: mai, TimestampMs: 1000, Text: "a secret"},
+		{ThreadKey: mai, MessageId: "mid.r", SenderId: me, TimestampMs: 2000, Text: "oh", ReplySourceId: "mid.p", ReplyMediaUrl: "https://p/thumb"},
+	}})
+	e.take(&table.LSTable{LSDeleteThenInsertMessage: []*table.LSDeleteThenInsertMessage{{ThreadKey: mai, MessageId: "mid.p", SenderId: mai, TimestampMs: 1000, IsUnsent: true}}})
+	check := func() {
+		if m := messages(t, e, mai)[1]; m.ReplyURL != "" || m.ReplyText != kindUnsent {
+			t.Errorf("%+v", m)
+		}
+	}
+	check()
+	// Read once more, the answer still brings the picture along.
+	e.take(&table.LSTable{LSInsertMessage: []*table.LSInsertMessage{{ThreadKey: mai, MessageId: "mid.r", SenderId: me, TimestampMs: 2000, Text: "oh", ReplySourceId: "mid.p", ReplyMediaUrl: "https://p/thumb"}}})
+	check()
+}

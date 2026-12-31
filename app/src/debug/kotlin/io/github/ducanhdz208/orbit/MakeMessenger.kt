@@ -15,6 +15,9 @@ import io.github.ducanhdz208.orbit.core.Fetched
 import io.github.ducanhdz208.orbit.core.Finding
 import io.github.ducanhdz208.orbit.core.Found
 import io.github.ducanhdz208.orbit.core.Friend
+import io.github.ducanhdz208.orbit.core.Finds
+import io.github.ducanhdz208.orbit.core.Further
+import io.github.ducanhdz208.orbit.core.Sieve
 import io.github.ducanhdz208.orbit.core.Ballot
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Lot
@@ -91,8 +94,8 @@ private fun drawPage(context: Context): String {
 /** Invented people and messages. Nothing here is real, and nothing goes over the network. */
 private class Pretend(
     private val context: Context, private val account: String, private val page: String, private val scope: CoroutineScope, private val views: List<String>, private val write: File,
-    private val drawn: List<MessengerTheme>,
-) : Messenger {
+    private val drawn: List<MessengerTheme>, private val further: MadeFurther = MadeFurther(account),
+) : Messenger, Further by further {
     private val now = System.currentTimeMillis()
     private val minute = 60_000L
 
@@ -125,8 +128,8 @@ private class Pretend(
                 faces = if (index == 5) listOf(page, page) else emptyList(),
             )
         }
-        chats.value = list
-        said.value = list.associate { it.id to (if (it.group) group(it) else pair(it)) }
+        chats.value = MakeTalk.chats(list)
+        said.value = MakeTalk.said(list.associate { it.id to (if (it.group) group(it) else pair(it)) }, list, page)
         if (account.isEmpty()) listen()
     }
 
@@ -162,6 +165,12 @@ private class Pretend(
             Message("${chat.id}-p", "Tuấn", "Tuấn!", "", false, chat.activity - 8 * minute, Message.PHOTO, url = page, width = 540, height = 900) +
             Message("${chat.id}-rp", "Mai", "Mai!", "", false, chat.activity - 7 * minute - 30_000, text = "wait look at this", replyId = "${chat.id}-p", replySender = "Tuấn", replyText = Message.PHOTO, replyUrl = page, replyKind = Message.PHOTO) +
             Message("${chat.id}-q", "Tuấn", "Tuấn!", "", false, chat.activity - 7 * minute, text = "question 3", reactions = listOf(Reaction("😆", 2, who = "Linh, Kiên"), Reaction("❤️", who = "Mai"))) +
+            // Looked at once, one still unopened, and somebody who is named twice over.
+            Message("${chat.id}-once", "Mai", "Mai!", "", false, chat.activity - 6 * minute - 50_000, Message.PHOTO, once = Message.ONCE_NEW) +
+            Message("${chat.id}-seen", "Me", "me", "", true, chat.activity - 6 * minute - 40_000, Message.VIDEO, once = Message.ONCE_SEEN) +
+            Message("${chat.id}-shot", "Mai", "Mai!", "", false, chat.activity - 6 * minute - 30_000, Message.INFO, "Mai took a screenshot") +
+            Message("${chat.id}-named", "Linh", "Linh!", "", false, chat.activity - 6 * minute - 20_000, text = "@Mai Phạm and @Me, ask @everyone", named = true,
+                mentions = listOf(Mention("11", "Mai Phạm"), Mention("me", "Me"), Mention("0", "everyone", everyone = true))) +
             (0 until 5).map { Message("${chat.id}-album#$it".removeSuffix("#0"), "Kiên", "Kiên!", "", false, chat.activity - 6 * minute, Message.PHOTO, url = views[it % views.size], width = if (it % 2 == 0) 900 else 540, height = if (it % 2 == 0) 600 else 900) } +
             Message("${chat.id}-poll", "Linh", "Linh!", "", false, chat.activity - 5 * minute, Message.POLL, "Where do we meet?", poll = "70", ballot = Ballot(listOf(
                 Option("1", "The library", 2, who = listOf("Linh", "Kiên"), faces = listOf(page, "")), Option("2", "The café around the corner, the one with the green door", 1, who = listOf("Tuấn"), faces = listOf("")), Option("3", "At mine"),
@@ -225,8 +234,22 @@ private class Pretend(
         }
     }
 
-    override val typing = MutableStateFlow(setOf("${100200300L + 3 * 7717L}"))
-    override val typists = MutableStateFlow(mapOf("${100200300L + 3 * 7717L}" to Typist("${100200300L + 3 * 7717L}", "Dad", "")))
+    override val typing = MutableStateFlow(setOf("${100200300L + 3 * 7717L}", "${100200300L + 5 * 7717L}"))
+    override val typists = MutableStateFlow(
+        mapOf(
+            "${100200300L + 3 * 7717L}" to listOf(Typist("${100200300L + 3 * 7717L}", "Dad", "")),
+            "${100200300L + 5 * 7717L}" to listOf(Typist("Linh!", "Linh", page, recording = true), Typist("Mai!", "Mai", "", recording = true)),
+        ),
+    )
+
+    /** What is looked at once is the same page every time, and then it is over. */
+    override suspend fun openOnce(chat: String, message: String): Fetched {
+        delay(600)
+        return Fetched(page.removePrefix("file://"))
+    }
+
+    override suspend fun closeOnce(chat: String, message: String) =
+        said.update { all -> all + (chat to all[chat].orEmpty().map { if (it.id == message) it.copy(once = Message.ONCE_SEEN) else it }) }
     override val arrivals = MutableSharedFlow<Long>(extraBufferCapacity = 16)
     override fun login(cookies: String) { loggedIn.value = true }
     override fun visible(on: Boolean) = Unit
@@ -305,7 +328,7 @@ private class Pretend(
     override suspend fun send(chat: String, text: String, replyTo: String, mentions: List<Mention>) {
         val target = if (replyTo.isNotEmpty()) said.value[chat].orEmpty().firstOrNull { it.id == replyTo } else null
         val message = Message(
-            "new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis(), text = text.trim(), state = Message.SENDING,
+            "new-${System.nanoTime()}", "Me", "me", "", true, System.currentTimeMillis(), text = text.trim(), state = Message.SENDING, mentions = mentions,
             replyId = replyTo, replySender = target?.let { if (it.mine) "You" else it.sender }.orEmpty(), replyText = target?.let { it.text.ifEmpty { it.kind } }.orEmpty(),
             replyUrl = target?.url.orEmpty(), replyKind = target?.kind.orEmpty(),
         )
@@ -349,7 +372,31 @@ private class Pretend(
         }
         said.update { it + (chat to it[chat].orEmpty() + new) }
         context.orbit.note("try: ${files.joinToString { "${File(it).length() / 1000} KB" }} handed on")
-        scope.launch { for (message in new) { delay(900); settle(chat, message.id, Message.SENT) } }
+        // With a file of the name "slow" they take long enough to be stopped.
+        val pause = if (File(write.parentFile, "slow").exists()) 900L else 110L
+        scope.launch {
+            for (message in new) {
+                stopped -= message.id
+                for (share in listOf(-1, 15, 30, 45, 60, 75, 90)) {
+                    if (message.id in stopped) break
+                    progress.update { it + (message.id to share) }
+                    delay(pause)
+                }
+                progress.update { it - message.id }
+                settle(chat, message.id, if (message.id in stopped) Message.FAILED else Message.SENT)
+            }
+        }
+        return null
+    }
+
+    override val mayOnce = true
+
+    /** As in an open chat the words stand on the first picture, and in an encrypted one behind the last. */
+    override suspend fun sendPicturesWith(chat: String, files: List<String>, words: String, replyTo: String, mentions: List<Mention>): String? {
+        sendPictures(chat, files, replyTo)?.let { return it }
+        val first = said.value[chat].orEmpty().takeLast(files.size).first().id
+        if (chats.value.orEmpty().firstOrNull { it.id == chat }?.encrypted == false) said.update { all -> all + (chat to all[chat].orEmpty().map { if (it.id == first) it.copy(text = words) else it }) }
+        else send(chat, words, "", mentions)
         return null
     }
 
@@ -390,10 +437,12 @@ private class Pretend(
         val target = if (replyTo.isNotEmpty()) said.value[chat].orEmpty().firstOrNull { it.id == replyTo } else null
         val added = pieces.mapIndexed { idx, piece ->
             val copy = File(context.cacheDir, "demo-${System.nanoTime()}-$idx").also { File(piece.file).copyTo(it, overwrite = true) }
+            val shownAsIs = piece.kind == Message.GIF || piece.kind == Message.PHOTO || piece.kind == Message.STICKER
             val msg = Message(
                 "new-${System.nanoTime()}-$idx", "Me", "me", "", true, System.currentTimeMillis() + idx,
-                kind = piece.kind, text = if (idx == 0 && pieces.size == 1 && words.isNotBlank()) words else piece.name,
-                url = if (piece.poster.isNotEmpty()) "file://${File(piece.poster).copyTo(File(context.cacheDir, "demo-poster-${System.nanoTime()}"))}" else if (piece.kind == Message.GIF) "file://${copy.path}" else "",
+                kind = piece.kind, text = if (idx == 0 && pieces.size == 1 && words.isNotBlank()) words else if (piece.kind == Message.FILE || piece.kind == Message.GIF) piece.name else "",
+                url = if (piece.poster.isNotEmpty()) "file://${File(piece.poster).copyTo(File(context.cacheDir, "demo-poster-${System.nanoTime()}"))}" else if (shownAsIs) "file://${copy.path}" else "",
+                once = if (piece.once) Message.ONCE_NEW else 0,
                 width = piece.width, height = piece.height, duration = piece.duration, mime = piece.mime, name = piece.name, wave = piece.wave,
                 state = Message.SENT,
                 replyId = if (idx == 0) replyTo else "",
@@ -404,6 +453,8 @@ private class Pretend(
             msg
         }
         said.update { it + (chat to it[chat].orEmpty() + added) }
+        // Words that could not stand below one picture or file follow, as they do with the engine.
+        if (words.isNotBlank() && pieces.size > 1) send(chat, words)
         return null
     }
 
@@ -444,7 +495,7 @@ private class Pretend(
         chats.update { list -> list?.map { if (it.id == chat) it.copy(pinned = on) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
 
     override suspend fun mute(chat: String, on: Boolean): String? {
-        chats.update { list -> list?.map { if (it.id == chat) it.copy(muted = on) else it } }
+        chats.update { list -> list?.map { if (it.id == chat) it.copy(muted = on, mutedUntil = if (on) -1 else 0) else it } }
         return null
     }
 
@@ -452,7 +503,32 @@ private class Pretend(
 
     override suspend fun reacted(since: Long): List<Reacted> = loved.value.filter { it.ts > since }
 
-    override suspend fun muteFor(chat: String, minutes: Int): String? = mute(chat, minutes != 0)
+    override suspend fun muteFor(chat: String, minutes: Int): String? {
+        chats.update { list -> list?.map { if (it.id == chat) it.copy(muted = minutes != 0, mutedUntil = if (minutes > 0) System.currentTimeMillis() + minutes * minute else minutes.toLong()) else it } }
+        return null
+    }
+
+    override suspend fun muteCalls(chat: String, on: Boolean): String? {
+        delay(400)
+        chats.update { list -> list?.map { if (it.id == chat) it.copy(callsMuted = on) else it } }
+        return null
+    }
+
+    override suspend fun muteNames(chat: String, on: Boolean): String? {
+        delay(400)
+        chats.update { list -> list?.map { if (it.id == chat) it.copy(namesMuted = on) else it } }
+        return null
+    }
+
+    override suspend fun searchWith(words: String, chat: String, sieve: Sieve, limit: Int): List<MessageHit> = said.value.entries
+        .filter { chat.isEmpty() || it.key == chat }
+        .flatMap { (cid, list) ->
+            list.filter {
+                Finds.marks(it.text, words).isNotEmpty() && it.ts >= sieve.since && (sieve.kind.isEmpty() || it.kind == sieve.kind) &&
+                    (sieve.from.isEmpty() || if (sieve.from == me.value.id) it.mine else !it.mine && (it.from == sieve.from || cid == sieve.from))
+            }.map { MessageHit(cid, it.id, it.sender, it.text, it.ts) }
+        }
+        .sortedByDescending { it.ts }.take(limit)
 
     /** Like the engine, it shows the reaction at once and takes it back when Facebook refuses. What a message says may change that. */
     override suspend fun react(chat: String, message: String, emoji: String): String? {
@@ -516,7 +592,9 @@ private class Pretend(
     }
 
     override fun info(chat: String): Flow<ChatInfo> = combine(said, nicks, crowds) { all, nick, crowd ->
-        ChatInfo("Mai Phạm Thu", crowd[chat].orEmpty().map { it.copy(nick = nick[it.id].orEmpty()) }, all[chat].orEmpty().filter { it.kind == Message.PHOTO }, if (named(chat).let { it.group && !it.encrypted }) "https://m.me/j/Example123/" else "")
+        // Between two people there is only a list once one has a name for oneself there.
+        val inside = crowd[chat] ?: if (me.value.id in nick && !named(chat).group) listOf(Member(me.value.id, me.value.name, me = true)) else emptyList()
+        ChatInfo("Mai Phạm Thu", inside.map { it.copy(nick = nick[it.id].orEmpty()) }, all[chat].orEmpty().filter { it.kind == Message.PHOTO }, if (named(chat).let { it.group && !it.encrypted }) "https://m.me/j/Example123/" else "")
     }
 
     /** On Messenger, but in no list of this phone. */
@@ -725,7 +803,7 @@ private class Pretend(
     }.takeLast(limit).reversed()
 
     override suspend fun together(person: String): List<Chat> = chats.value.orEmpty().filter { chat -> crowds.value[chat.id].orEmpty().any { it.id == person } }
-    override suspend fun blockedPeople(): List<Member> = chats.value.orEmpty().filter { it.blocked }.map { Member(it.id, it.name, picture = it.picture) }
+    override suspend fun blockedPeople(): List<Member> = (chats.value.orEmpty() + asideChats.value).filter { it.blocked }.map { Member(it.id, it.name, picture = it.picture) }
     override fun receipts(on: Boolean) = Unit
 
     override fun noPicture(chat: String, why: String) = Unit
@@ -735,10 +813,19 @@ private class Pretend(
     private val asideChats = MutableStateFlow(
         listOf(
             Chat("990001", "Minh Anh", snippet = "Hey, are we in the same CS lab?", activity = now - 45 * minute, unread = true, folder = "requests"),
+            Chat("990003", "Study buddies wanted", snippet = "join us on Friday", sender = "Vy", activity = now - 3 * 60 * minute, unread = true, group = true, folder = "requests"),
+            Chat("990004", "Khánh Vũ", snippet = "I think this is yours", activity = now - 26 * 60 * minute, folder = "requests"),
+            Chat("990005", "Prize Team", snippet = "You have won a phone", activity = now - 50 * 60 * minute, folder = "spam"),
+            Chat("990006", "Old Neighbour", snippet = "long time", activity = now - 80 * 60 * minute, folder = "restricted"),
             Chat("990002", "Old dorm group", snippet = "keys returned", activity = now - 12 * 60 * minute, group = true, folder = "archived"),
         ),
     )
 
+    /** What is put away changes the lists beside the chats, and whoever looks at one hears of it. */
+    private fun aside(change: (List<Chat>) -> List<Chat>) {
+        asideChats.update(change)
+        arrivals.tryEmit(System.nanoTime())
+    }
     override fun sendTyping(chat: String, on: Boolean) = Unit
     override suspend fun markUnread(chat: String): String? {
         chats.update { list -> list?.map { if (it.id == chat) it.copy(unread = true) else it } }
@@ -748,22 +835,23 @@ private class Pretend(
         if (away) {
             val moved = chats.value.orEmpty().firstOrNull { it.id == chat }?.copy(folder = "archived")
             chats.update { list -> list?.filterNot { it.id == chat } }
-            if (moved != null) asideChats.update { list -> list.filterNot { it.id == chat } + moved }
+            if (moved != null) aside { list -> list.filterNot { it.id == chat } + moved }
         } else {
             val restored = asideChats.value.firstOrNull { it.id == chat }?.copy(folder = "")
-            asideChats.update { list -> list.filterNot { it.id == chat } }
+            aside { list -> list.filterNot { it.id == chat } }
             if (restored != null) chats.update { list -> (list.orEmpty() + restored).sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
         }
         return null
     }
     override suspend fun deleteChat(chat: String): String? {
         chats.update { list -> list?.filterNot { it.id == chat } }
-        asideChats.update { list -> list.filterNot { it.id == chat } }
+        aside { list -> list.filterNot { it.id == chat } }
         said.update { it - chat }
         return null
     }
     override suspend fun block(person: String, on: Boolean): String? {
         chats.update { list -> list?.map { if (it.id == person) it.copy(blocked = on) else it } }
+        aside { list -> list.map { if (it.id == person) it.copy(blocked = on) else it } }
         return null
     }
     override suspend fun leaveGroup(chat: String): String? {
@@ -772,10 +860,21 @@ private class Pretend(
         return null
     }
     override suspend fun aside(): List<Chat> = asideChats.value
-    override suspend fun fetchAside(which: String, more: Boolean): String? = null
+    private var pages = 0
+
+    /** The archive goes back two pages further. */
+    override suspend fun fetchAside(which: String, more: Boolean): String? {
+        delay(700)
+        if (which == "requests") (knocks as MutableStateFlow).value = 0
+        if (more && which == "archived" && pages < 2) {
+            val page = ++pages
+            aside { list -> list + List(5) { Chat("${991_000 + page * 10 + it}", "Old friend ${(page - 1) * 5 + it + 1}", snippet = "see you", activity = now - (page * 30L + it) * 24 * 60 * minute, folder = "archived") } }
+        }
+        return null
+    }
     override suspend fun acceptRequest(chat: String): String? {
         val accepted = asideChats.value.firstOrNull { it.id == chat }?.copy(folder = "")
-        asideChats.update { list -> list.filterNot { it.id == chat } }
+        aside { list -> list.filterNot { it.id == chat } }
         if (accepted != null) chats.update { list -> (list.orEmpty() + accepted).sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
         return null
     }

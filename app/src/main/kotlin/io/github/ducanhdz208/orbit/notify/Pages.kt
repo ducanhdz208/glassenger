@@ -46,6 +46,14 @@ object Pages {
         context.orbit.note("Setting up: $step opened page $opened of ${ways.size}")
     }
 
+    /** The page about one conversation, where its sound and vibration are. A phone without such a page gets that of the whole app. */
+    fun conversation(context: Context, conversation: String) {
+        val name = context.packageName
+        val ways = listOf(category(name).putExtra(Settings.EXTRA_CONVERSATION_ID, conversation), Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, name))
+        val opened = ways.indexOfFirst { way -> runCatching { context.startActivity(way.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+        context.orbit.note("Sound of a chat: opened page $opened of ${ways.size}")
+    }
+
     private fun category(name: String) =
         Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, name).putExtra(Settings.EXTRA_CHANNEL_ID, Channels.MESSAGES)
 }

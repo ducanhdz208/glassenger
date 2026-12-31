@@ -315,26 +315,26 @@ func TestSomebodyTypesUntilTheySayIt(t *testing.T) {
 	e.typing(writes(900, mai, true))
 	e.ear().forget()
 	e.typing(writes(900, tuan, false))
-	if e.TypingWho("900") == "" || e.ear().hears("quiet900") {
+	if e.TypingWho("900") == "[]" || e.ear().hears("quiet900 300") {
 		t.Error("somebody else is still at it")
 	}
 	e.take(&table.LSTable{LSInsertMessage: []*table.LSInsertMessage{{ThreadKey: 900, MessageId: "mid.1", SenderId: tuan, TimestampMs: 9000, Text: "me too"}}})
-	if e.TypingWho("900") == "" {
+	if e.TypingWho("900") == "[]" {
 		t.Error("that was not from the one who types")
 	}
 	e.take(&table.LSTable{LSInsertMessage: []*table.LSInsertMessage{{ThreadKey: 900, MessageId: "mid.2", SenderId: mai, TimestampMs: 9001, Text: "there it is"}}})
-	if e.TypingWho("900") != "" || !e.ear().hears("quiet900") {
+	if e.TypingWho("900") != "[]" || !e.ear().hears("quiet900 200") {
 		t.Error("they have said it")
 	}
 
 	// One's own other device types as well, and in an encrypted chat it says so to this one.
 	e.secretPresence(&events.ChatPresence{MessageSource: waTypes.MessageSource{Chat: withTuan, Sender: withTuan}, State: waTypes.ChatPresenceComposing})
 	e.secretPresence(&events.ChatPresence{MessageSource: waTypes.MessageSource{Chat: withTuan, Sender: waTypes.JID{User: "100", Server: waTypes.MessengerServer}}, State: waTypes.ChatPresenceComposing})
-	if e.TypingWho("300") == "" {
+	if e.TypingWho("300") == "[]" {
 		t.Error("the other one still types")
 	}
 	e.takeSecret(encrypted("1", tuan, withTuan, 20, words("hi")))
-	if e.TypingWho("300") != "" || !e.ear().hears("quiet300") {
+	if e.TypingWho("300") != "[]" || !e.ear().hears("quiet300 300") {
 		t.Error("they have said it, encrypted")
 	}
 }

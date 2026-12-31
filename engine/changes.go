@@ -26,9 +26,9 @@ var errNotTheirs = errors.New("the message is from somebody else")
 
 // reserved tells whether an ID is of a form that only Facebook and Orbit give out. The ID of an encrypted message is a number that its
 // sender chooses. With one of these forms it could take the place of a message of the normal chat (mid.), of one on its way (local:), of a
-// call (call:), or of what belongs to another message (#).
+// call (call:), of a note about a key (key:), or of what belongs to another message (#).
 func reserved(id string) bool {
-	return strings.HasPrefix(id, "mid.") || strings.HasPrefix(id, "local:") || strings.HasPrefix(id, "call:") || strings.Contains(id, "#")
+	return strings.HasPrefix(id, "mid.") || strings.HasPrefix(id, "local:") || strings.HasPrefix(id, "call:") || strings.HasPrefix(id, "key:") || strings.Contains(id, "#")
 }
 
 // takeBack obeys the author of a message who does not want it to be read any more.
@@ -52,9 +52,11 @@ func erase(tx *sql.Tx, chat int64, id string) error {
 		`DELETE FROM orbit_media WHERE chat = ?1 AND (id = ?2 OR id > ?2 || '#' AND id < ?2 || '$')`,
 		`DELETE FROM orbit_messages WHERE chat = ?1 AND id > ?2 || '#' AND id < ?2 || '$'`, // more pictures of the same message: the sign $ follows on #
 		`DELETE FROM orbit_reactions WHERE chat = ?1 AND id = ?2`,
+		`DELETE FROM orbit_once WHERE chat = ?1 AND id = ?2`,
 		`DELETE FROM orbit_pins WHERE chat = ?1 AND id = ?2`,
+		`UPDATE orbit_messages SET reply_url = '', reply_text = '' WHERE chat = ?1 AND reply_id = ?2`, // nothing of it stays in the answers
 		`UPDATE orbit_messages SET kind = '` + kindUnsent + `', text = '', url = '', link = '', quote = '', about = '', thumb = '', reply_id = '', reply_sender = '', reply_text = '', reply_url = '',
-			width = 0, height = 0, changed = 0, forwarded = 0, big = 0, poll = '' WHERE chat = ?1 AND id = ?2`,
+			width = 0, height = 0, changed = 0, forwarded = 0, big = 0, poll = '', mentions = '', once = 0 WHERE chat = ?1 AND id = ?2`,
 	} {
 		if _, err := tx.Exec(query, chat, id); err != nil {
 			return err
@@ -78,7 +80,11 @@ func rewrite(tx *sql.Tx, chat int64, id string, sender int64, text string, at in
 			ON CONFLICT DO UPDATE SET text = excluded.text, at = excluded.at WHERE gone = 0 AND excluded.at >= at`, chat, id, sender, text, at)
 		return err
 	}
-	_, err = tx.Exec(`UPDATE orbit_messages SET text = ?, edited = ? WHERE chat = ? AND id = ? AND kind <> ? AND edited <= ?`, text, at, chat, id, kindUnsent, at)
+	// A card that was made of the words is words again.
+	if _, err = tx.Exec(`UPDATE orbit_messages SET kind = ?1, url = '', link = '' WHERE chat = ?2 AND id = ?3 AND kind = ?4 AND edited <= ?5`, kindText, chat, id, kindLink, at); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE orbit_messages SET edits = edits + (text <> ?1), text = ?1, edited = ?2 WHERE chat = ?3 AND id = ?4 AND kind <> ?5 AND edited <= ?2`, text, at, chat, id, kindUnsent)
 	return err
 }
 

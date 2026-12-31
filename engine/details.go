@@ -80,7 +80,55 @@ func (s *archive) addDetails(chat int64, list []Message) error {
 			list[place].details = d
 		}
 	}
-	return rows.Err()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for i := range list {
+		if list[i].ReplyKind == kindUnsent { // what was taken back shows neither its picture nor its words in the answers to it
+			list[i].ReplyURL, list[i].ReplyText = "", kindUnsent
+		}
+	}
+	return s.addNamed(chat, list, places)
+}
+
+// addNamed tells who is named in messages that were just read.
+func (s *archive) addNamed(chat int64, list []Message, places map[string]int) error {
+	rows, err := s.db.Query(`SELECT id, mentions, once FROM orbit_messages WHERE chat = ? AND ts BETWEEN ? AND ? AND (mentions <> '' OR once > 0)`, chat, list[0].TS, list[len(list)-1].TS)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, named string
+		var once int
+		if err = rows.Scan(&id, &named, &once); err != nil {
+			return err
+		}
+		if place, ok := places[id]; ok {
+			list[place].Mentions = stillNamed(list[place].Text, readMentions(named))
+			list[place].Once = once
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	return s.hideOnce(chat, list)
+}
+
+// hideOnce takes the picture out of answers to what may be looked at one time.
+func (s *archive) hideOnce(chat int64, list []Message) error {
+	for i := range list {
+		if list[i].ReplyURL == "" {
+			continue
+		}
+		var once bool
+		if err := s.db.QueryRow(`SELECT coalesce((SELECT once > 0 FROM orbit_messages WHERE chat = ? AND id = ?), 0)`, chat, list[i].ReplyID).Scan(&once); err != nil {
+			return err
+		} else if once {
+			list[i].ReplyURL = ""
+		}
+	}
+	return nil
 }
 
 // kindOfBlob tells what an attachment of a normal message is.

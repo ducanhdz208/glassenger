@@ -3,10 +3,10 @@ package io.github.ducanhdz208.orbit.core
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
-/** Somebody whom Facebook has found by name. [about] is what it says about them, such as where they live. */
+/** Somebody whom Facebook has found by name, or a [group]. [about] is what it says about them, such as where they live. */
 @Immutable
 @Serializable
-data class Found(val id: String, val name: String = "", val picture: String = "", val about: String = "")
+data class Found(val id: String, val name: String = "", val picture: String = "", val about: String = "", val group: Boolean = false)
 
 /** Whom a search has found, or why it could not. */
 @Immutable
@@ -53,14 +53,15 @@ object People {
     /**
      * Whom Facebook has found besides [here], who are shown already. Somebody who goes by a nickname is only found by their name
      * there, so it stands below. While the answer is still that to other words, only those stay who fit the new ones as well.
+     * Groups are only there for who asks for [groups]: nobody can be chosen for a group who is one.
      */
-    fun besides(here: List<Chat>, known: List<Chat>, found: List<Found>, words: String, answered: Boolean): List<Someone> {
+    fun besides(here: List<Chat>, known: List<Chat>, found: List<Found>, words: String, answered: Boolean, groups: Boolean = false): List<Someone> {
         val shown = here.mapTo(HashSet()) { it.id }
         val chats = known.associateBy { it.id }
         val fits = if (answered) null else search(found.map { Chat(it.id, it.name) }, words).mapTo(HashSet()) { it.id }
-        return found.filter { (fits == null || it.id in fits) && shown.add(it.id) }.map { one ->
+        return found.filter { (groups || !it.group) && (fits == null || it.id in fits) && shown.add(it.id) }.map { one ->
             val chat = chats[one.id]
-            if (chat == null) Someone(Chat(one.id, one.name, one.picture), one.about) else Someone(chat, if (one.name != chat.title) one.name else one.about)
+            if (chat == null) Someone(Chat(one.id, one.name, one.picture, group = one.group), one.about) else Someone(chat, if (one.name != chat.title) one.name else one.about)
         }
     }
 

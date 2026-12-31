@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -89,5 +90,57 @@ func TestAReactionNamesTheMessage(t *testing.T) {
 	}
 	if k := key(table.ENCRYPTED_OVER_WA_ONE_TO_ONE, message{Chat: mai, ID: "6", Sender: me}); !k.GetFromMe() || k.Participant != nil {
 		t.Error(k)
+	}
+}
+
+func TestEmojiOfSeveralPartsStayWhole(t *testing.T) {
+	for plain, sent := range map[string]string{
+		"❤️": "❤", "❤": "❤", "☠️": "☠", "‼️": "‼", "👍": "👍", "1️⃣": "1️⃣",
+		"❤️‍🔥": "❤️‍🔥", "❤‍🔥": "❤️‍🔥", "🏳️‍🌈": "🏳️‍🌈", "😮‍💨": "😮‍💨",
+	} {
+		if got := onWire(plain); got != sent {
+			t.Errorf("%q goes out as %q and not as %q", plain, got, sent)
+		}
+	}
+	e := open(t)
+	e.take(people())
+	_ = e.store.putMessage(message{Chat: mai, ID: "mid.1", Sender: me, TS: 50, Kind: kindText, Text: "hello?"}, table.GROUP_THREAD)
+	up := func(person int64, emoji string, at int64) *table.LSUpsertReaction {
+		return &table.LSUpsertReaction{ThreadKey: mai, MessageId: "mid.1", ActorId: person, Reaction: emoji, TimestampMs: at}
+	}
+	e.take(&table.LSTable{LSUpsertReaction: []*table.LSUpsertReaction{up(mai, "❤‍🔥", 1), up(me, "❤️‍🔥", 2), up(tuan, "‼", 3)}})
+	got := messages(t, e, mai)[0].Reactions
+	if len(got) != 2 || got[0].Emoji != "❤️‍🔥" || got[0].Count != 2 || !got[0].Mine || got[1].Emoji != "‼️" {
+		t.Errorf("%+v", got)
+	}
+	text, err := e.Reactors(fmt.Sprint(mai), "mid.1#2")
+	var list []Reactor
+	if err != nil || json.Unmarshal([]byte(text), &list) != nil || len(list) != 3 {
+		t.Fatal(text, err)
+	}
+	if list[0].Name != "Mai Pham" || list[0].Emoji != "❤️‍🔥" || list[0].Me || !list[1].Me || list[0].Picture == "" || list[2].ID != fmt.Sprint(tuan) {
+		t.Errorf("%+v", list)
+	}
+}
+
+func TestAReactionToSeveralPicturesStandsBelowThemAll(t *testing.T) {
+	e := open(t)
+	blob := func(id string) *table.LSInsertBlobAttachment {
+		return &table.LSInsertBlobAttachment{ThreadKey: tuan, MessageId: "mid.$a", AttachmentFbid: id, AttachmentType: table.AttachmentTypeImage, PreviewUrl: "https://p/" + id}
+	}
+	e.take(&table.LSTable{
+		LSInsertMessage:        []*table.LSInsertMessage{{ThreadKey: tuan, MessageId: "mid.$a", SenderId: tuan, TimestampMs: 5}},
+		LSInsertBlobAttachment: []*table.LSInsertBlobAttachment{blob("1"), blob("2"), blob("3")},
+		LSUpsertReaction:       []*table.LSUpsertReaction{{ThreadKey: tuan, MessageId: "mid.$a", ActorId: tuan, Reaction: "😆", TimestampMs: 6}},
+	})
+	list := messages(t, e, tuan)
+	if len(list) != 3 || len(list[0].Reactions) != 0 || len(list[1].Reactions) != 0 || len(list[2].Reactions) != 1 {
+		t.Errorf("%+v", list)
+	}
+}
+
+func TestAReactionInACommunityGoesToItsList(t *testing.T) {
+	if reactionTask(1, "mid.1", table.COMMUNITY_GROUP, me, "👍").SyncGroup != 104 || reactionTask(1, "mid.1", table.GROUP_THREAD, me, "👍").SyncGroup != 1 {
+		t.Error("in the wrong list Facebook says yes and does nothing")
 	}
 }

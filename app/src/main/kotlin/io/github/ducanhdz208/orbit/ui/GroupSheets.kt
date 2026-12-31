@@ -87,9 +87,12 @@ sealed interface InfoSheet {
     data object Things : InfoSheet
     data object Mute : InfoSheet
     data object Timer : InfoSheet
+
+    /** The link by which others can join. */
+    data object Invite : InfoSheet
 }
 
-private val InfoSheet.tall: Boolean get() = this is InfoSheet.Add || this is InfoSheet.Find || this is InfoSheet.Things
+private val InfoSheet.tall: Boolean get() = this is InfoSheet.Add || this is InfoSheet.Find || this is InfoSheet.Things || this is InfoSheet.Invite
 
 /**
  * The sheets of [InfoPage]. They have a place of their own, because the button back lies above that page. [onGone] leaves the
@@ -107,6 +110,7 @@ fun InfoSheets(chat: Chat, shown: Boolean, sheet: InfoSheet?, onShow: (InfoSheet
     AddPeopleSheet(chat, adding.inside, shown && sheet is InfoSheet.Add, close)
     FindSheet(chat, shown && sheet is InfoSheet.Find, close) { close(); onGone() }
     SharedSheet(chat, shown && sheet is InfoSheet.Things, close) { close(); onGone() }
+    InviteSheet(chat, shown && sheet is InfoSheet.Invite, close)
     SheetOver(shown && sheet != null && !sheet.tall, close) { Fitting {
         AnimatedContent(
             small, Modifier.fillMaxWidth(),
@@ -143,7 +147,11 @@ fun InfoSheets(chat: Chat, shown: Boolean, sheet: InfoSheet?, onShow: (InfoSheet
                         close()
                         app.tell(null) { if (minutes < 0) it.mute(chat.id, true) else it.muteFor(chat.id, minutes) }
                     }
-                    InfoSheet.Timer -> Choose("Disappearing messages", "New messages go from both phones after this time. ${chat.short} is told about it.", TIMERS, chat.timer) { seconds ->
+                    InfoSheet.Timer -> Choose(
+                        "Disappearing messages",
+                        if (chat.group) "New messages go from every phone after this time. Everybody in the group is told about it." else "New messages go from both phones after this time. ${chat.short} is told about it.",
+                        TIMERS, chat.timer,
+                    ) { seconds ->
                         close()
                         if (seconds != chat.timer) app.tell(null) { it.setTimer(chat.id, seconds) }
                     }

@@ -8,12 +8,15 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
+import io.github.ducanhdz208.orbit.core.Called
 import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.core.ChatInfo
 import io.github.ducanhdz208.orbit.core.Fetched
 import io.github.ducanhdz208.orbit.core.Finding
 import io.github.ducanhdz208.orbit.core.Found
 import io.github.ducanhdz208.orbit.core.Friend
+import io.github.ducanhdz208.orbit.core.Invite
 import io.github.ducanhdz208.orbit.core.Link
 import io.github.ducanhdz208.orbit.core.Lot
 import io.github.ducanhdz208.orbit.core.Made
@@ -24,13 +27,16 @@ import io.github.ducanhdz208.orbit.core.Message
 import io.github.ducanhdz208.orbit.core.MessageHit
 import io.github.ducanhdz208.orbit.core.Messenger
 import io.github.ducanhdz208.orbit.core.Reacted
+import io.github.ducanhdz208.orbit.core.Reactor
 import io.github.ducanhdz208.orbit.core.MessengerTheme
 import io.github.ducanhdz208.orbit.core.Pack
 import io.github.ducanhdz208.orbit.core.Picked
 import io.github.ducanhdz208.orbit.core.Piece
 import io.github.ducanhdz208.orbit.core.Reader
+import io.github.ducanhdz208.orbit.core.Room
 import io.github.ducanhdz208.orbit.core.Scrub
 import io.github.ducanhdz208.orbit.core.Shared
+import io.github.ducanhdz208.orbit.core.Sieve
 import io.github.ducanhdz208.orbit.core.Steady
 import io.github.ducanhdz208.orbit.core.Typist
 import io.github.ducanhdz208.orbit.core.Unlocked
@@ -116,7 +122,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                 }
             loggedIn.value = login.exists()
             if (engine.isCompleted) learnMe()
-            if (loggedIn.value == true) { readFriends(); readThemes() }
+            if (loggedIn.value == true) { readFriends(); readThemes(); readKnocks() }
             if (awake) connect()
         }
         scope.launch(Dispatchers.IO) {
@@ -167,6 +173,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                 news.tryEmit(CHATS)
                 arrivals.tryEmit(arrivalTick.incrementAndGet())
             }
+            "knocks" -> readKnocks()
             "people" -> readFriends()
             "themes" -> readThemes()
             "typing" -> typing(chat, true)
@@ -177,6 +184,12 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
                 arrivals.tryEmit(arrivalTick.incrementAndGet())
             }
         }
+    }
+
+    override val knocks = MutableStateFlow(0)
+
+    private fun readKnocks() {
+        scope.launch(Dispatchers.IO) { runCatching { knocks.value = engine.await().knocks().toInt() } }
     }
 
     override val friends = MutableStateFlow<List<Friend>>(emptyList())
@@ -222,27 +235,35 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     }
 
     override val typing = MutableStateFlow<Set<String>>(emptySet())
-    override val typists = MutableStateFlow<Map<String, Typist>>(emptyMap())
-    private val typistJobs = ConcurrentHashMap<String, Job>()
+    override val typists = MutableStateFlow<Map<String, List<Typist>>>(emptyMap())
+    private val typistJobs = ConcurrentHashMap<String, Job>() // by "chat person"
+    private val reading = Mutex()
 
-    /** Messenger does not always say when somebody stops, so it is forgotten after a while. */
-    private fun typing(chat: String, on: Boolean) {
-        typistJobs.remove(chat)?.cancel()
-        typing.update { if (on) it + chat else it - chat }
-        if (!on) {
-            typists.update { it - chat }
-            return
+    /** Messenger does not always say when somebody stops, so each person is forgotten after a while, here as in the engine. */
+    private fun typing(news: String, on: Boolean) {
+        val chat = news.substringBefore(' ')
+        typistJobs.remove(news)?.cancel()
+        readTypists(chat, on)
+        if (on) typistJobs[news] = scope.launch {
+            delay(TYPING_LASTS)
+            readTypists(chat, false)
         }
+    }
+
+    /** Who types in a chat now. The last word wins: the list is read one at a time, in the order in which the engine spoke. */
+    private fun readTypists(chat: String, somebody: Boolean) {
+        if (somebody) typing.update { it + chat } // the dots need no names
         scope.launch(Dispatchers.IO) {
-            val raw = runCatching { engine.await().typingWho(chat) }.getOrDefault("")
-            val who = if (raw.isNotEmpty()) runCatching { json.decodeFromString<Typist>(raw) }.getOrNull() else null
-            if (who != null && chat in typing.value) typists.update { it + (chat to who) }
+            reading.withLock {
+                val who = runCatching { json.decodeFromString<List<Typist>>(engine.await().typingWho(chat)) }.getOrDefault(emptyList())
+                typing.update { if (who.isEmpty()) it - chat else it + chat }
+                typists.update { if (who.isEmpty()) it - chat else it + (chat to who) }
+            }
         }
-        typistJobs[chat] = scope.launch {
-            delay(12_000)
-            typing.update { it - chat }
-            typists.update { it - chat }
-        }
+    }
+
+    override fun recording(chat: String, on: Boolean) {
+        scope.launch(Dispatchers.IO) { runCatching { engine.await().recording(chat, on) } }
     }
 
     private val messageCache = object : LinkedHashMap<String, List<Message>>(16, 0.75f, true) {
@@ -320,7 +341,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     /** Hangs up a while after the app was left: a connection that nobody looks at only drains the battery. */
     override fun rest(atOnce: Boolean) {
-        if (context.orbit.accounts.staying) return
+        if (context.orbit.accounts.needs(account)) return
         awake = false
         looked.value = false // others would see the person as active until the connection ends
         goodNight?.cancel()
@@ -328,7 +349,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             val now = engine.await()
             keepLogin(now)
             if (!atOnce) delay(60_000)
-            if (context.orbit.accounts.staying) return@launch
+            if (context.orbit.accounts.needs(account)) return@launch
             startedAt = 0
             now.stop()
             if (awake) connect() // somebody came back at this very moment
@@ -381,7 +402,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         if (cookies.isNotEmpty() && loggedIn.value == true) login.write(cookies)
     }
 
-    override suspend fun send(chat: String, text: String, replyTo: String, mentions: List<Mention>) = quietly {
+    override suspend fun send(chat: String, text: String, replyTo: String, mentions: List<Mention>) = saying {
         ready()
         val mentionsJson = if (mentions.isEmpty()) "" else json.encodeToString(ListSerializer(Mention.serializer()), mentions)
         engine.await().sendWith(chat, text, replyTo, mentionsJson)
@@ -391,6 +412,9 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         ready()
         runCatching { engine.await().sendPictures(chat, files.joinToString("\n"), replyTo) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
+
+    override suspend fun sendPicturesWith(chat: String, files: List<String>, words: String, replyTo: String, mentions: List<Mention>): String? =
+        sendMedia(chat, files.map { Piece(Message.PHOTO, it, mime = "image/jpeg") }, words, replyTo, mentions)
 
     override fun warm(chat: String) {
         scope.launch(Dispatchers.IO) { runCatching { engine.await().warmUpload(chat) } }
@@ -421,6 +445,15 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         }
     }
 
+    override suspend fun openOnce(chat: String, message: String): Fetched = withContext(slow) {
+        runCatching { Fetched(engine.await().openOnce(chat, message)) }.getOrElse {
+            Log.w("Orbit", "Not opened: ${Scrub.words(it.message)}")
+            Fetched(problem = it.message.orEmpty().ifEmpty { "That did not work" })
+        }
+    }
+
+    override suspend fun closeOnce(chat: String, message: String) = quietly { engine.await().closeOnce(chat, message) }
+
     override suspend fun kept(chat: String, message: String): String? = withContext(Dispatchers.IO) { runCatching { engine.await().kept(chat, message) }.getOrNull()?.ifEmpty { null } }
 
     override fun cancel(chat: String, message: String) {
@@ -429,7 +462,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override suspend fun mostBytes(chat: String): Long = withContext(Dispatchers.IO) { runCatching { engine.await().mostBytes(chat) }.getOrDefault(25_000_000) }
 
-    override suspend fun again(chat: String, message: String) = quietly {
+    override suspend fun again(chat: String, message: String) = saying {
         ready()
         engine.await().again(chat, message)
     }
@@ -483,6 +516,8 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         runCatching { engine.await().muteFor(chat, minutes.toLong()) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
 
+    override suspend fun reactors(chat: String, message: String): List<Reactor> = finding<Reactor> { it.reactors(chat, message) }.list
+
     override suspend fun react(chat: String, message: String, emoji: String): String? = withContext(Dispatchers.IO) {
         runCatching { engine.await().react(chat, message, emoji) }.exceptionOrNull()?.let { it.message ?: "That did not work" }
     }
@@ -532,6 +567,40 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override suspend fun searchMessages(words: String, chat: String, limit: Int): List<MessageHit> = withContext(Dispatchers.IO) {
         runCatching { json.decodeFromString<List<MessageHit>>(engine.await().search(words, chat, limit.toLong())) }.getOrDefault(emptyList())
     }
+
+    override suspend fun searchWith(words: String, chat: String, sieve: Sieve, limit: Int): List<MessageHit> = withContext(Dispatchers.IO) {
+        runCatching { json.decodeFromString<List<MessageHit>>(engine.await().searchWith(words, chat, sieve.from, sieve.kind, sieve.since, sieve.until, limit.toLong())) }.getOrDefault(emptyList())
+    }
+
+    override suspend fun calls(limit: Int): List<Called> = withContext(Dispatchers.IO) {
+        runCatching { json.decodeFromString<List<Called>>(engine.await().calls(limit.toLong())) }.getOrDefault(emptyList())
+    }
+
+    override suspend fun invite(chat: String): Invite = withContext(slow) {
+        runCatching { json.decodeFromString<Invite>(engine.await().invite(chat)) }.getOrElse { Invite(problem = it.message ?: "That did not work") }
+    }
+
+    override suspend fun setInvite(chat: String, on: Boolean, anew: Boolean): String? = asking { it.setInvite(chat, on, anew) }
+
+    override suspend fun setAsks(chat: String, on: Boolean): String? = asking { it.setAsks(chat, on) }
+
+    override suspend fun askers(chat: String): List<Member> = finding<Member> { it.askers(chat) }.list
+
+    override suspend fun answerAsker(chat: String, person: String, letIn: Boolean): String? = asking { it.answerAsker(chat, person, letIn) }
+
+    override suspend fun join(link: String): Made = withContext(Dispatchers.IO) {
+        runCatching { Made(engine.await().join(link)) }.getOrElse { Made(problem = it.message ?: "That did not work") }
+    }
+
+    override suspend fun muteCalls(chat: String, on: Boolean): String? = asking { it.muteCalls(chat, on) }
+
+    override suspend fun muteNames(chat: String, on: Boolean): String? = asking { it.muteNames(chat, on) }
+
+    override suspend fun room(): Room = withContext(Dispatchers.IO) {
+        runCatching { json.decodeFromString<Room>(engine.await().room()) }.getOrDefault(Room())
+    }
+
+    override suspend fun clearFiles(): String? = asking { it.clearFiles() }
 
     override suspend fun depth(chat: String, message: String): Int = withContext(Dispatchers.IO) { runCatching { engine.await().depth(chat, message).toInt() }.getOrDefault(0) }
 
@@ -657,6 +726,7 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             me.value = Me()
             friends.value = emptyList()
             themes.value = emptyMap()
+            knocks.value = 0
             // The same object serves the next login where this one had the only place.
             chats.value = null
             ahead = null
@@ -673,6 +743,15 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun journal(): String = if (engine.isCompleted) runCatching { engine.getCompleted().log() }.getOrDefault("") else ""
 
+    /** As [quietly], and the person is told what the engine said: a message that is too long, for one, does not go out. */
+    private suspend fun saying(work: suspend () -> Unit) = withContext(Dispatchers.IO) {
+        runCatching { work() }.onFailure {
+            Log.w("Orbit", "The engine refused: ${Scrub.words(it.message)}")
+            withContext(Dispatchers.Main) { Toast.makeText(context.applicationContext, it.message ?: "That did not work", Toast.LENGTH_LONG).show() }
+        }
+        Unit
+    }
+
     private suspend fun quietly(work: suspend () -> Unit) = withContext(Dispatchers.IO) {
         runCatching { work() }.onFailure { Log.w("Orbit", "The engine refused: ${Scrub.words(it.message)}") }
         Unit
@@ -681,5 +760,6 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     private companion object {
         const val CHATS = ""
         const val WHOLE = 60 // a page of a chat
+        const val TYPING_LASTS = 12_000L // as in presence.go
     }
 }

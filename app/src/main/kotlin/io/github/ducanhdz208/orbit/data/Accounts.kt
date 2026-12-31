@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Process
 import io.github.ducanhdz208.orbit.core.AccountBook
 import io.github.ducanhdz208.orbit.core.Messenger
+import io.github.ducanhdz208.orbit.core.of
 import io.github.ducanhdz208.orbit.firstAccounts
 import io.github.ducanhdz208.orbit.makeMessenger
 import io.github.ducanhdz208.orbit.orbit
@@ -41,23 +42,42 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
             follow()
         }
 
-    /** Whether others may see that the person is there. */
-    var visible = true
-        set(value) {
-            field = value
-            synchronized(open) { open.values.toList() }.forEach { it.visible(value) }
-        }
+    /** What holds for this account: its own choices, or the common ones. */
+    private fun own(key: String) = context.orbit.settings.value.of(key)
 
-    /** Tells every account whether others learn what was read. */
-    fun receipts(on: Boolean) = synchronized(open) { open.values.toList() }.forEach { it.receipts(on) }
+    /** Whether new messages of this account are to be announced, which takes a connection all the time. */
+    fun stays(key: String): Boolean = own(key).notify
 
-    /** Whether new messages are to be announced, which takes a connection all the time. */
-    var staying = false
-        set(value) {
-            if (field == value) return
-            field = value
-            follow()
+    /** Those that something is still on its way from, and how much. */
+    private val busy = HashMap<String, Int>()
+
+    /** Whether this account needs its connection although nobody looks. */
+    fun needs(key: String): Boolean = stays(key) || synchronized(busy) { key in busy }
+
+    /** The account keeps its connection until [release] is called for it, as often as this was. */
+    fun hold(key: String) = synchronized(busy) { busy[key] = (busy[key] ?: 0) + 1 }
+
+    fun release(key: String) {
+        synchronized(busy) {
+            val left = (busy[key] ?: 1) - 1
+            if (left > 0) busy[key] = left else busy.remove(key)
         }
+        follow()
+    }
+
+    /** Whether that is so for any of them. */
+    val staying: Boolean get() = store.value.list.any { stays(it.key) }
+
+    /** Tells every account whether others may see the person and learn what was read, and connects those that now need it. */
+    fun obey() {
+        for ((key, messenger) in synchronized(open) { open.toMap() }) tell(key, messenger)
+        follow()
+    }
+
+    private fun tell(key: String, messenger: Messenger) {
+        messenger.visible(own(key).active)
+        messenger.receipts(own(key).receipts)
+    }
 
     fun messenger(key: String): Messenger = seat(key).messenger
 
@@ -66,26 +86,40 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
         val shown = current.value.key
         for (key in store.value.list.map { it.key }.toSet() + shown) when {
             key == shown && inView -> messenger(key).wake()
-            staying -> messenger(key).doze()
-            else -> synchronized(open) { open[key] }?.rest(atOnce = key != shown)
+            needs(key) -> messenger(key).doze()
+            else -> synchronized(open) { open[key] }?.rest(atOnce = key != shown && key != store.value.active)
         }
     }
 
-    /** Keeps the persistent notification engine(s) alive without ever resting while notifications are enabled. */
+    /** Keeps the connections of the accounts that announce messages, without ever resting them. */
     fun keepAlive(afterFreeze: Boolean = false, afterCheck: Boolean = false) {
         if (!staying) return
         val shown = current.value.key
-        for (key in store.value.list.map { it.key }.toSet() + shown) messenger(key).keepAlive(afterFreeze, afterCheck)
+        for (key in store.value.list.map { it.key }.toSet() + shown) if (stays(key) || key == shown && inView) messenger(key).keepAlive(afterFreeze, afterCheck)
     }
 
-    fun show(key: String) = move(key, hangUp = true)
+    /** The person has chosen this account. */
+    fun show(key: String) {
+        store.update { it.copy(active = key) }
+        move(key, hangUp = true)
+    }
+
+    /**
+     * Shows an account for a bubble of it, without choosing it: the pages of a chat can only work with the account that is shown.
+     * Which one the person has chosen is kept, also over a restart, and [giveBack] shows it again.
+     */
+    fun lend(key: String) {
+        if (store.value.list.any { it.key == key }) move(key, hangUp = true, gently = true)
+    }
+
+    fun giveBack() = move(store.value.active, hangUp = true, gently = true)
 
     /** Takes the cookies of a login to the account of [id], which may be a new one. */
     fun login(id: String, cookies: String, adding: Boolean) {
         store.update { it.loggedIn(id, adding) }
         val key = store.value.active
         seat(key).messenger.login(cookies)
-        move(key, hangUp = true)
+        move(key, hangUp = true) // the book has chosen it already
     }
 
     /** Logs out of the account that is shown and goes on with another one, if there is one. */
@@ -119,20 +153,19 @@ class Accounts(private val context: Context, private val scope: CoroutineScope) 
         withTimeoutOrNull(GOODBYE) { while (there() != null) delay(20) }
     }
 
-    private fun move(key: String, hangUp: Boolean) {
+    /** [gently] is for an account that is only left for a moment, which keeps its connection a little longer. */
+    private fun move(key: String, hangUp: Boolean, gently: Boolean = false) {
         val before = current.value
         if (before.key == key) return
-        store.update { it.copy(active = key) }
         current.value = seat(key)
-        if (hangUp) before.messenger.run { if (staying) doze() else rest(atOnce = true) }
+        if (hangUp) before.messenger.run { if (needs(before.key)) doze() else rest(atOnce = !gently) }
         if (inView) current.value.messenger.wake()
     }
 
     private fun seat(key: String): Seat = synchronized(open) {
         Seat(key, open.getOrPut(key) {
             makeMessenger(context, scope, key).also { messenger ->
-                messenger.visible(context.orbit.settings.value.active)
-                messenger.receipts(context.orbit.settings.value.receipts)
+                tell(key, messenger)
                 scope.launch {
                     messenger.me.filter { it.id.isNotEmpty() }.collect { me -> store.update { it.named(key, me) } }
                 }

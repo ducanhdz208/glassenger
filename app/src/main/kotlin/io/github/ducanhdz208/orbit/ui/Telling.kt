@@ -2,6 +2,12 @@ package io.github.ducanhdz208.orbit.ui
 
 import android.Manifest
 import android.app.Activity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.vector.ImageVector
+import java.time.format.DateTimeFormatter
+import java.time.LocalTime
+import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.animation.AnimatedContent
@@ -138,6 +144,8 @@ fun NotificationCard() {
                 change { it.copy(bubbles = on) }
                 if (!on) app.bell.unfloat()
             }
+            Rule()
+            QuietHours(tell, ::change)
             // Only there once a test has shown that it is needed, or it would ring twice on every other phone.
             if (tell.own) {
                 Rule()
@@ -151,6 +159,40 @@ fun NotificationCard() {
             Modifier.padding(horizontal = 18.dp).padding(bottom = 14.dp, top = 2.dp), Type.footnote, palette.secondary,
         )
     }
+}
+
+/** Between two hours of the day notifications come without a sound. */
+@Composable
+private fun QuietHours(tell: Tell, change: ((Tell) -> Tell) -> Unit) = Column {
+    val palette = LocalPalette.current
+    Switch("Quiet hours", tell.hush) { on -> change { it.copy(hush = on) } }
+    Text("Messages still arrive, without sound or vibration. Calls ring as usual.", Modifier.padding(horizontal = 18.dp).padding(bottom = 12.dp), Type.footnote, palette.secondary)
+    AnimatedVisibility(tell.hush, enter = expandVertically(spring(0.9f, 400f)) + fadeIn(), exit = shrinkVertically(spring(1f, 500f)) + fadeOut()) {
+        Column {
+            Hour("From", tell.hushFrom) { hour -> change { it.copy(hushFrom = hour) } }
+            Hour("Until", tell.hushUntil) { hour -> change { it.copy(hushUntil = hour) } }
+        }
+    }
+}
+
+/** A full hour of the day, one step at a time, written as the phone writes times. */
+@Composable
+private fun Hour(name: String, hour: Int, change: (Int) -> Unit) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 18.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    val context = LocalContext.current
+    val words = remember(hour) { DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h a").format(LocalTime.of(hour, 0)) }
+    Text(name, Modifier.weight(1f))
+    Step(Icons.Minus, "$name: an hour earlier") { change((hour + 23) % 24) }
+    Text(words, Modifier.widthIn(min = 64.dp), Type.headline, align = TextAlign.Center)
+    Step(Icons.Plus, "$name: an hour later") { change((hour + 1) % 24) }
+}
+
+@Composable
+private fun Step(icon: ImageVector, name: String, tap: () -> Unit) = Box(
+    Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = tap).semantics { contentDescription = name }, Alignment.Center,
+) {
+    Box(Modifier.size(32.dp).clip(CircleShape).background(LocalPalette.current.fill), Alignment.Center) { Icon(icon, null, size = 16.dp) }
 }
 
 /** The switch for bubbles, and where the phone has them off, the way to its page for that. */

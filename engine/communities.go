@@ -17,9 +17,17 @@ const communityEvery = 45 * time.Second
 // thumbs are the stickers behind the button with the thumb, in its three sizes.
 var thumbs = map[int64]bool{369239263222822: true, 369239343222814: true, 369239383222810: true}
 
+// communityChat is a kind that the library has no name for. It was seen in the folder of communities, where it is either the community itself,
+// with chats of its own below it, or a chat like the others.
+const communityChat table.ThreadType = 27
+
+// communityTypes are those that inCommunity knows, for the database. COMMUNITY_SUB_THREAD (26) is a chat that was begun beside another one.
+const communityTypes = `(18, 21, 23, 26, 27, 152)`
+
 func inCommunity(kind table.ThreadType) bool {
 	switch kind {
-	case table.COMMUNITY_GROUP, table.COMMUNITY_PRIVATE_HIDDEN_JOINED_THREAD, table.COMMUNITY_BROADCAST_JOINED_THREAD, table.COMMUNITY_SUB_THREAD, table.DISCOVERABLE_PUBLIC_BROADCAST_CHAT:
+	case table.COMMUNITY_GROUP, table.COMMUNITY_PRIVATE_HIDDEN_JOINED_THREAD, table.COMMUNITY_BROADCAST_JOINED_THREAD, table.COMMUNITY_SUB_THREAD, communityChat,
+		table.DISCOVERABLE_PUBLIC_BROADCAST_CHAT:
 		return true
 	}
 	return false
@@ -45,21 +53,26 @@ func (e *Engine) openCommunity(ctx context.Context, client *messagix.Client, cha
 	e.take(news)
 }
 
-// lookIn keeps the community chat fresh that somebody is reading.
-func (e *Engine) lookIn(ctx context.Context, client *messagix.Client) {
-	rows, err := e.store.db.Query(`SELECT id, type FROM orbit_chats WHERE type IN (18, 21, 23, 26, 152) AND activity > 0 ORDER BY activity DESC LIMIT 12`)
+// communityChats are the latest chats of communities. A community itself has nothing said in it, and is not among them.
+func (s *archive) communityChats(most int) (chats []int64) {
+	rows, err := s.db.Query(`SELECT id FROM orbit_chats c WHERE type IN `+communityTypes+` AND activity > 0
+		AND NOT (type = ?1 AND EXISTS (SELECT 1 FROM orbit_chats child WHERE child.parent = c.id)) ORDER BY activity DESC LIMIT ?2`, int64(communityChat), most)
 	if err != nil {
-		return
+		return nil
 	}
-	var chats []int64
+	defer rows.Close()
 	for rows.Next() {
 		var id int64
-		var kind table.ThreadType
-		if rows.Scan(&id, &kind) == nil && inCommunity(kind) {
+		if rows.Scan(&id) == nil {
 			chats = append(chats, id)
 		}
 	}
-	_ = rows.Close()
+	return chats
+}
+
+// lookIn keeps the community chat fresh that somebody is reading.
+func (e *Engine) lookIn(ctx context.Context, client *messagix.Client) {
+	chats := e.store.communityChats(12)
 	for _, chat := range chats { // once each, so that the list says what is new
 		select {
 		case <-ctx.Done():

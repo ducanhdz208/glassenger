@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	encoder "image/jpeg"
 	"net/url"
 	"os"
 	"strconv"
@@ -193,6 +196,9 @@ func (e *Engine) FindGIFs(words string) (string, error) {
 		if err != nil {
 			return nil, err
 		}
+		for gif, film := range answer.films() {
+			e.finds.Store("film "+gif, film)
+		}
 		return answer.list(), nil
 	})
 }
@@ -233,15 +239,19 @@ type gifAnswer struct {
 	} `json:"comet_external_media"`
 }
 
-// list takes of each GIF the largest file that can be sent, and the smallest to look at.
-func (a *gifAnswer) list() []Picked {
-	list, known := []Picked{}, make(map[string]bool)
+func (a *gifAnswer) groups() []gifGroup {
 	var groups []gifGroup
 	if json.Unmarshal(a.Media.Groups, &groups) != nil {
 		groups = make([]gifGroup, 1)
 		_ = json.Unmarshal(a.Media.Groups, &groups[0])
 	}
-	for _, group := range groups {
+	return groups
+}
+
+// list takes of each GIF the largest file that can be sent, and the smallest to look at.
+func (a *gifAnswer) list() []Picked {
+	list, known := []Picked{}, make(map[string]bool)
+	for _, group := range a.groups() {
 		for _, result := range group.Results {
 			id := firstOf(bare(result.ID), bare(result.Other))
 			var send, show *gifFile
@@ -268,6 +278,30 @@ func (a *gifAnswer) list() []Picked {
 		}
 	}
 	return list
+}
+
+// films are the films that the answer has of its GIFs, by the address of the GIF that list takes.
+func (a *gifAnswer) films() map[string]string {
+	films := make(map[string]string)
+	chosen := make(map[string]string) // the GIF of each result
+	for _, one := range a.list() {
+		chosen[one.ID] = one.URL
+	}
+	for _, group := range a.groups() {
+		for _, result := range group.Results {
+			gif := chosen[firstOf(bare(result.ID), bare(result.Other))]
+			var best *gifFile
+			for _, file := range result.Files {
+				if file != nil && (file.Format == "MP4" || file.Mime == "video/mp4") && fromAnywhere(file.URL) && file.size() <= largestGIF && (best == nil || file.size() > best.size()) {
+					best = file
+				}
+			}
+			if gif != "" && best != nil && films[gif] == "" {
+				films[gif] = best.URL
+			}
+		}
+	}
+	return films
 }
 
 // bare is a word or a number out of an answer, whichever of the two it was sent as.
@@ -304,11 +338,75 @@ func (e *Engine) SendSticker(chat, sticker, replyToID string) error {
 	})
 }
 
-// SendGIF puts a GIF into a chat, given as the JSON of a Picked.
+// SendGIF puts a GIF into a chat, given as the JSON of a Picked. In an encrypted chat it goes as the film of it where the search had
+// one: that is how Messenger's own apps play a GIF. Otherwise the GIF itself goes, as mautrix-meta sends one.
 func (e *Engine) SendGIF(chat, gif, replyToID string) error {
+	if sent, err := e.sendFilm(chat, gif, replyToID); sent {
+		return err
+	}
 	return e.sendPicked(chat, gif, replyToID, fromAnywhere, func(one Picked, file string) piece {
 		return piece{Kind: kindGIF, File: file, Mime: "image/gif", Width: one.Width, Height: one.Height}
 	})
+}
+
+// sendFilm sends the film of a GIF into an encrypted chat, with its first picture to stand for it. It says false where there is none, or
+// it could not be had: then the GIF itself goes.
+func (e *Engine) sendFilm(chat, gif, replyToID string) (bool, error) {
+	var one Picked
+	if json.Unmarshal([]byte(gif), &one) != nil || !fromAnywhere(one.URL) {
+		return false, nil
+	}
+	film, ok := e.finds.Load("film " + one.URL)
+	if !ok || !e.kindOf(number(chat)).IsWhatsApp() {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 40*time.Second)
+	defer cancel()
+	moving, err := fetchPlain(ctx, film.(string))
+	still, stillErr := fetchPlain(ctx, one.URL)
+	if err != nil || stillErr != nil || len(moving) == 0 {
+		return false, nil
+	}
+	poster, err := firstPicture(still)
+	if err != nil {
+		return false, nil
+	}
+	if err = os.MkdirAll(e.pictures, 0o700); err != nil {
+		return true, err
+	}
+	var files []string
+	defer func() {
+		for _, file := range files {
+			_ = os.Remove(file)
+		}
+	}()
+	for _, data := range [][]byte{moving, poster} {
+		file, err := os.CreateTemp(e.pictures, "picked-*.part")
+		if err != nil {
+			return true, err
+		}
+		files = append(files, file.Name())
+		_, err = file.Write(data)
+		if errors.Join(err, file.Close()) != nil {
+			return true, errors.New("there is no room for it on this phone")
+		}
+	}
+	return true, e.send(chat, []piece{{Kind: kindGIF, File: files[0], Mime: "video/mp4", Poster: files[1], Width: one.Width, Height: one.Height}}, "", replyToID, "")
+}
+
+// firstPicture is the first of a GIF, as a JPEG.
+func firstPicture(data []byte) ([]byte, error) {
+	shape, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || shape.Width > 2048 || shape.Height > 2048 { // its maker chooses how much memory it takes
+		return nil, errors.New("not a picture that Orbit opens")
+	}
+	first, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	var made bytes.Buffer
+	err = encoder.Encode(&made, first, nil)
+	return made.Bytes(), err
 }
 
 // from tells where it may be loaded from.

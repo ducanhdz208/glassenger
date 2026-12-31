@@ -42,13 +42,14 @@ const (
 	putAway = `(c.folder = 'archived' AND c.activity <= c.archived_at)`
 	deleted = `EXISTS (SELECT 1 FROM orbit_gone g WHERE g.chat = c.id AND g.at >= c.activity)`
 	listed  = `(c.folder NOT IN ` + hidden + ` OR ` + lonely + ` OR c.folder = 'archived' AND c.activity > c.archived_at) AND NOT ` + deleted
-	beside  = `(c.folder IN ('pending', 'other', 'spam') OR ` + putAway + `) AND NOT ` + deleted
+	beside  = `(c.folder IN ('pending', 'other', 'spam', 'restricted', 'salsa_restricted') OR ` + putAway + `) AND NOT ` + deleted
 )
 
 // adorn adds to the chats what is told by few of them, and what only matters to the person at this phone.
 func (s *archive) adorn(list []Chat) error {
 	rows, err := s.db.Query(`
-		SELECT c.id, CASE WHEN c.folder = 'archived' AND NOT ` + putAway + ` THEN 'inbox' ELSE c.folder END, c.unread_mark >= c.activity, c.muted, c.read_to, c.left_at > 0, coalesce(p.blocked, 0), CASE WHEN c.type IN (15, 16) THEN c.timer ELSE 0 END
+		SELECT c.id, CASE WHEN c.folder = 'archived' AND NOT ` + putAway + ` THEN 'inbox' ELSE c.folder END, c.unread_mark >= c.activity, c.muted, c.read_to, c.left_at > 0, coalesce(p.blocked, 0), CASE WHEN c.type IN (15, 16) THEN c.timer ELSE 0 END,
+			c.muted_calls, c.muted_mentions, c.names_muted
 		FROM orbit_chats c LEFT JOIN orbit_people p ON p.id = c.id WHERE c.activity > 0`)
 	if err != nil {
 		return err
@@ -58,23 +59,34 @@ func (s *archive) adorn(list []Chat) error {
 	for i := range list {
 		at[list[i].ID] = i
 	}
+	now := time.Now().UnixMilli()
 	for rows.Next() {
 		var id, folder string
 		var marked, left, blocked bool
-		var muted, readTo, timer int64
-		if err = rows.Scan(&id, &folder, &marked, &muted, &readTo, &left, &blocked, &timer); err != nil {
+		var muted, readTo, timer, calls, names, namesHere int64
+		if err = rows.Scan(&id, &folder, &marked, &muted, &readTo, &left, &blocked, &timer, &calls, &names, &namesHere); err != nil {
 			return err
 		}
 		if i, ok := at[id]; ok {
 			c := &list[i]
 			c.Folder, c.MutedUntil, c.ReadTo, c.Left, c.Blocked, c.Timer = asideOf(folder), muted, readTo, left, blocked, timer
+			if !stillMuted(muted, now) {
+				c.MutedUntil = 0 // it has run out
+			}
+			c.CallsMuted, c.NamesMuted = stillMuted(calls, now), namesMuted(names, namesHere, now)
 			c.Unread = c.Unread || marked
 		}
 	}
 	return rows.Err()
 }
 
-// asideOf is the list beside the chats that a folder of Facebook belongs to: "requests", "spam", "archived", or none.
+// stillMuted reads a time until which something is muted, -1 for ever.
+func stillMuted(until, now int64) bool { return until < 0 || until > now }
+
+// namesMuted is whether somebody wants to hear nothing of being named. What was chosen on this phone counts before what Messenger says.
+func namesMuted(said, here, now int64) bool { return here > 0 || here == 0 && stillMuted(said, now) }
+
+// asideOf is the list beside the chats that a folder of Facebook belongs to: "requests", "spam", "archived", "restricted", or none.
 func asideOf(folder string) string {
 	switch folder {
 	case "pending":
@@ -83,11 +95,13 @@ func asideOf(folder string) string {
 		return asideSpam
 	case "archived":
 		return asideArchived
+	case "restricted", "salsa_restricted":
+		return asideRestricted
 	}
 	return ""
 }
 
-// Aside are the message requests, the spam and the archived chats as JSON, each with the name of its list in "folder".
+// Aside are the message requests, the spam, the archived and the restricted chats as JSON, each with the name of its list in "folder".
 func (e *Engine) Aside() (string, error) {
 	list, err := e.store.chatsWhere(beside)
 	if err == nil {
@@ -144,7 +158,7 @@ func (a *applier) manage(news *table.LSTable) {
 	}
 	for _, p := range news.LSSetThreadImageURL {
 		picture, detour := sorted(p.ImageURL, p.ImageFallbackURL)
-		a.run(`UPDATE orbit_chats SET picture = ?, detour = ? WHERE id = ?`, picture, detour, a.chat(p.ThreadKey))
+		a.run(`UPDATE orbit_chats SET picture = ?, detour = ?, no_picture = 0 WHERE id = ?`, picture, detour, a.chat(p.ThreadKey))
 	}
 	invite := func(key int64, link string) {
 		if !fromAnywhere(link) {
@@ -156,6 +170,14 @@ func (a *applier) manage(news *table.LSTable) {
 		if t.ThreadInviteLink != "" {
 			invite(t.ThreadKey, t.ThreadInviteLink)
 		}
+	}
+	for _, t := range news.LSUpdateOrInsertThread {
+		if t.ThreadInviteLink != "" {
+			invite(t.ThreadKey, t.ThreadInviteLink)
+		}
+	}
+	for _, t := range news.LSUpdateThreadApprovalMode {
+		a.run(`UPDATE orbit_chats SET asks = ? WHERE id = ?`, t.Value, a.chat(t.ThreadKey))
 	}
 	for _, t := range news.LSUpdateThreadInviteLinksInfo {
 		if t.ThreadInvitesEnabled == 0 {
@@ -241,6 +263,19 @@ func (e *Engine) place(chat int64) (key, group int64, err error) {
 	return fbKey, 95, nil
 }
 
+// placeQuietly is place for what is no answer to a request. To ask Facebook for the key of an encrypted chat would put it among the others,
+// and so let somebody in who was not.
+func (e *Engine) placeQuietly(chat int64) (key, group int64, err error) {
+	if kind, fbKey := e.store.chatType(chat); kind.IsWhatsApp() && fbKey == 0 && e.store.isRequest(chat) {
+		var known bool
+		_ = e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_keys WHERE chat = ? AND fb_key <> chat)`, chat).Scan(&known)
+		if !known {
+			return 0, 95, errUnknown
+		}
+	}
+	return e.place(chat)
+}
+
 // openSecret has Facebook list an encrypted chat with somebody, as its own page does for a new one, and tells the key it has there.
 func (e *Engine) openSecret(person int64) (key int64, err error) {
 	at := time.Now().UnixMilli()
@@ -284,6 +319,7 @@ func (e *Engine) here(chat int64, query string, args ...any) error {
 	e.writing.Unlock()
 	e.listener.Changed("messages", strconv.FormatInt(chat, 10))
 	e.listener.Changed("chats", "")
+	e.knock()
 	return err
 }
 
@@ -379,7 +415,7 @@ func (e *Engine) Archive(chat string, away bool) error {
 // DeleteChat deletes a chat for oneself, at Facebook and on this phone. The others keep theirs.
 func (e *Engine) DeleteChat(chat string) error {
 	id := number(chat)
-	key, group, unknown := e.place(id)
+	key, group, unknown := e.placeQuietly(id) // declining a request must not let anybody in
 	if unknown == nil {
 		if _, err := e.once("deleting a chat", &socket.DeleteThreadTask{ThreadKey: key, RemoveType: removeForGood, SyncGroup: group}); err != nil {
 			return err
@@ -393,6 +429,7 @@ func (e *Engine) DeleteChat(chat string) error {
 	e.forgetFiles(gone)
 	e.listener.Changed("messages", chat)
 	e.listener.Changed("chats", "")
+	e.knock()
 	if err == nil && unknown != nil {
 		return errors.New("Deleted on this phone only: " + unknown.Error())
 	}
@@ -422,7 +459,7 @@ func (s *archive) forget(chat int64) (gone []place, err error) {
 				return err
 			}
 		}
-		_, err = tx.Exec(`UPDATE orbit_chats SET activity = 0, snippet = '', pinned = 0, unread_mark = 0, archive_end = 1, folder = 'inbox' WHERE id = ?`, chat)
+		_, err = tx.Exec(`UPDATE orbit_chats SET activity = 0, snippet = '', pinned = 0, unread_mark = 0, archive_end = 1, folder = 'inbox', knocked = 0 WHERE id = ?`, chat)
 		return err
 	})
 	return gone, err
@@ -449,7 +486,34 @@ func (e *Engine) MuteUntil(chat string, until int64) error {
 		&socket.MuteCallsFromThreadTask{ThreadKey: key, MuteCallsExpireTimeMS: until, RequestID: uuid.NewString(), SyncGroup: group}); err != nil {
 		return err
 	}
-	return e.here(id, `UPDATE orbit_chats SET muted = ? WHERE id = ?`, until, id)
+	return e.here(id, `UPDATE orbit_chats SET muted = ?1, muted_calls = ?1 WHERE id = ?2`, until, id)
+}
+
+// MuteCalls keeps only the calls of a chat from ringing, for ever, or lets them ring again. In Messenger as well.
+func (e *Engine) MuteCalls(chat string, on bool) error {
+	id := number(chat)
+	key, group, err := e.place(id)
+	if err != nil {
+		return err
+	}
+	until := int64(0)
+	if on {
+		until = -1
+	}
+	if _, err = e.once("muting calls", &socket.MuteCallsFromThreadTask{ThreadKey: key, MuteCallsExpireTimeMS: until, RequestID: uuid.NewString(), SyncGroup: group}); err != nil {
+		return err
+	}
+	return e.here(id, `UPDATE orbit_chats SET muted_calls = ? WHERE id = ?`, until, id)
+}
+
+// MuteNames keeps quiet about being named in a muted chat, or tells of it again. Messenger's own page has no way that is known here to say
+// that, so it only counts on this phone.
+func (e *Engine) MuteNames(chat string, on bool) error {
+	id, here := number(chat), -1
+	if on {
+		here = 1
+	}
+	return e.here(id, `UPDATE orbit_chats SET names_muted = ? WHERE id = ?`, here, id)
 }
 
 // Block keeps somebody from writing and calling, or lets them again.

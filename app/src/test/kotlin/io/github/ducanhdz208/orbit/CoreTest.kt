@@ -77,7 +77,7 @@ class TalkTest {
     @Test
     fun `a quick exchange is tight and a silence is seen`() {
         val lines = lines(say("a", noon), say("b", noon + minute), say("c", noon + 2 * minute, mine = true), say("d", noon + 200 * minute))
-        assertEquals(listOf("Today", "a", "b", "c", "3 quiet hours", "d"), lines.map { if (it is Line.Said) it.message.id else (it as Line.Pause).label })
+        assertEquals(listOf("Today", "a", "b", "c", "15:20", "d"), lines.map { if (it is Line.Said) it.message.id else (it as Line.Pause).label })
         val said = lines.filterIsInstance<Line.Said>()
         assertEquals(listOf(true, false, true, true), said.map { it.first })
         assertEquals(listOf(false, true, true, true), said.map { it.last })
@@ -115,8 +115,8 @@ class TalkTest {
 
     @Test
     fun `silences grow slowly`() {
-        assertTrue(Talk.room(60 * minute) < Talk.room(10 * 60 * minute))
-        assertEquals(64, Talk.room(365L * 24 * 60 * minute))
+        assertTrue(Talk.gapAfter(60 * minute) < Talk.gapAfter(10 * 60 * minute))
+        assertEquals(64, Talk.gapAfter(365L * 24 * 60 * minute))
     }
 
     @Test

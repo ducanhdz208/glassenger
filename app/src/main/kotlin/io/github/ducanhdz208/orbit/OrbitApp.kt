@@ -17,7 +17,9 @@ import android.app.UiModeManager
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import io.github.ducanhdz208.orbit.core.Front
 import io.github.ducanhdz208.orbit.core.Messenger
+import io.github.ducanhdz208.orbit.core.OwnSettings
 import io.github.ducanhdz208.orbit.core.SkinTone
 import io.github.ducanhdz208.orbit.core.Tell
 import io.github.ducanhdz208.orbit.data.Accounts
@@ -29,6 +31,7 @@ import io.github.ducanhdz208.orbit.share.Incoming
 import io.github.ducanhdz208.orbit.share.followTargets
 import io.github.ducanhdz208.orbit.ui.AppLock
 import androidx.core.app.ActivityCompat
+import io.github.ducanhdz208.orbit.ui.media.KeptStickers
 import io.github.ducanhdz208.orbit.ui.media.Voices
 import io.github.ducanhdz208.orbit.ui.parts.Frames
 import io.github.ducanhdz208.orbit.ui.theme.Look
@@ -39,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -72,6 +76,7 @@ data class Settings(
     val lock: Boolean = false, // asks for the fingerprint, the face or the PIN of the phone
     val lockAfter: Int = 1, // minutes out of sight
     val receipts: Boolean = true, // others learn that a message was read
+    val own: Map<String, OwnSettings> = emptyMap(), // what single accounts do differently, see core/OwnSettings.kt
 )
 
 data class Wanted(val account: String, val chat: String)
@@ -149,13 +154,14 @@ class OrbitApp : Application() {
         }
         looks.forget(account)
         drafts.update { all -> all.filterKeys { !it.startsWith("$account/") } }
-        settings.update { it.copy(pinLater = it.pinLater - account) }
+        settings.update { it.copy(pinLater = it.pinLater - account, own = it.own - account) }
         // Who was called, see HeadStart.
         val called = getSharedPreferences("called", Context.MODE_PRIVATE)
         called.edit().apply { called.all.keys.filter { it.startsWith("$account/") }.forEach(::remove) }.apply()
         bell.forget(account, accounts.book.value.list.filter { it.me.id.isNotEmpty() }.map { it.key })
         withContext(Dispatchers.IO) {
             File(filesDir, "ringback").delete() // the sound of Facebook's page, see Tones
+            KeptStickers.forget(this@OrbitApp, account)
             sweep(Long.MAX_VALUE, kept)
             // Pictures of people and from chats, those of other accounts too. Those are fetched again.
             SingletonImageLoader.get(this@OrbitApp).run {
@@ -195,21 +201,20 @@ class OrbitApp : Application() {
         "${at.toLocalDate().dayOfMonth}. ${at.toLocalTime().withNano(0)} reason ${it.reason}.${it.status} importance ${it.importance}"
     }
 
-    fun setActive(on: Boolean) {
-        settings.update { it.copy(active = on) }
-        accounts.visible = on
-    }
+    fun setActive(on: Boolean) = settings.update { it.copy(active = on) }
 
-    fun setReceipts(on: Boolean) {
-        settings.update { it.copy(receipts = on) }
-        accounts.receipts(on)
-    }
+    fun setReceipts(on: Boolean) = settings.update { it.copy(receipts = on) }
 
     fun setNotify(on: Boolean) {
+        if (on) bell.begin()
         settings.update { it.copy(notify = on) }
-        if (on) bell.begin() else bell.end()
-        accounts.staying = on
-        Stay.follow(this, on)
+    }
+
+    /** Puts into effect what each account is to do. The common settings and those of one account may be changed anywhere. */
+    private suspend fun obey() = settings.state.map { listOf(it.active, it.receipts, it.notify, it.own) }.distinctUntilChanged().drop(1).collect {
+        accounts.obey()
+        bell.end()
+        Stay.follow(this, accounts.staying)
     }
 
     private val notes = ArrayDeque<String>()
@@ -232,7 +237,7 @@ class OrbitApp : Application() {
 
     /** News came in while the phone slept. It may fall asleep again before they are read and announced, and then they would come with the next tap. */
     fun stayUp() {
-        if (settings.value.notify && !inView) runCatching { upright.acquire(8_000) }
+        if (accounts.staying && !inView) runCatching { upright.acquire(8_000) }
     }
 
     /** Whether somebody is looking at the app. */
@@ -245,6 +250,9 @@ class OrbitApp : Application() {
 
     /** The chats whose bubbles are expanded. */
     val floating = MutableStateFlow(emptySet<Wanted>())
+
+    /** What is in front of the person, see [Front]. Bubbles go by "account/chat". */
+    val front = MutableStateFlow(Front())
 
     /** An account that something from outside asks for. It is shown once the app lock has let somebody in. */
     val asked = MutableStateFlow<String?>(null)
@@ -264,13 +272,15 @@ class OrbitApp : Application() {
         private var own = 0 // those of the pages that are no bubbles
 
         override fun onActivityStarted(activity: Activity) {
+            // The pages show the account that the person chose, whatever a bubble has shown meanwhile.
+            if (activity !is BubbleActivity) accounts.giveBack()
             if (activity is BubbleActivity) activity.chat?.let { floating.value += it }
             else if (own++ == 0) paged.value = true
             if (pages++ > 0 || inView) return
             lock.back() // before anything is drawn
             inView = true
             accounts.inView = true
-            if (settings.value.notify) Stay.follow(this@OrbitApp, true)
+            if (accounts.staying) Stay.follow(this@OrbitApp, true)
         }
 
         override fun onActivityStopped(activity: Activity) {
@@ -285,8 +295,16 @@ class OrbitApp : Application() {
         }
 
         override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
-        override fun onActivityResumed(activity: Activity) = Unit
-        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivityResumed(activity: Activity) {
+            if (activity !is BubbleActivity) front.value = front.value.came()
+            else activity.chat?.let { front.value = front.value.came("${it.account}/${it.chat}") }
+        }
+
+        override fun onActivityPaused(activity: Activity) {
+            if (activity !is BubbleActivity) front.value = front.value.left()
+            else activity.chat?.let { front.value = front.value.left("${it.account}/${it.chat}") }
+        }
+
         override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
         override fun onActivityDestroyed(activity: Activity) = Unit
     }
@@ -303,9 +321,8 @@ class OrbitApp : Application() {
         registerActivityLifecycleCallbacks(visitors)
         ActivityCompat.setPermissionCompatDelegate(lock)
         lock.watch()
-        accounts.staying = settings.value.notify
-        if (settings.value.notify) Stay.follow(this, true)
-        accounts // opens the database while the first picture is drawn
+        if (accounts.staying) Stay.follow(this, true) // which also opens the database while the first picture is drawn
+        scope.launch(Dispatchers.Main) { obey() }
         scope.launch { bell.run() }
         scope.launch { followTargets(this@OrbitApp) }
         scope.launch(Dispatchers.IO) { tidy() }

@@ -25,7 +25,19 @@ class AlbumTest {
     fun `other people, later pictures and pictures with words stand alone`() {
         assertEquals(listOf(listOf("1"), listOf("2")), lines(photo("1"), photo("2", 10, "b")))
         assertEquals(listOf(listOf("1"), listOf("2")), lines(photo("1"), photo("2", 61_000)))
-        assertEquals(listOf(listOf("1"), listOf("2"), listOf("3")), lines(photo("1"), photo("2", 10, text = "look"), photo("3", 20)))
+    }
+
+    @Test
+    fun `the words of the first picture stand below those that follow it`() {
+        assertEquals(listOf(listOf("1"), listOf("2", "3")), lines(photo("1"), photo("2", 10, text = "look"), photo("3", 20)))
+        assertEquals(listOf(listOf("1", "2"), listOf("3")), lines(photo("1"), photo("2", 10), photo("3", 20, text = "and this")))
+    }
+
+    @Test
+    fun `pictures and videos of one go stand together`() {
+        val film = photo("2", 10).copy(kind = Message.VIDEO)
+        assertEquals(listOf(listOf("1", "2", "3")), lines(photo("1"), film, photo("3", 20)))
+        assertEquals("one without a still has nothing to show", listOf(listOf("1"), listOf("2"), listOf("3")), lines(photo("1"), film.copy(url = ""), photo("3", 20)))
     }
 
     @Test

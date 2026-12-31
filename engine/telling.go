@@ -104,10 +104,10 @@ func (a *applier) quietMentions(news *table.LSTable) {
 
 // named are the messages of a chat that mention the person by name. None, where they do not want to hear of it.
 func (s *archive) named(chat int64) (map[string]bool, error) {
-	var muted int64
-	if err := s.db.QueryRow(`SELECT muted_mentions FROM orbit_chats WHERE id = ?`, chat).Scan(&muted); err != nil && err != sql.ErrNoRows {
+	var muted, here int64
+	if err := s.db.QueryRow(`SELECT muted_mentions, names_muted FROM orbit_chats WHERE id = ?`, chat).Scan(&muted, &here); err != nil && err != sql.ErrNoRows {
 		return nil, err
-	} else if muted < 0 || muted > time.Now().UnixMilli() {
+	} else if namesMuted(muted, here, time.Now().UnixMilli()) {
 		return nil, nil
 	}
 	rows, err := s.db.Query(`SELECT id FROM orbit_named WHERE chat = ?`, chat)

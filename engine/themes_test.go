@@ -234,6 +234,7 @@ func TestAskingForAnotherTheme(t *testing.T) {
 	if task, err = e.themeTaskFor(700, 7001); err != nil || task.SyncGroup != 104 {
 		t.Error("community", task, err)
 	}
+	answering(e) // Facebook lists no such chat
 	if _, err = e.themeTaskFor(tuan, 7001); err == nil {
 		t.Error("an encrypted chat without its key can't be addressed")
 	}

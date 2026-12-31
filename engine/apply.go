@@ -106,6 +106,8 @@ func (a *applier) keys(news *table.LSTable) {
 
 type thread struct {
 	key, activity, readTo, muted   int64
+	mutedCalls                     int64
+	asks                           bool  // an admin has to let in who joins
 	lastSender, unread             int64 // who said the last thing, and how many are unread, as far as Facebook tells
 	parent, themeColor, theme      int64
 	whole                          bool // everything about it was told, so that no theme means the usual one
@@ -137,20 +139,20 @@ func (a *applier) thread(t thread) {
 	}
 	news, readTo := a.newsIn(t, id, known)
 	a.run(`
-		INSERT INTO orbit_chats (id, fb_key, type, name, picture, detour, snippet, activity, read_to, folder, muted, emoji, parent, theme_color, told_to, news) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO orbit_chats (id, fb_key, type, name, picture, detour, snippet, activity, read_to, folder, muted, emoji, parent, theme_color, told_to, news, muted_calls, asks) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			open_id = CASE WHEN excluded.type IN (15, 16) AND type NOT IN (0, 15, 16) THEN id ELSE open_id END,
 			fb_key = excluded.fb_key,
 			parent = CASE WHEN excluded.parent > 0 THEN excluded.parent ELSE parent END,
 			detour = CASE WHEN excluded.detour = '' THEN detour ELSE excluded.detour END,
 			type = CASE WHEN excluded.type = 0 THEN type ELSE excluded.type END,
-			name = excluded.name, folder = excluded.folder, muted = excluded.muted, emoji = excluded.emoji,
+			name = excluded.name, folder = excluded.folder, muted = excluded.muted, emoji = excluded.emoji, muted_calls = excluded.muted_calls, asks = excluded.asks,
 			theme_color = CASE WHEN excluded.theme_color <> 0 THEN excluded.theme_color ELSE theme_color END,
 			picture = CASE WHEN excluded.picture = '' THEN picture ELSE excluded.picture END,
 			snippet = CASE WHEN excluded.snippet <> '' AND excluded.activity >= activity THEN excluded.snippet ELSE snippet END,
 			activity = max(activity, excluded.activity),
 			read_to = max(read_to, excluded.read_to), told_to = max(told_to, excluded.told_to), news = max(news, excluded.news)`,
-		id, t.key, int64(t.kind), t.name, picture, detour, t.snippet, t.activity, readTo, t.folder, t.muted, t.emoji, t.parent, t.themeColor, max(t.readTo, 0), news)
+		id, t.key, int64(t.kind), t.name, picture, detour, t.snippet, t.activity, readTo, t.folder, t.muted, t.emoji, t.parent, t.themeColor, max(t.readTo, 0), news, t.mutedCalls, t.asks)
 	if t.theme != 0 || t.whole && !t.kind.IsWhatsApp() {
 		a.wear(id, t.theme, toldByItself)
 	}
@@ -163,6 +165,7 @@ func (a *applier) chats(news *table.LSTable) {
 		a.thread(thread{
 			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: t.ThreadPictureUrl, spare: t.ThreadPictureUrlFallback,
 			snippet: t.Snippet, lastSender: t.SnippetSenderContactId, unread: t.UnreadMessageCount, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey, themeColor: t.OutgoingBubbleColor, theme: t.ThemeFbid, whole: true,
+			mutedCalls: t.MuteCallsExpireTimeMs, asks: t.NeedsAdminApprovalForNewParticipant,
 		})
 	}
 	for _, t := range news.LSUpdateOrInsertThread {
@@ -170,6 +173,7 @@ func (a *applier) chats(news *table.LSTable) {
 		a.thread(thread{
 			key: t.ThreadKey, kind: t.ThreadType, name: t.ThreadName, picture: t.ThreadPictureUrl, spare: t.ThreadPictureUrlFallback,
 			snippet: t.Snippet, lastSender: t.SnippetSenderContactId, folder: t.FolderName, activity: t.LastActivityTimestampMs, readTo: t.LastReadWatermarkTimestampMs, muted: t.MuteExpireTimeMs, emoji: t.CustomEmoji, parent: t.ParentThreadKey, themeColor: t.OutgoingBubbleColor, theme: t.ThemeFbid,
+			mutedCalls: t.MuteCallsExpireTimeMs, asks: t.NeedsAdminApprovalForNewParticipant,
 		})
 	}
 	for _, l := range news.LSCreateOpenToE2EEThreadLink {
@@ -256,7 +260,7 @@ func (a *applier) messages(news *table.LSTable) {
 		var chat int64
 		if a.err == nil && a.tx.QueryRow(`SELECT chat FROM orbit_messages WHERE id = ?`, m.MessageID).Scan(&chat) == nil {
 			a.changed[chat] = true
-			a.run(`UPDATE orbit_messages SET text = ?, changed = 1 WHERE chat = ? AND id = ? AND kind <> ?`, m.Text, chat, m.MessageID, kindUnsent)
+			a.run(`UPDATE orbit_messages SET text = ?, changed = 1, edits = max(edits, ?) WHERE chat = ? AND id = ? AND kind <> ?`, m.Text, m.EditCount, chat, m.MessageID, kindUnsent)
 		}
 	}
 	for _, m := range news.LSDeleteThenInsertMessage { // this is how somebody takes a message back
@@ -352,6 +356,11 @@ func (a *applier) message(m *table.WrappedMessage, past bool) {
 	if m.IsUnsent {
 		a.gone = append(a.gone, partsOf(a.tx, chat, m.MessageId)...)
 	}
+	lookedAtOnce(&stored, m, a.self)
+	stored.mentionsJSON = openMentions(m)
+	if stored.mentionsJSON == "" && m.SenderId == a.self && m.OfflineThreadingId != "" { // what was sent from here knows it
+		_ = a.tx.QueryRow(`SELECT mentions FROM orbit_messages WHERE chat = ? AND otid = ?`, chat, m.OfflineThreadingId).Scan(&stored.mentionsJSON)
+	}
 	if a.err = put(a.tx, a.self, stored); errors.Is(a.err, errNotTheirs) {
 		a.err = nil // one strange message must not cost all the others of the table
 		return
@@ -382,6 +391,9 @@ func once(all []*table.LSInsertBlobAttachment) []*table.LSInsertBlobAttachment {
 	known := make(map[string]bool)
 	kept := all[:0:0]
 	for _, blob := range all {
+		if blob.AttachmentType == table.AttachmentTypePowerUp { // how a message is shown with an effect, and no file
+			continue
+		}
 		if blob.AttachmentFbid != "" && known[blob.AttachmentFbid] {
 			continue
 		}

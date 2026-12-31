@@ -107,6 +107,9 @@ func describeArmadillo(content *waArmadilloApplication.Armadillo_Content) (share
 	case *waArmadilloApplication.Armadillo_Content_RavenActionNotifMessage_, *waArmadilloApplication.Armadillo_Content_NetworkVerificationMessage_:
 		return share{}, false // "somebody has looked at it" and other housekeeping
 	case *waArmadilloApplication.Armadillo_Content_ScreenshotAction_:
+		if c.ScreenshotAction.GetScreenshotType() == waArmadilloApplication.Armadillo_Content_ScreenshotAction_SCREEN_RECORDING {
+			return share{kind: kindInfo, text: "Recorded the screen"}, true
+		}
 		return share{kind: kindInfo, text: "Took a screenshot"}, true
 	case *waArmadilloApplication.Armadillo_Content_BumpExistingMessage_:
 		return share{kind: kindInfo, text: "Brought up an older message"}, true
@@ -123,6 +126,13 @@ func describeExtended(c *waArmadilloXMA.ExtendedContentMessage) share {
 	}
 	if about := answers[c.GetTargetType()]; about != "" { // the words are inside, see said; these are for when they can't be opened
 		return share{kind: kindText, text: firstOf(c.GetMessageText(), "Answered a "+about), link: s.link}
+	}
+	for _, button := range c.GetCtas() { // a place is named by an address that only Messenger itself opens
+		if address := button.GetNativeURL(); strings.HasPrefix(address, "messenger://location_share") {
+			if latitude, longitude, ok := coordinates(address); ok {
+				return share{kind: kindPlace, text: firstOf(twoLines(c.GetTitleText(), c.GetSubtitleText()), "A place"), link: mapOf(latitude, longitude)}
+			}
+		}
 	}
 	name := ""
 	switch target := c.GetTargetType(); target {

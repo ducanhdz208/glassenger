@@ -34,6 +34,9 @@ func (e *Engine) wholeFile(chat, id string) string { return e.pictureFile(chat, 
 
 // Kept is the whole file of a message if it is on the phone, or nothing.
 func (e *Engine) Kept(chat, id string) string {
+	if e.store.once(chat, id) > 0 {
+		return ""
+	}
 	file := e.wholeFile(chat, id)
 	if !lies(file) {
 		if m, _ := e.known(chat, id); m != nil && !m.isPicture() {
@@ -62,6 +65,9 @@ func lies(file string) bool {
 // File fetches the voice message, the video, the file or the whole picture of a message and tells the name of the file with it.
 // How far it has come is told as "progress".
 func (e *Engine) File(chat, id string) (string, error) {
+	if e.store.once(chat, id) > 0 {
+		return "", errOnce
+	}
 	file := e.wholeFile(chat, id)
 	lock, _ := e.opening.LoadOrStore(file, &sync.Mutex{})
 	lock.(*sync.Mutex).Lock()
@@ -516,6 +522,7 @@ const (
 // tidyPictures deletes what was fetched and not looked at for a while, and the oldest when it is too much. It can be fetched again.
 // What was not sent yet exists nowhere else, and stays.
 func (e *Engine) tidyPictures() {
+	_ = os.RemoveAll(e.onceDir()) // left over where the app was closed while somebody looked
 	files, _ := os.ReadDir(e.pictures)
 	if len(files) == 0 {
 		return

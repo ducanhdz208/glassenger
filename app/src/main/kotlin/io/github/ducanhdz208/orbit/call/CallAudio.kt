@@ -31,7 +31,7 @@ object Afterwards {
  * Where a call is heard. A headset is used as soon as it is there, until something else is chosen. Asking the phone's sound for anything can take
  * long, so all of it happens on a thread of its own, one for all calls: one must have let go before the next one begins.
  */
-class CallAudio(context: Context, private var aloud: Boolean, private val onChange: (Place?, Boolean) -> Unit) {
+class CallAudio(context: Context, private var aloud: Boolean, private val onHeld: (Boolean) -> Unit, private val onChange: (Place?, List<Place>) -> Unit) {
     enum class Place(val label: String) { BLUETOOTH("Bluetooth"), HEADSET("Headset"), PHONE("Phone"), SPEAKER("Speaker") }
 
     private val manager = context.getSystemService(AudioManager::class.java)
@@ -39,9 +39,11 @@ class CallAudio(context: Context, private var aloud: Boolean, private val onChan
     private var now: Place? = null
     private var known = emptySet<Place>()
     private var again = 0
+    private var held = false // an ordinary call of the phone goes on
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
-    ).setOnAudioFocusChangeListener({}, worker).build()
+    ).setOnAudioFocusChangeListener({ phone() }, worker).build() // the browser may take the focus itself, so it only is a reason to look
+    private val modes = AudioManager.OnModeChangedListener { phone(it) }
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = look()
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = look()
@@ -58,7 +60,24 @@ class CallAudio(context: Context, private var aloud: Boolean, private val onChan
 
     private fun work(what: () -> Unit) = worker.post { runCatching(what) }
 
+    /** A call of the phone has its own mode, which Orbit's calls and those of other apps don't use. */
+    private fun phone(mode: Int = manager.mode) {
+        val busy = mode == AudioManager.MODE_IN_CALL
+        if (busy == held) return
+        held = busy
+        // It may have taken all of this with it.
+        if (!busy) {
+            manager.requestAudioFocus(focus)
+            manager.mode = AudioManager.MODE_IN_COMMUNICATION
+            again = 6
+            now?.let(::set)
+        }
+        main.post { onHeld(busy) }
+    }
+
     fun begin() = work {
+        phone() // one may be going on already
+        manager.addOnModeChangedListener(worker::post, modes)
         manager.requestAudioFocus(focus)
         manager.mode = AudioManager.MODE_IN_COMMUNICATION
         look()
@@ -66,10 +85,9 @@ class CallAudio(context: Context, private var aloud: Boolean, private val onChan
         manager.addOnCommunicationDeviceChangedListener(worker::post, taken)
     }
 
-    /** The next place in turn. */
-    fun next() = work {
-        val all = known.sorted()
-        if (all.isNotEmpty()) choose(all[(all.indexOf(now) + 1) % all.size])
+    /** The person has chosen where to hear it. */
+    fun use(place: Place) = work {
+        if (place in known) choose(place)
     }
 
     /** One looks at the phone in a video call, and does not hold it to the ear. */
@@ -81,6 +99,7 @@ class CallAudio(context: Context, private var aloud: Boolean, private val onChan
     }
 
     fun end() {
+        work { manager.removeOnModeChangedListener(modes) }
         work { manager.unregisterAudioDeviceCallback(devices) }
         work { manager.removeOnCommunicationDeviceChangedListener(taken) }
         work { manager.clearCommunicationDevice() }
@@ -105,8 +124,8 @@ class CallAudio(context: Context, private var aloud: Boolean, private val onChan
 
     private fun tell() {
         val place = now
-        val several = known.size > 1
-        main.post { onChange(place, several) }
+        val all = known.sorted()
+        main.post { onChange(place, all) }
     }
 
     private fun set(place: Place) {

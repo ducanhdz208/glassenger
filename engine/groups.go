@@ -93,27 +93,17 @@ var _ socket.Task = (*nicknameTask)(nil)
 // Nickname sets how somebody is called in a chat. Everybody in it sees that, in Messenger as well.
 func (e *Engine) Nickname(chat, person, name string) error {
 	id, who := number(chat), number(person)
-	client, _ := e.clients()
-	if client == nil {
-		return errors.New("Not connected")
+	if client, _ := e.clients(); client == nil && e.pretend == nil {
+		return errOffline
 	}
-	kind, fbKey := e.store.chatType(id)
-	task := &nicknameTask{ThreadKey: id, ContactID: who, Nickname: name, SyncGroup: 1}
-	if kind.IsWhatsApp() {
-		if task.ThreadKey, task.SyncGroup = fbKey, 95; fbKey == 0 {
-			return errors.New("Messenger has not told enough about this chat yet")
-		}
-	}
-	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
-	defer cancel()
-	answer, err := client.ExecuteTasks(ctx, task)
+	key, group, err := e.placeQuietly(id)
 	if err != nil {
-		e.log.Err(err).Msg("Could not set a nickname")
-		return errors.New("The nickname was not changed")
+		return err
 	}
-	if refusal := refused(answer); refusal != "" {
-		e.log.Error().Msg("Messenger refused a nickname: " + refusal)
-		return errors.New("Messenger refused the nickname")
+	if _, err = e.once("a nickname", &nicknameTask{ThreadKey: key, ContactID: who, Nickname: name, SyncGroup: group}); errors.Is(err, errOffline) {
+		return err
+	} else if err != nil {
+		return errors.New("The nickname was not changed")
 	}
 	e.writing.Lock()
 	_, err = e.store.db.Exec(`INSERT INTO orbit_members (chat, person, nick) VALUES (?, ?, ?) ON CONFLICT (chat, person) DO UPDATE SET nick = excluded.nick`, id, who, name)
@@ -121,7 +111,6 @@ func (e *Engine) Nickname(chat, person, name string) error {
 	if err != nil {
 		return err
 	}
-	e.take(answer)
 	e.listener.Changed("messages", chat)
 	e.listener.Changed("chats", "")
 	return nil

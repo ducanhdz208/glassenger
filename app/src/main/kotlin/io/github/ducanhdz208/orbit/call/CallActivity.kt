@@ -40,6 +40,7 @@ import io.github.ducanhdz208.orbit.core.Chat
 import io.github.ducanhdz208.orbit.orbit
 import io.github.ducanhdz208.orbit.ui.theme.GlowTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -53,7 +54,8 @@ data class CallState(
     val mute: Wish? = null, // as it was asked of the page, until that has caught up
     val film: Wish? = null,
     val place: CallAudio.Place? = null,
-    val places: Boolean = false,
+    val places: List<CallAudio.Place> = emptyList(), // where it can be heard
+    val held: Boolean = false, // an ordinary call of the phone goes on: no microphone, and nothing is heard
     val over: String? = null,
     val brief: Boolean = false, // there is nothing to read or to decide, so the screen goes at once
     val incoming: Boolean = false,
@@ -63,6 +65,7 @@ data class CallState(
     val blind: Boolean = false, // the camera can only be allowed in the phone's settings
     val small: Boolean = false, // in a small window above everything else
     val shrinks: Boolean = false, // on its way there
+    val other: String = "", // a line about somebody else who calls meanwhile
 ) {
     /** Whether the camera is on, or is about to be. */
     val filmed get() = film?.on ?: (now.camera || now.mine)
@@ -89,12 +92,14 @@ class CallActivity : ComponentActivity() {
     private var line: CallCarrier? = null // the one this screen took; [Carriers] may have the next one already
     private var released = false
     private var ear: PowerManager.WakeLock? = null
+    private var unmutes = false // the microphone was turned off for a call of the phone, and comes back after it
     private var camera = false
     private var asked: (Boolean) -> Unit = {}
     private val permissions = registerForActivityResult(RequestMultiplePermissions()) { asked(has(Manifest.permission.RECORD_AUDIO)) }
     private val hears = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             // Whoever is elsewhere without a small window puts the phone away now.
+            if (intent.action == SECOND) return second(intent.getStringExtra("name").orEmpty())
             if (intent.action == Intent.ACTION_SCREEN_OFF) return if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) Unit else seen(false)
             val now = state?.takeIf { it.over == null && it.callee.peer == intent.getStringExtra("peer") } ?: return
             if (now.rings) leave() else if (intent.getBooleanExtra(SURE, false)) ended(intent.getBooleanExtra(MISSED, false))
@@ -116,7 +121,7 @@ class CallActivity : ComponentActivity() {
         setTurnScreenOn(incoming)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = if (incoming) AudioManager.STREAM_RING else AudioManager.STREAM_VOICE_CALL
-        ContextCompat.registerReceiver(this, hears, IntentFilter(OVER).apply { addAction(Intent.ACTION_SCREEN_OFF) }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, hears, IntentFilter(OVER).apply { addAction(SECOND); addAction(Intent.ACTION_SCREEN_OFF) }, ContextCompat.RECEIVER_NOT_EXPORTED)
         state = CallState(callee, rings = incoming, incoming = incoming)
         if (incoming) {
             // It may have stopped ringing before anybody here could hear that.
@@ -128,7 +133,7 @@ class CallActivity : ComponentActivity() {
         }
         setContent {
             GlowTheme(orbit.settings.value.look, dark = true) {
-                state?.let { CallScreen(it, stage, ::act) { top, bottom -> (line ?: Carriers.current)?.edges(top, bottom) } }
+                state?.let { CallScreen(it, stage, ::act, { place -> audio?.use(place) }) { top, bottom -> (line ?: Carriers.current)?.edges(top, bottom) } }
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -309,11 +314,41 @@ class CallActivity : ComponentActivity() {
         tell()
         Afterwards.now()
         sounds = LineSound(this)
-        audio = CallAudio(this, callee.video) { place, several ->
-            state = state?.copy(place = place, places = several)
+        audio = CallAudio(this, callee.video, ::held) { place, places ->
+            state = state?.copy(place = place, places = places)
             nearEar()
         }.apply { begin() }
         if (!was.incoming) sounds?.ringback()
+    }
+
+    private var saying: Job? = null
+
+    /** Somebody else calls, and is told for a moment. They can't be answered from here. */
+    private fun second(name: String) {
+        state = state?.copy(other = if (name.isEmpty()) "Somebody else is calling" else "$name is calling too")
+        saying?.cancel()
+        saying = lifecycleScope.launch {
+            delay(7_000)
+            state = state?.copy(other = "")
+        }
+    }
+
+    /** An ordinary call of the phone began or ended. This one stays meanwhile. */
+    private fun held(yes: Boolean) {
+        val now = state?.takeIf { it.over == null && it.held != yes } ?: return
+        state = now.copy(held = yes)
+        line?.deafen(yes)
+        sounds?.hold(yes)
+        // Who had turned the microphone off before keeps it off afterwards.
+        if (yes) unmutes = !now.silent
+        if (unmutes) mute(yes)
+        CallReceiver.note(this, if (yes) "paused for a call of the phone" else "goes on after a call of the phone")
+    }
+
+    /** Shown at once. The page confirms it a moment later, and is pressed again where it missed it. */
+    private fun mute(on: Boolean) {
+        line?.tap(if (on) CallPage.Tap.MUTE else CallPage.Tap.UNMUTE)
+        state = state?.copy(mute = Wish(on, SystemClock.elapsedRealtime(), Wish.MICROPHONE))
     }
 
     private fun read(now: CallPage.Reading) {
@@ -394,12 +429,7 @@ class CallActivity : ComponentActivity() {
             }
             CallDeed.END -> hangUp()
             CallDeed.LEAVE -> away(chats = true)
-            CallDeed.MUTE -> {
-                // Shown at once. The page confirms it a moment later.
-                line?.tap(if (now.silent) CallPage.Tap.UNMUTE else CallPage.Tap.MUTE)
-                state = now.copy(mute = Wish(!now.silent, SystemClock.elapsedRealtime(), Wish.MICROPHONE))
-            }
-            CallDeed.PLACE -> audio?.next()
+            CallDeed.MUTE -> if (!now.held) mute(!now.silent) // Android gives the microphone to the call of the phone anyway
             CallDeed.FLIP -> line?.flip()
             CallDeed.CAMERA -> {
                 if (now.filmed) film(false) else {
@@ -450,7 +480,7 @@ class CallActivity : ComponentActivity() {
         }
         val now = was.copy(over = why, barred = barred, brief = brief)
         val unheard = now.stays && (why == CallPage.UNHEARD || why == CallPage.BUSY)
-        sounds?.goes(unheard)
+        if (!was.held) sounds?.goes(unheard) // not into the call of the phone
         state = now
         rest(if (unheard) Tones.LONGEST else Tones.SHORT)
         nearEar()
@@ -506,6 +536,7 @@ class CallActivity : ComponentActivity() {
 
     companion object {
         private const val OVER = "io.github.ducanhdz208.orbit.RING_OVER"
+        private const val SECOND = "io.github.ducanhdz208.orbit.SECOND_CALL"
         const val SURE = "sure"
         const val MISSED = "missed"
         private const val INCOMING = "incoming"
@@ -526,6 +557,8 @@ class CallActivity : ComponentActivity() {
 
         /** Tells the screen of a call with [peer] that it rings no longer, or, with [SURE], that the call is over even if they talk. */
         fun over(context: Context, peer: String): Intent = Intent(OVER).setPackage(context.packageName).putExtra("peer", peer).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+
+        fun second(context: Context, name: String): Intent = Intent(SECOND).setPackage(context.packageName).putExtra("name", name).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
 
         /** Whether Orbit itself can call: one person, in an encrypted chat. */
         fun canCall(context: Context, chat: Chat): Boolean = !chat.group && chat.encrypted && chat.id != context.orbit.messenger.me.value.id

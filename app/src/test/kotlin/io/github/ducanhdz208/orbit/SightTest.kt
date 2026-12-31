@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.orbit
 
+import io.github.ducanhdz208.orbit.core.Front
 import io.github.ducanhdz208.orbit.core.Sight
 import io.github.ducanhdz208.orbit.core.Tells
 import org.junit.Assert.assertEquals
@@ -37,5 +38,30 @@ class SightTest {
         val away = Sight(pages = false, page = MAI)
         assertFalse(away.there)
         assertEquals(Tells.NOTIFICATION, away.tells(MAI))
+    }
+
+    @Test
+    fun `what comes while the app is on its way out is announced`() {
+        val there = Front().came()
+        assertEquals(Tells.BANNER, there.sight(MAI).tells(DAD))
+        assertEquals(Tells.NOTHING, there.sight(MAI).tells(MAI))
+        // Android says at once that the page is left, and that it is out of sight only a second later. A banner there is seen by nobody.
+        val left = there.left()
+        assertEquals(Tells.NOTIFICATION, left.sight(MAI).tells(DAD))
+        assertEquals("nobody reads the chat that was open", Tells.NOTIFICATION, left.sight(MAI).tells(MAI))
+        // From one page of Orbit to another the second may come before the first has gone, or after it.
+        assertTrue(there.came().left().sight(null).there)
+        assertTrue(there.left().came().sight(null).there)
+        assertFalse("never less than none", Front().left().left().came().left().sight(null).there)
+    }
+
+    @Test
+    fun `a bubble is read while it is in front, and nothing is read below the app lock`() {
+        val open = Front().came(DAD)
+        assertEquals(Tells.NOTHING, open.sight(null).tells(DAD))
+        assertEquals(Tells.NOTIFICATION, open.left(DAD).sight(null).tells(DAD))
+        val locked = Front().came().came(DAD).sight(MAI, covered = true)
+        assertEquals(Tells.NOTIFICATION, locked.tells(MAI))
+        assertEquals(Tells.NOTIFICATION, locked.tells(DAD))
     }
 }

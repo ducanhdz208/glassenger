@@ -37,6 +37,7 @@ object Icons {
         "M${x - r} ${y}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0z"
 
     val Plus = icon("plus") { line("M12 5V19M5 12H19", 2.4f) }
+    val Minus = icon("minus") { line("M5 12H19", 2.4f) }
     val Check = icon("check") { line("M5 12.8L10 17.6L19.2 7", 2.6f) }
     val Cross = icon("cross") { line("M6 6L18 18M18 6L6 18", 2.4f) }
     val Back = icon("back") { line("M15.5 4L7.5 12L15.5 20", 2.4f) }
@@ -84,6 +85,11 @@ object Icons {
         line("M4 3.8L20.2 20.2", 2.25f)
     }
     val Speaker = icon("speaker") { solid("M4.4 9.2h3.2l4.3 -3.7a0.9 0.9 0 0 1 1.5 0.7v11.6a0.9 0.9 0 0 1 -1.5 0.7l-4.3 -3.7H4.4a1.2 1.2 0 0 1 -1.2 -1.2v-3.2a1.2 1.2 0 0 1 1.2 -1.2z"); line("M16.4 9a4.4 4.4 0 0 1 0 6M18.9 6.4a8 8 0 0 1 0 11.2", 2f) }
+    val Bluetooth = icon("bluetooth") { line("M6.8 7.6L17 16.4L12 20.8V3.2L17 7.6L6.8 16.4", 2.1f) }
+    val Headset = icon("headset") {
+        line("M4.6 15.5V12a7.4 7.4 0 0 1 14.8 0v3.5", 2.2f)
+        solid("M4 13.4h2.6a1.4 1.4 0 0 1 1.4 1.4v4a1.4 1.4 0 0 1 -1.4 1.4H5.4A1.9 1.9 0 0 1 3.5 18.3v-4.4zM17.4 13.4H20l0.5 0.5v4.4a1.9 1.9 0 0 1 -1.9 1.9h-1.2a1.4 1.4 0 0 1 -1.4 -1.4v-4a1.4 1.4 0 0 1 1.4 -1.4z")
+    }
     val Video = icon("video") { solid("M4.8 6.4h8.4a2.4 2.4 0 0 1 2.4 2.4v6.4a2.4 2.4 0 0 1 -2.4 2.4H4.8a2.4 2.4 0 0 1 -2.4 -2.4V8.8a2.4 2.4 0 0 1 2.4 -2.4zM17.2 10.4l3.2 -2.3a0.8 0.8 0 0 1 1.3 0.7v6.4a0.8 0.8 0 0 1 -1.3 0.7l-3.2 -2.3z") }
     val VideoOff = icon("video off") { solid("M4.8 6.4h8.4a2.4 2.4 0 0 1 2.4 2.4v6.4a2.4 2.4 0 0 1 -2.4 2.4H4.8a2.4 2.4 0 0 1 -2.4 -2.4V8.8a2.4 2.4 0 0 1 2.4 -2.4zM17.2 10.4l3.2 -2.3a0.8 0.8 0 0 1 1.3 0.7v6.4a0.8 0.8 0 0 1 -1.3 0.7l-3.2 -2.3z"); line("M4 3.6L20.4 20.6", 2.2f) }
     val Flip = icon("flip") { line("M4.6 11a7.6 7.6 0 0 1 13.2 -4.2L20 9M20 4.4V9H15.4M19.4 13a7.6 7.6 0 0 1 -13.2 4.2L4 15M4 19.6V15H8.6", 2.1f) }
@@ -187,6 +193,8 @@ object Icons {
         line("M15.6 7.4V16.6H19.9z", 1.7f)
     }
     val Marker = icon("marker") { line("M8.6 13.4L15.4 3.9a1.6 1.6 0 0 1 2.3 -0.3l2 1.5a1.6 1.6 0 0 1 0.3 2.2L13.2 17zM8.6 13.4L7.2 17l2.2 1.7L13.2 17M4 21.2H12", 2f) }
+    val Star = icon("star") { solid("M12 3.2L14.7 8.9L20.9 9.7L16.4 14L17.5 20.2L12 17.2L6.5 20.2L7.6 14L3.1 9.7L9.3 8.9z") }
+    val Mosaic = icon("mosaic") { solid("M4 4h5.3v5.3H4zM14.7 4H20v5.3h-5.3zM9.3 9.3h5.4v5.4H9.3zM4 14.7h5.3V20H4zM14.7 14.7H20V20h-5.3z") }
     val Letters = icon("letters") {
         line("M2.8 18.5L8 5.5L13.2 18.5M4.7 14.2H11.3", 2.2f)
         line(circle(17.6f, 15.2f, 3.1f) + "M20.9 11.8V18.5", 2f)

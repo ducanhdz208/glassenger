@@ -19,6 +19,7 @@ import io.github.ducanhdz208.orbit.ui.theme.DressedTheme
 import io.github.ducanhdz208.orbit.ui.theme.LocalPalette
 import io.github.ducanhdz208.orbit.ui.theme.Tint
 import io.github.ducanhdz208.orbit.ui.theme.dressOf
+import kotlinx.coroutines.delay
 
 /** Everything that a dress is made of. */
 private data class Wear(val theme: MessengerTheme?, val color: Long, val tint: Tint?, val scene: Scene)
@@ -46,10 +47,27 @@ fun ChatDress(chat: Chat, covered: Boolean, content: @Composable () -> Unit) {
     DressedTheme(dress, content = content)
 }
 
+/** So long after a chat was opened it is still on its way in. */
+private const val SETTLES = 700L
+
+/**
+ * What the chat wears. With [gently] a change fades in as a whole, once the chat stands still: before that the picture that the fade
+ * starts from would be of a chat that is still sliding in.
+ */
 @Composable
 fun rememberDress(chat: Chat, gently: Boolean) = run {
     val look = lookOf(chat.id)
     val now = Wear(themeOf(chat), chat.themeColor, look.tint, look.scene)
+    var shown by remember(chat.id) { mutableStateOf(now) }
+    var still by remember(chat.id) { mutableStateOf(false) }
+    LaunchedEffect(chat.id) {
+        delay(SETTLES)
+        still = true
+    }
+    val fades = gently && still
+    val repaint = LocalRepaint.current
+    LaunchedEffect(now, fades) { if (now != shown) if (fades) repaint { shown = now } else shown = now }
+    val worn = if (fades) shown else now
     val around = LocalPalette.current
-    remember(now, around) { dressOf(now.theme, now.color, now.tint, now.scene, around) }
+    remember(worn, around) { dressOf(worn.theme, worn.color, worn.tint, worn.scene, around) }
 }

@@ -83,7 +83,7 @@ fun HeldChat(held: Held, lift: Lift, onOpen: (Chat) -> Unit, onGone: () -> Unit)
     val scope = rememberCoroutineScope()
     val rise = lift.rise
     var leaving by remember { mutableStateOf(false) }
-    var sure by remember { mutableStateOf(false) }
+    var sure by remember { mutableStateOf("") } // what the first tap has only asked about
     LaunchedEffect(Unit) {
         lift.take(held.chat.id)
         rise.animateTo(1f, spring(0.74f, 520f))
@@ -118,26 +118,33 @@ fun HeldChat(held: Held, lift: Lift, onOpen: (Chat) -> Unit, onGone: () -> Unit)
         ) { ChatLine(chat, held.time) }
         val gap = with(density) { 14.dp.roundToPx() }
         val end = WindowInsets.navigationBars.getBottom(density) + gap
+        // A chat of somebody who was not let in, or one that Messenger holds back, has other things to do with it.
+        val asking = chat.folder == "requests" || chat.folder == "spam"
+        val apart = asking || chat.folder == "restricted"
+        fun tell(deed: suspend () -> String?): suspend () -> Unit = { deed()?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
         val actions = buildList {
-            add(HoldAction(Icons.Pin, if (chat.pinned) "Unpin" else "Pin", chat.pinned) { leave { messenger.pin(chat.id, !chat.pinned) } })
-            add(HoldAction(Icons.Muted, if (chat.muted) "Unmute" else "Mute", chat.muted) {
-                leave { messenger.mute(chat.id, !chat.muted)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
-            })
-            if (chat.unread) add(HoldAction(Icons.Check, "Read") { leave { messenger.seen(chat.id) } })
-            else add(HoldAction(Icons.MarkUnread, "Unread") {
-                leave { messenger.markUnread(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
-            })
-            add(HoldAction(Icons.Call, "Call") { leave(); if (CallActivity.canCall(context, chat)) CallActivity.call(context, chat, video = false) else callElsewhere(context, chat) })
-            if (Bubbles.allowed(context)) add(HoldAction(Icons.Bubble, "Bubble") {
-                leave { app.bell.float(app.accounts.seat.value.key, chat)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
-            })
-            val archived = chat.folder == "archived"
-            add(HoldAction(Icons.Archive, if (archived) "Unarchive" else "Archive", archived) {
-                leave { messenger.archive(chat.id, !archived)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
-            })
+            if (apart) {
+                if (asking && !chat.blocked) add(HoldAction(Icons.Check, "Accept") { leave(tell { messenger.acceptRequest(chat.id) }) })
+            } else {
+                add(HoldAction(Icons.Pin, if (chat.pinned) "Unpin" else "Pin", chat.pinned) { leave { messenger.pin(chat.id, !chat.pinned) } })
+                add(HoldAction(Icons.Muted, if (chat.muted) "Unmute" else "Mute", chat.muted) { leave(tell { messenger.mute(chat.id, !chat.muted) }) })
+                if (chat.unread) add(HoldAction(Icons.Check, "Read") { leave { messenger.seen(chat.id) } })
+                else add(HoldAction(Icons.MarkUnread, "Unread") { leave(tell { messenger.markUnread(chat.id) }) })
+                add(HoldAction(Icons.Call, "Call") { leave(); if (CallActivity.canCall(context, chat)) CallActivity.call(context, chat, video = false) else callElsewhere(context, chat) })
+                if (Bubbles.allowed(context)) add(HoldAction(Icons.Bubble, "Bubble") {
+                    leave { app.bell.float(app.accounts.seat.value.key, chat)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+                })
+                val archived = chat.folder == "archived"
+                add(HoldAction(Icons.Archive, if (archived) "Unarchive" else "Archive", archived) {
+                    if (archived) leave(tell { messenger.archive(chat.id, false) }) else leave { archive(app, chat) }
+                })
+            }
             // It is gone in Messenger too, and the button lies beside others. So the first tap only asks.
-            add(HoldAction(Icons.Trash, if (sure) "Tap to delete" else "Delete", danger = true) {
-                if (!sure) sure = true else leave { messenger.deleteChat(chat.id)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+            add(HoldAction(Icons.Trash, if (sure == "delete") "Tap to delete" else "Delete", danger = true) {
+                if (sure != "delete") sure = "delete" else leave(tell { messenger.deleteChat(chat.id) })
+            })
+            if (apart && !chat.group) add(HoldAction(Icons.Block, if (chat.blocked) "Unblock" else if (sure == "block") "Tap to block" else "Block", danger = !chat.blocked) {
+                if (!chat.blocked && sure != "block") sure = "block" else leave(tell { messenger.block(chat.id, !chat.blocked) })
             })
         }
         // On a phone that lies on its side there is only room for one row, but for all of them in it.
@@ -161,7 +168,7 @@ fun HeldChat(held: Held, lift: Lift, onOpen: (Chat) -> Unit, onGone: () -> Unit)
             Arrangement.spacedBy(10.dp),
         ) {
             for (row in rows) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (action in row) Tile(action.icon, action.name, on = action.on, danger = action.danger, tap = action.tap)
+                for (action in row) Tile(action.icon, action.name, on = action.on, danger = action.danger, lines = 2, tap = action.tap)
             }
         }
     }

@@ -2,6 +2,23 @@ package io.github.ducanhdz208.orbit.ui
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+import io.github.ducanhdz208.orbit.core.Emojis
+import io.github.ducanhdz208.orbit.core.Shared
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -148,12 +165,24 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private const val CLOSEST = 6f
+private const val JUMP = 10_000
 
 /** A photo or a video of a chat. [address] is where its picture can be loaded from, or empty while that is still encrypted. */
 @Immutable
 data class GalleryItem(val message: Message, val chat: String, val address: String = "") {
     val film: Boolean get() = message.kind == Message.VIDEO
 }
+
+/** What the chat of a photo or video can do with it while it is looked at. */
+class ViewerDeeds(
+    /** The message as the chat has it now, or null if it is further up than what is loaded. */
+    val message: (String) -> Message?,
+    /** One's own reaction on it, also one that is still on its way. */
+    val chosen: (Message) -> String,
+    val react: (Message, String) -> Unit,
+    val reply: (Message) -> Unit,
+    val forward: (Message) -> Unit,
+)
 
 @Immutable
 data class Gallery(
@@ -164,6 +193,8 @@ data class Gallery(
     val originCornerDp: Float = 20f,
     val originKey: String = "",
     val originCropped: Boolean = true,
+    /** Only where it was opened from its chat. */
+    val deeds: ViewerDeeds? = null,
 ) {
     /** Whether it has a place to grow out of. Asked once, or every step of that place would draw the pages anew. */
     internal val flies = origin?.invoke()?.let { it.width > 1f && it.height > 1f } == true
@@ -178,6 +209,7 @@ fun galleryOf(
     origin: (() -> Rect)? = null,
     originCornerDp: Float = 20f,
     originCropped: Boolean = true,
+    deeds: ViewerDeeds? = null,
 ): Gallery {
     val all = messages.filter { it.kind == Message.PHOTO && it.url.isNotEmpty() || it.kind == Message.VIDEO }.ifEmpty { listOf(tapped) }
         .let { list -> if (list.any { it.id == tapped.id }) list else listOf(tapped) }
@@ -188,8 +220,11 @@ fun galleryOf(
         originCornerDp = originCornerDp,
         originKey = tapped.key,
         originCropped = originCropped,
+        deeds = deeds,
     )
 }
+
+private const val OLDER = 400
 
 @Stable
 internal class GalleryMotion {
@@ -238,7 +273,11 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val initial = gallery.start.coerceIn(gallery.items.indices)
-    val pager = rememberPagerState(initialPage = initial, pageCount = { gallery.items.size })
+    // Older ones are added in front when somebody comes to the first one, and then everything has another place.
+    var items by remember { mutableStateOf(gallery.items) }
+    val first = gallery.items[initial].message.key
+    val pager = rememberPagerState(initialPage = initial, pageCount = { items.size })
+    val deeds = gallery.deeds
     val visible = motion.visible
     val zoomed = remember { mutableStateOf(false) }
     val app = context.orbit
@@ -259,7 +298,7 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
     val interactive by remember { derivedStateOf { motion.visible && motion.progress.value >= 0.995f } }
     val close = {
         if (motion.visible) {
-            returning = origin != null && !origin().isEmpty && pager.currentPage == initial &&
+            returning = origin != null && !origin().isEmpty && items[pager.currentPage].message.key == first &&
                 !pager.isScrollInProgress && !zoomed.value
             dragReturn?.cancel()
             motion.close(returning)
@@ -276,8 +315,28 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
     }
     if (visible) Clock(night = true)
 
-    val current = gallery.items[pager.currentPage]
+    val current = items[pager.currentPage.coerceAtMost(items.lastIndex)]
+    val message = deeds?.message?.invoke(current.message.id) ?: current.message
     val film = filmOf(current)
+    var choosing by remember(current.message.id) { mutableStateOf(false) } // a reaction
+    var whole by remember(current.message.id) { mutableStateOf(false) } // all of the words
+    if (deeds != null && current.chat.isNotEmpty()) {
+        val atFirst = pager.settledPage == 0
+        LaunchedEffect(atFirst) {
+            if (!atFirst) return@LaunchedEffect
+            val here = items.mapTo(HashSet()) { it.message.id }
+            val oldest = items.first().message.ts
+            val older = app.messenger.shared(current.chat, Shared.MEDIA, OLDER)
+                .filter { it.id !in here && it.ts <= oldest && (it.kind == Message.PHOTO && it.url.isNotEmpty() || it.kind == Message.VIDEO) }
+                .sortedBy { it.ts }
+            if (older.isEmpty()) return@LaunchedEffect
+            // Not under a finger that is just leafing.
+            snapshotFlow { pager.isScrollInProgress }.first { !it }
+            items = older.map { GalleryItem(it, current.chat, if (it.isSecret) "" else it.url) } + items
+            // At once, or for one picture another one would be taken for the one that is looked at, and its video would stop.
+            pager.requestScrollToPage(pager.currentPage + older.size)
+        }
+    }
     val playing = film?.phase == Reel.Playing
     StaysLit { playing }
     DisposableEffect(Unit) { onDispose { films.values.forEach { it.close() } } }
@@ -286,8 +345,8 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
     // Whoever stops a video, or has seen all of it, wants to do something.
     LaunchedEffect(film, playing) { if (film != null && !playing) chrome = true }
     val patience = LocalAccessibilityManager.current
-    LaunchedEffect(film, playing, chrome, busy, touches) {
-        if (!playing || !chrome || busy) return@LaunchedEffect
+    LaunchedEffect(film, playing, chrome, busy, touches, choosing, whole) {
+        if (!playing || !chrome || busy || choosing || whole) return@LaunchedEffect
         delay(patience?.calculateRecommendedTimeoutMillis(3_400L, containsIcons = true, containsText = true, containsControls = true) ?: 3_400L)
         chrome = false
     }
@@ -299,7 +358,7 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
             val found = app.messenger.file(item.chat, id)
             if (one.phase != Reel.Fetching) return@launch // it was left
             val path = found.path
-            if (path != null) one.open(path, play = motion.visible && gallery.items[pager.currentPage] == item) else {
+            if (path != null) one.open(path, play = motion.visible && items[pager.currentPage] == item) else {
                 one.phase = Reel.Offered
                 if (found.problem.isNotEmpty() && found.problem != Carrier.STOPPED) Toast.makeText(app, found.problem, Toast.LENGTH_SHORT).show()
             }
@@ -378,9 +437,10 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
                     }
                 },
                 userScrollEnabled = interactive && !zoomed.value && abs(dragY.value) < 6f,
+                key = { items[it].message.key },
             ) { page ->
-                val flyingPhoto = page == initial && origin != null && (visible || returning)
-                val item = gallery.items[page]
+                val item = items[page]
+                val flyingPhoto = item.message.key == first && origin != null && (visible || returning)
                 val reel = filmOf(item)
                 if (reel != null) {
                     val settled = visible && page == pager.settledPage && !scrubbing.value
@@ -388,7 +448,7 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
                         if (!settled || reel.phase != Reel.Empty) return@LaunchedEffect
                         val kept = app.messenger.kept(item.chat, item.message.id)
                         if (kept != null) reel.open(kept, play = true)
-                        else if (eager[0] && page == initial) fetch(item, reel)
+                        else if (eager[0] && item.message.key == first) fetch(item, reel)
                         else reel.phase = Reel.Offered
                         eager[0] = false
                     }
@@ -439,7 +499,7 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
             ) {
                 Chrome(close, photo, "Close", chrome) { Icon(Icons.Cross, null, size = 18.dp, color = Color.White) }
                 // In the middle of the screen, whatever stands beside it.
-                Title(current.message, pager.currentPage, gallery.items.size, photo, Modifier.align(Alignment.Center).padding(horizontal = 56.dp))
+                Title(current.message, pager.currentPage, items.size, photo, Modifier.align(Alignment.Center).padding(horizontal = 56.dp))
             }
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().edge(26f)
@@ -448,26 +508,80 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
                     .padding(start = side, end = side, top = 28.dp, bottom = 10.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
             ) {
+                val words = message.text.takeIf { (message.kind == Message.PHOTO || message.kind == Message.VIDEO) && it.isNotBlank() && it != message.name }
+                if (words != null) Text(
+                    words,
+                    Modifier.widthIn(max = 560.dp).fillMaxWidth().animateContentSize(spring(0.9f, 500f))
+                        .clickable(null, null, chrome, onClickLabel = if (whole) "Show less" else "Show all") { whole = !whole }
+                        .heightIn(max = if (whole) 240.dp else Dp.Unspecified).verticalScroll(rememberScrollState(), whole),
+                    Type.subhead, Color.White, TextAlign.Center, maxLines = if (whole) Int.MAX_VALUE else 3,
+                )
                 if (film != null && (film.ready || film.phase == Reel.Opening)) FilmBar(film, photo, CHROME, chrome) {
                     busy = it
                     touches++
                 }
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                    suspend fun whole(): String? {
-                        val message = current.message
-                        if (current.chat.isEmpty()) return current.address // of this phone, and in no chat yet
-                        val found = app.messenger.file(current.chat, message.id)
-                        if (found.path != null) return "file://${found.path}"
-                        val small = if (current.film) null else current.address.ifEmpty { app.messenger.media(current.chat, message.id)?.let { "file://$it" } }
-                        return small?.ifEmpty { null } ?: null.also { Toast.makeText(app, "Could not load it. Try again.", Toast.LENGTH_SHORT).show() }
+                suspend fun loaded(): String? {
+                    if (current.chat.isEmpty()) return current.address // of this phone, and in no chat yet
+                    val found = app.messenger.file(current.chat, message.id)
+                    if (found.path != null) return "file://${found.path}"
+                    val small = if (current.film) null else current.address.ifEmpty { app.messenger.media(current.chat, message.id)?.let { "file://$it" } }
+                    return small?.ifEmpty { null } ?: null.also { Toast.makeText(app, "Could not load it. Try again.", Toast.LENGTH_SHORT).show() }
+                }
+                val mime = message.mime.ifBlank { if (current.film) "video/mp4" else "image/jpeg" }
+                val name = if (current.film) message.name else ""
+                val what = if (current.film) "video" else "photo"
+                val share: @Composable () -> Unit = {
+                    Chrome({ touches++; scope.launch { loaded()?.let { shareMedia(context, it, mime, name, chosen = current.chat.isEmpty()) } } }, photo, "Share $what", chrome) { Icon(Icons.ShareOut, null, size = 19.dp, color = Color.White) }
+                }
+                // Saving goes on when the viewer is closed. What is to be shared is of no use any more then.
+                val save: @Composable () -> Unit = {
+                    Chrome({ touches++; app.scope.launch(Dispatchers.Main) { loaded()?.let { saveMediaToDevice(app, it, mime, name, chosen = current.chat.isEmpty()) } } }, photo, "Save $what", chrome) { Icon(Icons.Save, null, size = 19.dp, color = Color.White) }
+                }
+                if (deeds == null || current.chat.isEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    share()
+                    if (items.size > 1) Strip(items, pager, scrubbing, chrome, Modifier.weight(1f)) { touches++ } else Spacer(Modifier.weight(1f))
+                    save()
+                } else {
+                    var kept by remember(message.id) { mutableStateOf<String?>(null) } // of one that the chat has not loaded
+                    val mine = if (deeds.message(message.id) == null) kept ?: deeds.chosen(message) else deeds.chosen(message)
+                    val may = message.state == Message.SENT && message.kind != Message.UNSENT
+                    if (items.size > 1) Strip(items, pager, scrubbing, chrome, Modifier.widthIn(max = 560.dp).fillMaxWidth()) { touches++ }
+                    AnimatedVisibility(choosing, enter = fadeIn(tween(130)) + scaleIn(spring(0.7f, 600f), 0.8f) + expandVertically(spring(0.86f, 520f)), exit = fadeOut(tween(120)) + scaleOut(tween(140), 0.85f) + shrinkVertically(spring(1f, 700f))) {
+                        QuickReactions(mine) { emoji ->
+                            choosing = false
+                            kept = emoji
+                            deeds.react(message, emoji)
+                        }
                     }
-                    val mime = current.message.mime.ifBlank { if (current.film) "video/mp4" else "image/jpeg" }
-                    val name = if (current.film) current.message.name else ""
-                    val what = if (current.film) "video" else "photo"
-                    Chrome({ touches++; scope.launch { whole()?.let { shareMedia(context, it, mime, name, chosen = current.chat.isEmpty()) } } }, photo, "Share $what", chrome) { Icon(Icons.Share, null, size = 19.dp, color = Color.White) }
-                    if (gallery.items.size > 1) Strip(gallery.items, pager, scrubbing, chrome, Modifier.weight(1f)) { touches++ } else Spacer(Modifier.weight(1f))
-                    // Saving goes on when the viewer is closed. What is to be shared is of no use any more then.
-                    Chrome({ touches++; app.scope.launch(Dispatchers.Main) { whole()?.let { saveMediaToDevice(app, it, mime, name, chosen = current.chat.isEmpty()) } } }, photo, "Save $what", chrome) { Icon(Icons.Save, null, size = 19.dp, color = Color.White) }
+                    Row(Modifier.widthIn(max = 440.dp).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        if (may) Chrome({ close(); deeds.reply(message) }, photo, "Reply", chrome) { Icon(Icons.Reply, null, size = 19.dp, color = Color.White) }
+                        if (may) Chrome({ touches++; choosing = !choosing }, photo, "React", chrome) {
+                            if (mine.isEmpty()) Icon(Icons.Smile, null, size = 19.dp, color = Color.White) else Text(colorEmoji(mine), style = Type.body.copy(fontSize = 15.sp, lineHeight = 18.sp), maxLines = 1)
+                        }
+                        if (may) Chrome({ close(); deeds.forward(message) }, photo, "Forward", chrome) { Icon(Icons.Share, null, size = 19.dp, color = Color.White) }
+                        share()
+                        save()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The six that are offered first, on the dark of the viewer. */
+@Composable
+private fun QuickReactions(mine: String, onPick: (String) -> Unit) {
+    val settings by LocalContext.current.orbit.settings.state.collectAsStateWithLifecycle()
+    val quick = remember(settings.skinTone, settings.quick) { Emojis.reactions(settings.quick, settings.skinTone) }
+    Row(Modifier.clip(CircleShape).background(CHROME).padding(horizontal = 4.dp)) {
+        for (emoji in quick) {
+            val on = sameEmoji(emoji, mine)
+            Box(
+                Modifier.size(46.dp, 52.dp).clickable(null, null, role = Role.Button) { onPick(if (on) "" else emoji) }.semantics { contentDescription = if (on) "Remove $emoji" else "React $emoji" },
+                Alignment.Center,
+            ) {
+                Box(Modifier.size(42.dp).clip(CircleShape).background(if (on) Color.White.copy(alpha = 0.24f) else Color.Transparent), Alignment.Center) {
+                    Text(colorEmoji(emoji), style = Type.body.copy(fontSize = 26.sp, lineHeight = 32.sp))
                 }
             }
         }
@@ -528,6 +642,7 @@ private val SLOT = 40.dp
 /** Small pictures of all of them. The one that is shown stands in the middle, and whoever draws the strip leafs through them. */
 @Composable
 private fun Strip(items: List<GalleryItem>, pager: PagerState, scrubbing: MutableState<Boolean>, enabled: Boolean, modifier: Modifier, onTouch: () -> Unit) {
+    val all by rememberUpdatedState(items) // older ones may come in while it stands
     val list = rememberLazyListState(pager.currentPage)
     val scope = rememberCoroutineScope()
     val slot = with(LocalDensity.current) { SLOT.toPx() }
@@ -542,7 +657,7 @@ private fun Strip(items: List<GalleryItem>, pager: PagerState, scrubbing: Mutabl
     LaunchedEffect(scrubbing.value) {
         if (scrubbing.value) snapshotFlow { list.firstVisibleItemIndex + if (list.firstVisibleItemScrollOffset > slot / 2) 1 else 0 }.collect {
             touched()
-            pager.scrollToPage(it.coerceIn(items.indices))
+            pager.scrollToPage(it.coerceIn(all.indices))
         } else {
             list.animateScrollToItem(pager.currentPage)
             snapshotFlow { pager.currentPage to pager.currentPageOffsetFraction }.collect { (page, part) -> list.scrollToItem(page, (part * slot).roundToInt()) }
@@ -555,7 +670,7 @@ private fun Strip(items: List<GalleryItem>, pager: PagerState, scrubbing: Mutabl
         },
     ) {
         LazyRow(Modifier.fillMaxSize(), list, PaddingValues(horizontal = ((maxWidth - SLOT) / 2).coerceAtLeast(0.dp)), verticalAlignment = Alignment.CenterVertically, userScrollEnabled = enabled) {
-            items(items.size) { index ->
+            items(items.size, { items[it].message.key }) { index ->
                 val item = items[index]
                 val loaded = rememberAddress(remember(item.chat) { Chat(item.chat) }, item.message)
                 val address = item.address.ifEmpty { loaded.value.orEmpty() }
@@ -611,6 +726,12 @@ private fun ZoomablePage(
     }
     fun ratio() = film?.ratio?.takeIf { it > 0f } ?: still
     val tap by rememberUpdatedState(onTap)
+    var jumped by remember(item) { mutableIntStateOf(0) } // -1 back, 1 on, 0 no jump to tell of
+    var jumps by remember(item) { mutableIntStateOf(0) }
+    LaunchedEffect(jumps) {
+        delay(600)
+        jumped = 0
+    }
 
     LaunchedEffect(item) {
         if (resolved == null) {
@@ -640,6 +761,15 @@ private fun ZoomablePage(
                 detectTapGestures(
                     onTap = { tap() },
                     onDoubleTap = { at ->
+                        // At the sides of a video it goes ten seconds back or on, in the middle it comes closer.
+                        val way = if (at.x < size.width * 0.35f) -1 else if (at.x > size.width * 0.65f) 1 else 0
+                        if (film != null && film.ready && way != 0 && transform.scale <= 1f) {
+                            film.readPosition()
+                            film.seek(film.position + way * JUMP)
+                            jumped = way
+                            jumps++
+                            return@detectTapGestures
+                        }
                         if (empty) return@detectTapGestures
                         zoomAnimation?.cancel()
                         val start = transform
@@ -766,6 +896,12 @@ private fun ZoomablePage(
                         contentScale = ContentScale.Fit,
                     )
                 }
+            }
+        }
+        if (film != null) {
+            val way = remember { mutableIntStateOf(1) }.apply { if (jumped != 0) intValue = jumped }.intValue // while it goes
+            AnimatedVisibility(jumped != 0, Modifier.align(if (way < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 36.dp), enter = fadeIn(tween(100)) + scaleIn(spring(0.6f, 700f), 0.7f), exit = fadeOut(tween(220))) {
+                Box(Modifier.clip(CircleShape).background(CHROME).padding(horizontal = 18.dp, vertical = 12.dp)) { Text(if (way < 0) "− 10 s" else "+ 10 s", style = Type.subheadStrong, color = Color.White, maxLines = 1) }
             }
         }
     }
