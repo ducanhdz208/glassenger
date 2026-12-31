@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.0.2 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 2.0.3 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 

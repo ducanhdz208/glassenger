@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -82,18 +83,18 @@ fun VoiceBubble(message: Message, shape: Shape, onMenu: () -> Unit, onFrom: (Flo
     val lit = if (mine) ownWords.second else spoken
     val length = if (here && voices.length > 0) voices.length else message.duration
     // Longer messages are longer here too, up to the width of a picture.
-    val bars = (18 + (message.duration / 1000).toInt()).coerceIn(20, 38)
+    val bars = (18 + (message.duration / 1000).toInt()).coerceIn(20, 34)
     val wave = message.wave.ifEmpty { voices.drawn[message.key].orEmpty() }
     val heights = remember(wave, bars) { Wave.bars(wave, bars).ifEmpty { Wave.calm(bars) } }
     Row(
-        Modifier.clip(shape).background(if (mine) ownBubbleBrush else SolidColor(palette.bubble)).padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 50.dp),
-        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+        Modifier.clip(shape).background(if (mine) ownBubbleBrush else SolidColor(palette.bubble)).padding(start = 6.dp, end = if (here) 8.dp else 14.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 50.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
     ) {
         PlayButton(
             here && voices.playing, if (voices.loading == message.key) progress[message.id] ?: -1 else progress[message.id].takeIf { message.state == Message.SENDING }, lit, if (mine) ownWords.first else palette.bubble, 40.dp,
             if (here && voices.playing) "Pause the voice message" else "Play the voice message", onMenu, onToggle,
         )
-        WaveLine(heights, { if (here && voices.length > 0) voices.at / voices.length.toFloat() else 0f }, lit, Modifier.width((bars * 4.5f).dp).height(28.dp), voices::seek.takeIf { here }, onFrom.takeIf { message.state == Message.SENT }, onMenu)
+        WaveLine(heights, { if (here && voices.length > 0) voices.at / voices.length.toFloat() else 0f }, lit, Modifier.weight(1f, fill = false).width((bars * 4.5f).dp).height(28.dp), voices::seek.takeIf { here }, onFrom.takeIf { message.state == Message.SENT }, onMenu)
         val time = if (here && voices.length > 0) Measure.clock(voices.at) else if (length > 0) Measure.clock(length) else "Voice"
         Text(time, style = Type.footnote.copy(fontFeatureSettings = "tnum"), color = ink.copy(alpha = 0.88f), maxLines = 1)
         AnimatedVisibility(here, enter = expandHorizontally(spring(0.86f, 560f)) + fadeIn(), exit = shrinkHorizontally(spring(1f, 700f)) + fadeOut()) { Speed(voices, ink) }
@@ -102,7 +103,7 @@ fun VoiceBubble(message: Message, shape: Shape, onMenu: () -> Unit, onFrom: (Flo
 
 @Composable
 internal fun Speed(voices: Voices, ink: Color) = Box(
-    Modifier.size(44.dp, 48.dp).clickable(null, null, role = Role.Button, onClick = voices::faster).semantics { contentDescription = "Speed" }, Alignment.Center,
+    Modifier.widthIn(min = 42.dp).heightIn(min = 44.dp).clickable(null, null, role = Role.Button, onClick = voices::faster).semantics { contentDescription = "Speed" }, Alignment.Center,
 ) {
     Text(
         (if (voices.speed == 1.5f) "1.5" else "${voices.speed.toInt()}") + "×",
@@ -118,7 +119,18 @@ internal fun PlayButton(playing: Boolean, share: Int?, ground: Color, sign: Colo
 ) {
     Box(Modifier.size(size - 2.dp).clip(CircleShape).background(ground), Alignment.Center) {
         Crossfade(if (share != null) 2 else if (playing) 1 else 0, animationSpec = tween(150), label = "sign") { now ->
-            Box(Modifier.size(size - 2.dp), Alignment.Center) { Icon(if (now == 2) Icons.Cross else if (now == 1) Icons.Pause else Icons.Play, null, size = if (now == 2) size * 0.32f else size * 0.44f, color = sign) }
+            Box(Modifier.size(size - 2.dp), Alignment.Center) {
+                Icon(
+                    if (now == 2) Icons.Cross else if (now == 1) Icons.Pause else Icons.Play,
+                    null,
+                    size = when (now) {
+                        2 -> size * 0.34f
+                        1 -> size * 0.48f
+                        else -> size * 0.54f
+                    },
+                    color = sign,
+                )
+            }
         }
     }
     if (share != null) Ring(share, ground, Modifier.size(size + 2.dp))
