@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -123,6 +124,7 @@ internal fun PlayButton(playing: Boolean, share: Int?, ground: Color, sign: Colo
                 Icon(
                     if (now == 2) Icons.Cross else if (now == 1) Icons.Pause else Icons.Play,
                     null,
+                    modifier = Modifier.absoluteOffset(x = if (now == 0) 0.75.dp else 0.dp),
                     size = when (now) {
                         2 -> size * 0.34f
                         1 -> size * 0.48f

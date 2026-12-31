@@ -33,6 +33,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -436,10 +437,18 @@ fun ForwardSheet(
     val target = remember { mutableStateOf(message) }.apply { if (message != null) value = message }.value
     val sent = remember(target?.id) { mutableStateMapOf<String, String>() } // chatId -> "sending" | "sent" | error
 
+    // Sending updates chat recency. Keep recipients in the order they appeared while this sheet is open.
+    val chatsById = remember(chats) { chats.orEmpty().associateBy { it.id } }
+    var order by remember(target?.id) { mutableStateOf(emptyList<String>()) }
+    val rowIds = remember(order, chatsById) { order + (chatsById.keys - order.toSet()) }
+    SideEffect { order = rowIds }
+    val recipients = remember(rowIds, chatsById) { rowIds.mapNotNull(chatsById::get) }
+
     SheetOver(message != null, onClose, stretches = true) {
         if (target == null) return@SheetOver
         val query = rememberTextFieldState()
-        val found = remember(chats, query.text.toString()) { search(chats.orEmpty(), query.text.toString()) }
+        val words = query.text.toString()
+        val found = remember(recipients, words) { search(recipients, words) }
         Column(
             Modifier.fillMaxWidth().weight(1f).padding(top = 14.dp),
             Arrangement.spacedBy(10.dp),
