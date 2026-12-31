@@ -24,7 +24,7 @@ import java.net.URL
 /** Saves a downloaded or viewed photo/video/file to the user's Gallery or Downloads folder. [chosen] is as in [openAddressStream]. */
 suspend fun saveMediaToDevice(context: Context, address: String, mime: String, displayName: String = "", chosen: Boolean = false) {
     val cleanMime = Measure.bare(mime).ifBlank { guessMime(address, displayName) }
-    val name = displayName.ifBlank { "Orbit_${System.currentTimeMillis()}.${extOf(cleanMime)}" }
+    val name = displayName.ifBlank { "Glassenger_${System.currentTimeMillis()}.${extOf(cleanMime)}" }
     val ok = withContext(Dispatchers.IO) {
         runCatching {
             val resolver = context.contentResolver

@@ -1,16 +1,5 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- The colours shine out onto the ground. There is no blur in a drawing like this, so it is several thin strokes. -->
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="1.08" android:scaleY="1.08" android:translateY="0.8">
-        <path android:pathData="M37.66,72.41A25.08,24.27 0 1,1 46.21,77.07L40.44,79.47C39.12,80.02 37.66,79.05 37.66,77.62z" android:strokeWidth="7" android:strokeLineJoin="round" android:strokeColor="#06B03BE8" />
-        <path android:pathData="M37.66,72.41A25.08,24.27 0 1,1 46.21,77.07L40.44,79.47C39.12,80.02 37.66,79.05 37.66,77.62z" android:strokeWidth="6.2" android:strokeLineJoin="round" android:strokeColor="#06B03BE8" />
-        <path android:pathData="M37.66,72.41A25.08,24.27 0 1,1 46.21,77.07L40.44,79.47C39.12,80.02 37.66,79.05 37.66,77.62z" android:strokeWidth="5.4" android:strokeLineJoin="round" android:strokeColor="#06B03BE8" />
-        <path android:pathData="M37.66,72.41A25.08,24.27 0 1,1 46.21,77.07L40.44,79.47C39.12,80.02 37.66,79.05 37.66,77.62z" android:strokeWidth="4.6" android:strokeLineJoin="round" android:strokeColor="#06B03BE8" />
-        <path android:pathData="M37.66,72.41A25.08,24.27 0 1,1 46.21,77.07L40.44,79.47C39.12,80.02 37.66,79.05 37.66,77.62z" android:strokeWidth="3.8" android:strokeLineJoin="round" android:strokeColor="#06B03BE8" />
-        <path android:pathData="M37.66,72.41A25.08,24.27 0 1,1 46.21,77.07L40.44,79.47C39.12,80.02 37.66,79.05 37.66,77.62z" android:strokeWidth="3" android:strokeLineJoin="round" android:strokeColor="#06B03BE8" />
-        <path android:pathData="M37.66,72.41A25.08,24.27 0 1,1 46.21,77.07L40.44,79.47C39.12,80.02 37.66,79.05 37.66,77.62z" android:strokeWidth="2.2" android:strokeLineJoin="round" android:strokeColor="#06B03BE8" />
-        <path android:pathData="M37.66,72.41A25.08,24.27 0 1,1 46.21,77.07L40.44,79.47C39.12,80.02 37.66,79.05 37.66,77.62z" android:strokeWidth="1.4" android:strokeLineJoin="round" android:strokeColor="#06B03BE8" />
-    </group>
     <!-- A bubble of glass: light lies on its top and runs along the inside of its rim, and around the bolt. -->
     <group android:pivotX="54" android:pivotY="54" android:scaleX="1.08" android:scaleY="1.08">
         <clip-path android:pathData="M37.66,72.41A25.08,24.27 0 1,1 46.21,77.07L40.44,79.47C39.12,80.02 37.66,79.05 37.66,77.62z" />
