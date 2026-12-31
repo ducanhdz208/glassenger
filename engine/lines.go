@@ -379,6 +379,7 @@ const (
 	fetchSoon  = 300 * time.Millisecond // several announcements come at once
 	fetchEvery = 4 * time.Second
 	fetchMost  = 5 // chats at a time
+	fetchAgain = 2 // times, where the line broke
 )
 
 // announced fetches what Facebook has only announced. For some accounts it says that there is something new in the normal chats, but not
@@ -406,13 +407,26 @@ func (e *Engine) fetchAnnounced(ctx context.Context, cursor string) {
 		answer, err := e.execute(short, &socket.FetchThreadsTask{ParentThreadKey: -1, ReferenceActivityTimestamp: 9999999999999, Cursor: cursor, SyncGroup: 1})
 		if err != nil {
 			e.log.Warn().Err(err).Msg("Could not fetch what was announced")
+			// It is not announced again. A line that broke in this very moment is up again soon; a no from Facebook stays one.
+			if silent(err) && e.fetchFailed.Add(1) <= fetchAgain {
+				pause(ctx, fetchEvery)
+				if ctx.Err() == nil {
+					e.fetchAnnounced(ctx, cursor)
+				}
+			}
 			return
 		}
+		e.fetchFailed.Store(0)
+		e.expectMore(answer)
+		e.lock.Lock()
+		reading := e.reads
+		e.lock.Unlock()
 		some := 0
 		for chat := range e.take(answer) {
-			if some < fetchMost && e.isBehind(chat) {
+			// The list only has the end of each chat. In one that is muted the rest can wait until somebody opens it.
+			if (chat == reading || some < fetchMost && !e.store.isMuted(chat)) && (e.isBehind(chat) || e.hasHole(chat)) {
 				some++
-				e.catchUp(chat)
+				go e.guard("announced chat", func() { e.bringUp(ctx, chat) })
 			}
 		}
 	})

@@ -182,8 +182,8 @@ func (e *Engine) toldFacebook(chat, upTo int64) {
 }
 
 const (
-	catchUpEvery  = 3 * time.Minute  // a chat in which nothing seems to be missing
-	catchUpBehind = 10 * time.Second // one in which something is
+	catchUpEvery  = 3 * time.Minute // a chat in which nothing seems to be missing
+	catchUpBehind = 4 * time.Second // one in which something is
 )
 
 // caught is when a chat was last checked for missed messages, and what its latest sign of life was then.
@@ -242,6 +242,106 @@ func (e *Engine) catchUp(chat int64) {
 	}
 	e.take(news)
 	e.fillHole(ctx, chat)
+}
+
+// hasHole reports whether messages are known to be missing in the middle of a normal chat, see hole.
+func (e *Engine) hasHole(chat int64) (is bool) {
+	return chat != 0 && e.store.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM orbit_holes WHERE chat = ?)`, chat).Scan(&is) == nil && is
+}
+
+// expectMore writes down that something may lie before the messages of an answer that tells only the end of each chat. Facebook mostly says so
+// itself, with the range of what it gives. Where it does not, nobody would ask for the others that were said in the same moment.
+func (e *Engine) expectMore(news *table.LSTable) {
+	known := make(map[int64]bool)
+	for _, r := range news.LSInsertNewMessageRange {
+		known[r.ThreadKey] = true
+	}
+	for _, m := range news.LSUpsertMessage {
+		known[m.ThreadKey] = true
+	}
+	first := make(map[int64]*table.LSInsertNewMessageRange)
+	for _, m := range news.LSInsertMessage {
+		if r := first[m.ThreadKey]; known[m.ThreadKey] {
+			continue
+		} else if r == nil {
+			first[m.ThreadKey] = &table.LSInsertNewMessageRange{ThreadKey: m.ThreadKey, MinTimestampMs: m.TimestampMs, MinMessageId: m.MessageId, MaxTimestampMs: m.TimestampMs, HasMoreBefore: true}
+		} else if m.TimestampMs < r.MinTimestampMs {
+			r.MinTimestampMs, r.MinMessageId = m.TimestampMs, m.MessageId
+		} else {
+			r.MaxTimestampMs = max(r.MaxTimestampMs, m.TimestampMs)
+		}
+	}
+	if len(first) == 0 {
+		return
+	}
+	e.writing.Lock()
+	defer e.writing.Unlock()
+	_ = e.store.write(func(tx *sql.Tx) error {
+		a := applier{tx: tx, self: e.store.self, changed: make(map[int64]bool)}
+		for _, r := range first {
+			a.hole(r)
+		}
+		return a.err
+	})
+}
+
+// isMuted reports whether somebody wants to hear nothing of a chat.
+func (s *archive) isMuted(chat int64) (is bool) {
+	_ = s.db.QueryRow(`SELECT muted < 0 OR muted > ? FROM orbit_chats WHERE id = ?`, time.Now().UnixMilli(), chat).Scan(&is)
+	return
+}
+
+const mostRounds = 8 // of bringing what is missing; by then a chat is either whole or Facebook does not have it
+
+// bringUp fetches what is missing in a chat, and comes back for what it may not ask for yet. Without that, whatever was said within the few
+// seconds after a look stayed away until something else happened there: until the person answered, and then it appeared above their words.
+func (e *Engine) bringUp(ctx context.Context, chat int64) {
+	e.lock.Lock()
+	if _, on := e.bringing[chat]; on || chat == 0 {
+		if on {
+			e.bringing[chat] = true
+		}
+		e.lock.Unlock()
+		return
+	}
+	if e.bringing == nil {
+		e.bringing = make(map[int64]bool)
+	}
+	e.bringing[chat] = false
+	e.lock.Unlock()
+	for round := 1; ; round++ {
+		e.bringOnce(ctx, chat)
+		e.lock.Lock()
+		if !e.bringing[chat] || round == mostRounds || ctx.Err() != nil {
+			delete(e.bringing, chat)
+			e.lock.Unlock()
+			return
+		}
+		e.bringing[chat] = false
+		e.lock.Unlock()
+	}
+}
+
+func (e *Engine) bringOnce(ctx context.Context, chat int64) {
+	if e.hasHole(chat) {
+		short, cancel := context.WithTimeout(e.log.WithContext(ctx), 30*time.Second)
+		e.fillHole(short, chat)
+		cancel()
+	}
+	kind, activity, newest, err := e.store.lastWord(chat)
+	if err != nil || !lacks(kind, activity, newest) {
+		return
+	}
+	if known, ok := e.caughtUp.Load(chat); ok {
+		last := known.(caught)
+		if last.activity == activity && time.Since(last.at) < catchUpEvery {
+			return // the last look was after the same thing
+		}
+		pause(ctx, catchUpBehind-time.Since(last.at))
+	}
+	if ctx.Err() == nil && e.isBehind(chat) {
+		e.catchUp(chat)
+	}
 }
 
 const mostPages = 6 // of a hole at a time; the rest follows when the chat is opened again

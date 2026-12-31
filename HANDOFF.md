@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.6.4 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.6.5 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,15 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.6.5
+
+- **Messages of groups that came late, above one's own answer** (reported by the owner; `late_test.go` repeats it: 3 of 10 were missing). For accounts to which Facebook only announces news (`MessengerOpenWrite`) the list is fetched, and that holds
+  only the end of each chat. What lay between was written down as a hole, but only filled when the chat was opened; a chat that had been looked after within 10 s was left out and never asked for again; a fetch over a line that broke was
+  given up. Now `bringUp` fills holes at once (the open chat, and up to five that are not muted), comes back for what it may not ask for yet (4 s), and does so again if something came in meanwhile. `expectMore` writes down a hole
+  also where Facebook gives no range. A broken fetch is tried twice more, and after every break of the line the list is fetched.
+  - This asks Facebook more often than before in a busy group: at most every 4 s for the list, and one page for each hole. **Not tried with a real account.**
+- **App icon**: the owner asked for the shape of Messenger's own, in violet to pink, knowing that the shape is Meta's trademark. It was measured from a picture of the real one. `icon_front.xml`, `icon_mono.xml` and `bell.xml` hold the same paths.
 
 ## New in 1.6.4
 

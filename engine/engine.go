@@ -93,9 +93,11 @@ type Engine struct {
 	settingsFor *messagix.Client
 	hurry       chan struct{} // whoever waits for the next try need not wait any longer
 	fetching    atomic.Bool
+	fetchFailed atomic.Int32
 	fetchedAt   atomic.Int64
-	warmed      sync.Map // the encrypted chats whose first message need not wait, by the line that knows it
-	pace        pace     // see pace.go
+	bringing    map[int64]bool // the chats whose missing messages are being fetched, and whether something came in meanwhile, see bringUp
+	warmed      sync.Map       // the encrypted chats whose first message need not wait, by the line that knows it
+	pace        pace           // see pace.go
 
 	hidden     bool            // the person does not want to be seen as active, and then does not see others
 	away       bool            // connected, but nobody is looking at the app, see here.go
@@ -340,6 +342,9 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 		e.ensureSecret(ctx, client)
 		e.showUp()
 		if !first {
+			if e.settingsOf(client).announced { // whatever was announced during the break was announced to nobody
+				e.fetchAnnounced(ctx, client.GetCursor(1))
+			}
 			return
 		}
 		go e.guard("line", func() {
@@ -389,10 +394,10 @@ func (e *Engine) take(news *table.LSTable) map[int64]bool {
 	e.lock.Unlock()
 	if reading != 0 && changed[reading] {
 		go e.guard("live catch up", func() {
-			time.Sleep(1500 * time.Millisecond)
-			if e.isBehind(reading) {
-				e.catchUp(reading)
+			if !e.hasHole(reading) {
+				time.Sleep(1500 * time.Millisecond)
 			}
+			e.bringUp(context.Background(), reading)
 		})
 	}
 	return changed
