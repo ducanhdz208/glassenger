@@ -52,7 +52,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,7 +118,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
     val look = lookOf(chat.id)
     val theme = themeOf(chat)
     val key = remember(chat.id) { app.looks.key(app.accounts.seat.value.key, chat.id) }
-    val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsState(ChatInfo())
+    val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsStateWithLifecycle(ChatInfo())
     val showGallery = LocalGallery.current
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) app.scope.launch { app.looks.usePhoto(key, uri) } }
     val groupPicture = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) changePicture(context, chat.id, uri) }
@@ -138,7 +137,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
             item("who") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
                     val now = rememberNow()
-                    LiveOrb(chat, LARGE_ORB, now, around = Modifier.heroPlace(large = true))
+                    LiveOrb(chat, LARGE_ORB, now, around = Modifier.heroPlace(large = true), crossfade = false)
                     Text(chat.title, Modifier.padding(top = 12.dp).semantics { heading() }, Type.title2, align = TextAlign.Center, maxLines = 2)
                     val below = when {
                         chat.group -> if (info.members.isEmpty()) "Group" else "${info.members.size} people"

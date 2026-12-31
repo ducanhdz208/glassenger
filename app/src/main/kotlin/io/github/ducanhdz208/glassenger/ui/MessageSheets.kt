@@ -20,21 +20,28 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.glassenger.core.Chat
 import io.github.ducanhdz208.glassenger.core.Measure
@@ -46,7 +53,9 @@ import io.github.ducanhdz208.glassenger.core.Reader
 import io.github.ducanhdz208.glassenger.core.Timers
 import io.github.ducanhdz208.glassenger.ui.parts.Orb
 import io.github.ducanhdz208.glassenger.core.Talk
+import io.github.ducanhdz208.glassenger.ui.parts.SmallButton
 import io.github.ducanhdz208.glassenger.ui.parts.Text
+import io.github.ducanhdz208.glassenger.ui.parts.rememberPicture
 import io.github.ducanhdz208.glassenger.ui.theme.LocalPalette
 import io.github.ducanhdz208.glassenger.ui.theme.Type
 import java.time.LocalDate
@@ -75,7 +84,9 @@ internal fun PinsSheet(shown: Boolean, pins: List<Message>, zone: ZoneId, today:
                     Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-                        Text("${if (one.mine) "You" else one.sender.ifEmpty { "Somebody" }} · ${Talk.moment(one.ts, zone, today)}", style = Type.caption, color = palette.secondary, maxLines = 1)
+                        val who = if (one.mine) "You" else one.sender.ifEmpty { "Pinned" }
+                        val meta = if (one.ts > 0) "$who · ${Talk.moment(one.ts, zone, today)}" else who
+                        Text(meta, style = Type.caption, color = palette.secondary, maxLines = 1)
                         Text(one.words.ifBlank { one.kind }, style = Type.subhead, maxLines = 3)
                     }
                     if (onUnpin != null) Box(
@@ -83,6 +94,56 @@ internal fun PinsSheet(shown: Boolean, pins: List<Message>, zone: ZoneId, today:
                     ) { Text("Unpin", style = Type.footnoteStrong, color = palette.control) }
                 }
             }
+        }
+    }
+}
+
+/** Full view of an old pinned message when it lies outside the loaded chat history. */
+@Composable
+internal fun PinnedDetailSheet(
+    chat: Chat,
+    message: Message?,
+    zone: ZoneId,
+    today: LocalDate,
+    onClose: () -> Unit,
+    onCopy: (Message) -> Unit,
+    onUnpin: ((String) -> Unit)?,
+) {
+    val last = remember { mutableStateOf(message) }.apply { if (message != null) value = message }.value
+    SheetOver(message != null, onClose) {
+        val one = last ?: return@SheetOver
+        val context = LocalContext.current
+        val palette = LocalPalette.current
+        val colors = remember(palette) { TextSelectionColors(palette.control, palette.control.copy(alpha = 0.32f)) }
+        SheetHead("Pinned message")
+        val who = if (one.mine) "You" else one.sender.ifEmpty { "Pinned" }
+        val meta = if (one.ts > 0) "$who · ${Talk.moment(one.ts, zone, today)}" else who
+        Text(meta, Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp), Type.caption, palette.secondary, maxLines = 1)
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 14.dp),
+            Arrangement.spacedBy(12.dp),
+        ) {
+            if (one.kind == Message.PHOTO && one.url.isNotEmpty()) {
+                val at = rememberAddress(chat, one).value
+                if (!at.isNullOrEmpty()) AsyncImage(
+                    rememberPicture(at), one.kind,
+                    Modifier.widthIn(max = 260.dp).aspectRatio((one.width.coerceAtLeast(1) / one.height.coerceAtLeast(1).toFloat()).coerceIn(0.6f, 2f)).clip(RoundedCornerShape(16.dp)),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            CompositionLocalProvider(LocalTextSelectionColors provides colors) {
+                SelectionContainer { Text(one.words.ifBlank { one.kind }, Modifier.fillMaxWidth(), Type.message) }
+            }
+            if (one.link.startsWith("http")) Text(
+                one.link,
+                Modifier.fillMaxWidth().clip(RoundedRectangle(12.dp)).clickable(role = Role.Button) { openLink(context, one.link) }.padding(vertical = 4.dp),
+                Type.footnote, palette.control, maxLines = 2,
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f))
+            if (one.words.isNotBlank()) SmallButton({ onCopy(one); onClose() }) { Text("Copy", style = Type.footnoteStrong) }
+            if (onUnpin != null) SmallButton({ onUnpin(one.id); onClose() }) { Text("Unpin", style = Type.footnoteStrong, color = palette.control) }
         }
     }
 }

@@ -439,6 +439,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
     // A message that somebody wants to see: one that the search has found, or what an answer is about. It may lie far up.
     var goal by remember(chat.id) { mutableStateOf<String?>(null) }
     var lit by remember(chat.id) { mutableStateOf<String?>(null) }
+    var viewingPin by remember(chat.id) { mutableStateOf<Message?>(null) }
+    val unlock = LocalUnlock.current
     val sought by app.sought.collectAsStateWithLifecycle()
     LaunchedEffect(sought) { sought?.takeIf { it.chat == chat.id }?.let { goal = it.message; app.sought.value = null } }
     var seeking by remember(chat.id) { mutableStateOf(false) } // further back than the phone has it
@@ -465,7 +467,17 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
             if (depth > 0) withTimeoutOrNull(5_000) { snapshotFlow { place() }.first { it >= 0 } }
         }
         val at = place()
-        if (at < 0) Toast.makeText(context, problem, Toast.LENGTH_SHORT).show() else {
+        if (at < 0) {
+            val pin = pins.firstOrNull { it.id == id && (it.ts > 0 || it.text != "This message is not on this phone") }
+            if (pin != null) {
+                viewingPin = pin
+            } else if (problem == "Older messages are locked with your Messenger PIN") {
+                Toast.makeText(context, problem, Toast.LENGTH_SHORT).show()
+                unlock()
+            } else {
+                Toast.makeText(context, problem, Toast.LENGTH_SHORT).show()
+            }
+        } else {
             val index = at + leaving.size + if (isOtherTyping) 1 else 0
             // The last bit of the way is shown, so that one sees where it goes. All of it would take too long.
             val from = list.firstVisibleItemIndex
@@ -751,9 +763,19 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
         SelectSheet(selecting) { selecting = null }
         ReactorsSheet(chat, reactionsOf?.let { asked -> messages?.firstOrNull { it.key == asked.key } ?: asked }, hearts, mayWrite) { reactionsOf = null }
         InfoAbout(chat, aboutMessage?.let { asked -> messages?.firstOrNull { it.key == asked.key } ?: asked }, readers, zone, today) { aboutMessage = null }
-        PinsSheet(allPins && pins.isNotEmpty(), pins, zone, today, { allPins = false }, { goal = it }, if (mayWrite) ({ unpin ->
-            app.scope.launch(Dispatchers.Main) { messenger.pinMessage(chat.id, unpin, false)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
-        }) else null)
+        val unpin: ((String) -> Unit)? = if (mayWrite) ({ id ->
+            app.scope.launch(Dispatchers.Main) { messenger.pinMessage(chat.id, id, false)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+        }) else null
+        PinsSheet(allPins && pins.isNotEmpty(), pins, zone, today, { allPins = false }, { goal = it }, unpin)
+        PinnedDetailSheet(
+            chat, viewingPin, zone, today, { viewingPin = null },
+            onCopy = { msg ->
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", Talk.copied(msg)))) }
+                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+            },
+            onUnpin = unpin,
+        )
         PollSheets(chat, deed, messages.orEmpty()) { deed = null }
         fun give(one: Picked, how: suspend (String, Picked, String) -> String?) {
             val replyId = replying?.id.orEmpty()

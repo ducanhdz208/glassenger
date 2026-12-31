@@ -92,6 +92,7 @@ fun ThemePicker(chat: Chat) {
     var answered by remember { mutableStateOf(false) }
     var tries by remember { mutableIntStateOf(0) }
     LaunchedEffect(tries) {
+        if (tries == 0) delay(300)
         problem = null
         answered = false
         problem = app.messenger.lookForThemes()

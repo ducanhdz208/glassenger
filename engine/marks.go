@@ -39,6 +39,7 @@ CREATE INDEX IF NOT EXISTS glassenger_messages_waiting ON glassenger_messages (c
 CREATE INDEX IF NOT EXISTS glassenger_messages_by_sender ON glassenger_messages (chat, sender, ts) WHERE ts > 0;
 CREATE TABLE IF NOT EXISTS glassenger_delivered (chat INTEGER NOT NULL, person INTEGER NOT NULL, upto INTEGER NOT NULL, PRIMARY KEY (chat, person));
 CREATE TABLE IF NOT EXISTS glassenger_pins (chat INTEGER NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (chat, id));
+CREATE TABLE IF NOT EXISTS glassenger_pin_data (chat INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (chat, id));
 CREATE TABLE IF NOT EXISTS glassenger_options (poll TEXT NOT NULL, id INTEGER NOT NULL, text TEXT NOT NULL, rank INTEGER NOT NULL, PRIMARY KEY (poll, id));
 CREATE TABLE IF NOT EXISTS glassenger_votes (poll TEXT NOT NULL, option INTEGER NOT NULL, person INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (poll, option, person));
 CREATE TABLE IF NOT EXISTS glassenger_once (chat INTEGER NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (chat, id));

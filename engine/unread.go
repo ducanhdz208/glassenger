@@ -114,6 +114,7 @@ func (e *Engine) Seen(chat string) {
 	go e.guard("faces", func() { e.fetchFaces(id) })
 	go e.guard("cards", func() { e.lookAgain(id) })
 	go e.guard("catch up", func() { e.catchUp(id) })
+	go e.guard("pinned", func() { e.fetchMissingPins(id) })
 	e.nowReading(id)
 	e.unmark(id)
 	kind, fbKey := e.store.chatType(id)

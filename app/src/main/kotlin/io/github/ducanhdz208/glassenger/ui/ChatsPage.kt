@@ -269,7 +269,7 @@ fun ChatLine(chat: Chat, time: String, orb: Modifier = Modifier) {
         LiveOrb(chat, 58.dp, rememberNow(), orb, ago = true)
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(chat.title, Modifier.weight(1f, fill = false), if (chat.unread) Type.headline else Type.body, maxLines = 1)
+                Text(chat.title, Modifier.weight(1f, fill = false), if (chat.unread) Type.subheadStrong else Type.subhead, maxLines = 1)
                 if (chat.pinned) Icon(Icons.Pin, "pinned", size = 14.dp, color = palette.secondary)
                 if (chat.muted) Icon(Icons.Muted, "muted", size = 14.dp, color = palette.secondary)
             }
@@ -277,12 +277,12 @@ fun ChatLine(chat: Chat, time: String, orb: Modifier = Modifier) {
             val app = LocalContext.current.glassenger
             val drafts by app.drafts.state.collectAsStateWithLifecycle()
             val draft = drafts["${app.accounts.seat.value.key}/${chat.id}"].orEmpty()
-            if (chat.id in typing) Text("typing…", style = Type.subheadStrong, color = palette.control, maxLines = 1)
+            if (chat.id in typing) Text("typing…", style = Type.footnoteStrong, color = palette.control, maxLines = 1)
             else if (draft.isNotBlank() && !chat.unread) Row {
-                Text("Draft: ", style = Type.subheadStrong, color = palette.control, maxLines = 1)
-                Text(draft.replace('\n', ' '), style = Type.subhead, color = palette.secondary, maxLines = 1)
+                Text("Draft: ", style = Type.footnoteStrong, color = palette.control, maxLines = 1)
+                Text(draft.replace('\n', ' '), style = Type.footnote, color = palette.secondary, maxLines = 1)
             } else Text(
-                chat.line, style = if (chat.unread) Type.subheadStrong else Type.subhead,
+                chat.line, style = if (chat.unread) Type.footnoteStrong else Type.footnote,
                 color = if (chat.unread) palette.ink else palette.secondary, maxLines = 1,
             )
         }

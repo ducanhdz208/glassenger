@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.0.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 2.0.1 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,13 @@ repository. Without this key no installed Glassenger can be updated, so keep a b
 | Doubled pictures dropped, Glassenger page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 2.0.1
+
+- **Smoother Chat → Chat Info avatar flight**: isolated `InfoOverlay` with `Animatable` in `Root.kt` so `Pages()` no longer recomposes per frame, moved `Travelling` in `Hero.kt` to sub-pixel draw-phase `graphicsLayer` with `LiveOrb(..., crossfade = false)`, wait one layout frame for `hero.large` before animating, and slightly deferred `ThemePicker` theme fetching.
+- **Old pinned messages**: added `glassenger_pin_data` cache and background `fetchMissingPins` in `engine/pins.go` (without polluting `glassenger_messages` pagination), increased `Seek.PAGES` to 40, fixed `ts == 0` display in `PinsSheet`, and added `PinnedDetailSheet` in `MessageSheets.kt` so very old pinned messages can always be read, copied, or unpinned.
+- **Auto-loading Media, files, and links**: `SharedSheet` in `InfoMore.kt` now auto-loads older history on open, updates live, supports infinite scroll, PIN unlock prompt (`Link.OPEN`), and a manual "Load older messages" footer; fixed `Older()` `SyncGroup` for community chats in `engine/send.go`.
+- **Smaller chat list text**: stepped down chat title (`subhead`/`subheadStrong`) and preview line (`footnote`/`footnoteStrong`) in `ChatsPage.kt`.
 
 ## New in 2.0.0
 

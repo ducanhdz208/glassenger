@@ -413,11 +413,16 @@ func (e *Engine) Older(chat string) error {
 	var oldest string
 	var ts int64
 	_ = e.store.db.QueryRow(`SELECT id, ts FROM glassenger_messages WHERE chat = ? AND id LIKE 'mid.%' ORDER BY ts, id LIMIT 1`, id).Scan(&oldest, &ts)
+	oldest, _, _ = strings.Cut(oldest, "#")
+	group := int64(1)
+	if inCommunity(kind) {
+		group = 104
+	}
 	var task socket.Task = &socket.FetchMessagesTask{
-		ThreadKey: thread, ReferenceTimestampMs: ts, ReferenceMessageId: oldest, SyncGroup: 1, Cursor: client.GetCursor(1),
+		ThreadKey: thread, ReferenceTimestampMs: ts, ReferenceMessageId: oldest, SyncGroup: group, Cursor: client.GetCursor(group),
 	}
 	if oldest == "" {
-		task = &socket.CreateThreadTask{ThreadFBID: thread, SyncGroup: 1}
+		task = &socket.CreateThreadTask{ThreadFBID: thread, SyncGroup: int(group)}
 	}
 	news, err := client.ExecuteTasks(ctx, task)
 	if err != nil {

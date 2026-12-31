@@ -5,8 +5,8 @@ import kotlinx.coroutines.delay
 /** Looks further back for a message that is not on the phone, a page at a time. */
 object Seek {
     /** So many pages are asked for, and no more. */
-    const val PAGES = 15
-    private const val BETWEEN = 300L
+    const val PAGES = 40
+    private const val BETWEEN = 150L
 
     sealed interface Result {
         /** It is there, [depth] messages from the latest on. */

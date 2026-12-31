@@ -187,6 +187,36 @@ func TestPinnedMessages(t *testing.T) {
 	}
 }
 
+func TestFetchMissingPinnedMessage(t *testing.T) {
+	e := open(t)
+	fill(e)
+	e.take(&table.LSTable{
+		LSSetPinnedMessage: []*table.LSSetPinnedMessage{{ThreadKey: holiday, MessageId: "mid.old", PinnedTimestampMs: 5000}},
+	})
+	e.pretend = func(tasks []socket.Task) (*table.LSTable, error) {
+		return &table.LSTable{
+			LSInsertNewMessageRange: []*table.LSInsertNewMessageRange{{ThreadKey: holiday, MinTimestampMs: 4000, MaxTimestampMs: 5000, MinMessageId: "mid.old", HasMoreBefore: false}},
+			LSInsertMessage:         []*table.LSInsertMessage{{ThreadKey: holiday, MessageId: "mid.old", SenderId: mai, TimestampMs: 4500, Text: "wifi password: 123"}},
+		}, nil
+	}
+	e.fetchMissingPins(holiday)
+	text, err := e.Pinned(fmt.Sprint(holiday))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []Message
+	if err = json.Unmarshal([]byte(text), &list); err != nil {
+		t.Fatal(err, text)
+	}
+	if len(list) != 1 || list[0].Text != "wifi password: 123" || list[0].Sender != "Mai" || list[0].TS != 4500 {
+		t.Fatalf("unexpected resolved pin: %+v", list)
+	}
+	var stored int
+	if err = e.store.db.QueryRow(`SELECT count(*) FROM glassenger_messages WHERE chat = ? AND id = 'mid.old'`, holiday).Scan(&stored); err != nil || stored != 0 {
+		t.Fatalf("expected mid.old not inserted into glassenger_messages, got %d (%v)", stored, err)
+	}
+}
+
 func TestReadingGIFs(t *testing.T) {
 	group := `{"results":[
 		{"result_id":"7","source":{"title":"Hello","mime_type":"image/gif","width":480,"height":"270","size_bytes":900000,"url":"https://media.example/large.gif"},

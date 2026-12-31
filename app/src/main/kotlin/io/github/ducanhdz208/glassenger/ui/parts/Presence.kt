@@ -59,8 +59,8 @@ fun rememberToday(zone: ZoneId): LocalDate {
 
 /** An orb with a green dot while the person is there. */
 @Composable
-fun LiveOrb(chat: Chat, size: Dp, now: Long, modifier: Modifier = Modifier, lit: Boolean = false, ago: Boolean = false, around: Modifier = Modifier) = Box(around) {
-    Orb(chat, size, modifier, lit)
+fun LiveOrb(chat: Chat, size: Dp, now: Long, modifier: Modifier = Modifier, lit: Boolean = false, ago: Boolean = false, around: Modifier = Modifier, crossfade: Boolean = true) = Box(around) {
+    Orb(chat, size, modifier, lit, crossfade)
     if (Talk.isHere(chat.seen, now)) HereDot(size)
     else if (ago && chat.seen > 0 && now - chat.seen < 60 * 60_000L) Ago(((now - chat.seen) / 60_000).toInt())
 }

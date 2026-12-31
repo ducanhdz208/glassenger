@@ -50,7 +50,7 @@ import kotlinx.coroutines.flow.map
 
 /** A person, or a group: a ball in the colour of the chat, or the picture. A group has a ring around it. */
 @Composable
-fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = false) {
+fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = false, crossfade: Boolean = true) {
     val tint = tintOf(chat.id)
     val palette = LocalPalette.current
     val app = LocalContext.current.glassenger
@@ -64,7 +64,7 @@ fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = fals
         missed = false
         dead = 0
     }
-    if (picture == null && chat.group && chat.faces.size > 1) return Faces(chat.faces, size, modifier, lit)
+    if (picture == null && chat.group && chat.faces.size > 1) return Faces(chat.faces, size, modifier, lit, crossfade)
     Box(
         modifier.size(size).drawBehind {
             if (!lit) return@drawBehind
@@ -92,7 +92,7 @@ fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = fals
         Box(Modifier.padding(inset).fillMaxSize().clip(CircleShape).ball(tint), Alignment.Center) {
             BasicInitials(chat.title, size)
             if (picture != null) AsyncImage(
-                rememberPicture(picture), null, Modifier.fillMaxSize(),
+                rememberPicture(picture, crossfade), null, Modifier.fillMaxSize(),
                 onError = {
                     // The process of calls draws this too, and must never open the engine a second time. So the messenger is asked for only here and above.
                     if (!CallBrowser.isHere()) {
@@ -109,7 +109,7 @@ fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = fals
 
 /** A group without a picture: two of the people in it. */
 @Composable
-private fun Faces(faces: List<String>, size: Dp, modifier: Modifier, lit: Boolean) {
+private fun Faces(faces: List<String>, size: Dp, modifier: Modifier, lit: Boolean, crossfade: Boolean) {
     val palette = LocalPalette.current
     Box(
         modifier.size(size).drawBehind {
@@ -120,10 +120,10 @@ private fun Faces(faces: List<String>, size: Dp, modifier: Modifier, lit: Boolea
         },
     ) {
         AsyncImage(
-            rememberPicture(faces[1]), null, Modifier.align(Alignment.TopEnd).size(size * 0.66f).clip(CircleShape).background(palette.fill), contentScale = ContentScale.Crop,
+            rememberPicture(faces[1], crossfade), null, Modifier.align(Alignment.TopEnd).size(size * 0.66f).clip(CircleShape).background(palette.fill), contentScale = ContentScale.Crop,
         )
         AsyncImage(
-            rememberPicture(faces[0]), null,
+            rememberPicture(faces[0], crossfade), null,
             Modifier.align(Alignment.BottomStart).size(size * 0.7f).clip(CircleShape).background(palette.ground).padding(2.dp).clip(CircleShape).background(palette.fill),
             contentScale = ContentScale.Crop,
         )
@@ -163,10 +163,10 @@ private fun BasicInitials(name: String, size: Dp) {
 
 /** Facebook's addresses change every few days while the picture stays the same, so the changing part is no part of the key. */
 @Composable
-fun rememberPicture(url: String): ImageRequest {
+fun rememberPicture(url: String, crossfade: Boolean = true): ImageRequest {
     val context = LocalContext.current
-    return remember(url) {
+    return remember(url, crossfade) {
         val key = url.substringBefore('?')
-        ImageRequest.Builder(context).data(url).memoryCacheKey(key).diskCacheKey(key).crossfade(120).build()
+        ImageRequest.Builder(context).data(url).memoryCacheKey(key).diskCacheKey(key).apply { if (crossfade) crossfade(120) }.build()
     }
 }

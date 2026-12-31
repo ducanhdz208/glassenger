@@ -201,6 +201,7 @@ data class Link(
         const val ERROR = "error"
 
         // As in history.go.
+        const val OPEN = "open"
         const val LOCKED = "locked"
         const val BEGINNING = "beginning"
     }

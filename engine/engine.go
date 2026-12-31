@@ -136,6 +136,7 @@ type Engine struct {
 	cards     sync.Map // what the journal knows about the makings of cards
 	opening   sync.Map // one lock for each of them
 	askedFor  sync.Map // the messages that were read once more for a new address, and when
+	pinAsked  sync.Map // the pinned messages that were fetched on their own, and when
 	under     sync.Map // what is being sent or fetched, and how to stop it
 
 	writing sync.Mutex // news are stored in the order in which they come
@@ -559,7 +560,7 @@ func (e *Engine) unremember() {
 		stop.(context.CancelFunc)()
 		return true
 	})
-	for _, known := range []*sync.Map{&e.visited, &e.caughtUp, &e.seenAgain, &e.lost, &e.askedFor, &e.finds, &e.lookedInto, &e.reached,
+	for _, known := range []*sync.Map{&e.visited, &e.caughtUp, &e.seenAgain, &e.lost, &e.askedFor, &e.pinAsked, &e.finds, &e.lookedInto, &e.reached,
 		&e.warmed, &e.cards, &e.opening, &e.under} {
 		known.Clear()
 	}

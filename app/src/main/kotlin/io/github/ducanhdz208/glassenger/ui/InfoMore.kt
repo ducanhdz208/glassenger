@@ -24,9 +24,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
@@ -34,10 +37,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +68,7 @@ import com.kyant.shapes.RoundedRectangle
 import io.github.ducanhdz208.glassenger.Sought
 import io.github.ducanhdz208.glassenger.core.Chat
 import io.github.ducanhdz208.glassenger.core.ChatInfo
+import io.github.ducanhdz208.glassenger.core.Link
 import io.github.ducanhdz208.glassenger.core.Measure
 import io.github.ducanhdz208.glassenger.core.Member
 import io.github.ducanhdz208.glassenger.core.Message
@@ -70,12 +77,14 @@ import io.github.ducanhdz208.glassenger.core.Shared
 import io.github.ducanhdz208.glassenger.core.Talk
 import io.github.ducanhdz208.glassenger.core.Timers
 import io.github.ducanhdz208.glassenger.glassenger
+import io.github.ducanhdz208.glassenger.ui.glass.LiquidButton
 import io.github.ducanhdz208.glassenger.ui.parts.Chips
 import io.github.ducanhdz208.glassenger.ui.parts.Icon
 import io.github.ducanhdz208.glassenger.ui.parts.Icons
 import io.github.ducanhdz208.glassenger.ui.parts.Orb
 import io.github.ducanhdz208.glassenger.ui.parts.SmallButton
 import io.github.ducanhdz208.glassenger.ui.parts.Text
+import io.github.ducanhdz208.glassenger.ui.parts.rememberCardBackdrop
 import io.github.ducanhdz208.glassenger.ui.parts.rememberPicture
 import io.github.ducanhdz208.glassenger.ui.theme.LocalPalette
 import io.github.ducanhdz208.glassenger.ui.theme.Type
@@ -83,6 +92,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** What was said in one chat. A tap goes there. */
@@ -151,48 +161,167 @@ internal fun SharedSheet(chat: Chat, shown: Boolean, onClose: () -> Unit, onGo: 
     val palette = LocalPalette.current
     val zone = remember { ZoneId.systemDefault() }
     val showGallery = LocalGallery.current
+    val unlock = LocalUnlock.current
+    val link by app.messenger.link.collectAsStateWithLifecycle()
     var which by remember { mutableStateOf(Shared.MEDIA) }
+    val lists = remember(chat.id) { mutableStateMapOf<Shared, List<Message>>() }
+    var loading by remember(chat.id) { mutableStateOf(false) }
+    var beginning by remember(chat.id) { mutableStateOf(false) }
+    var locked by remember(chat.id) { mutableStateOf(false) }
+    var problem by remember(chat.id) { mutableStateOf<String?>(null) }
+    var moreSignal by remember(chat.id) { mutableIntStateOf(0) }
+    var lastChatCount by remember(chat.id) { mutableIntStateOf(0) }
     fun go(message: Message) {
         app.sought.value = Sought(chat.id, message.id)
         onGo()
     }
+    LaunchedEffect(shown, chat.id) {
+        if (!shown) return@LaunchedEffect
+        app.messenger.arrivals.collect {
+            lists[which] = app.messenger.shared(chat.id, which, MOST_SHARED)
+        }
+    }
+    LaunchedEffect(shown, chat.id, which, moreSignal, link.history) {
+        if (!shown) return@LaunchedEffect
+        if (link.history == Link.OPEN) locked = false
+        val current = app.messenger.shared(chat.id, which, MOST_SHARED)
+        lists[which] = current
+        if (beginning || locked) return@LaunchedEffect
+        val target = if (moreSignal == 0) {
+            if (which == Shared.MEDIA) 24 else 15
+        } else {
+            current.size + if (which == Shared.MEDIA) 18 else 10
+        }
+        if (current.size >= target && moreSignal == 0) return@LaunchedEffect
+        val pages = if (moreSignal == 0) 12 else 10
+        loading = true
+        problem = null
+        try {
+            var vain = 0
+            var beforeTotal = if (lastChatCount > 0) lastChatCount else app.messenger.messages(chat.id, 200).first().size
+            lastChatCount = beforeTotal
+            repeat(pages) {
+                val answer = app.messenger.older(chat.id)
+                val updated = app.messenger.shared(chat.id, which, MOST_SHARED)
+                lists[which] = updated
+                when (answer) {
+                    null -> Unit
+                    Link.BEGINNING -> { beginning = true; return@LaunchedEffect }
+                    Link.LOCKED -> { locked = true; return@LaunchedEffect }
+                    else -> { problem = answer; return@LaunchedEffect }
+                }
+                if (updated.size >= target) return@LaunchedEffect
+                val totalNow = app.messenger.messages(chat.id, beforeTotal + 100).first().size
+                vain = if (totalNow <= beforeTotal) vain + 1 else 0
+                beforeTotal = totalNow
+                lastChatCount = totalNow
+                if (vain >= 2) { beginning = true; return@LaunchedEffect }
+                delay(180)
+            }
+        } finally {
+            loading = false
+        }
+    }
+    fun loadMore() {
+        problem = null
+        moreSignal++
+    }
     Column(Modifier.fillMaxWidth().weight(1f).padding(top = 12.dp)) {
         Chips(Shared.entries, which, { it.title }) { which = it }
         AnimatedContent(which, Modifier.fillMaxWidth().weight(1f), transitionSpec = { fadeIn(tween(200, 60)) togetherWith fadeOut(tween(100)) }, label = "shared") { what ->
-            val all by produceState<List<Message>?>(null, what) { value = app.messenger.shared(chat.id, what, MOST_SHARED) }
-            val list = all
+            val list = lists[what]
             when {
                 list == null -> Box(Modifier.fillMaxSize())
-                list.isEmpty() -> Nothing(when (what) { Shared.MEDIA -> "No photos or videos on this phone"; Shared.FILES -> "No files on this phone"; Shared.LINKS -> "No links on this phone" })
-                what == Shared.MEDIA -> LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    items(list, { it.id }) { one ->
-                        val address = rememberAddress(chat, one)
-                        val at = address.value
-                        var bounds by remember { mutableStateOf(Rect.Zero) }
-                        val open = LocalOpenPhotoKey.current == one.key
-                        Box(
-                            Modifier.aspectRatio(1f).clip(RoundedRectangle(8.dp)).background(palette.fill).onGloballyPositioned { bounds = it.boundsInRoot() }.graphicsLayer { alpha = if (open) 0f else 1f }.clickable(role = Role.Image) {
-                                if (one.kind != Message.PHOTO && one.kind != Message.VIDEO) go(one) else if (!at.isNullOrEmpty() || one.kind == Message.VIDEO) showGallery(galleryOf(chat.id, list, one, at.orEmpty(), { bounds }, originCornerDp = 8f)) else if (at != null) address.again()
-                            }, Alignment.Center,
-                        ) {
-                            if (!at.isNullOrEmpty()) AsyncImage(rememberPicture(at), one.kind, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            if (one.kind == Message.VIDEO) Box(Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), Alignment.Center) { Icon(Icons.Play, "Video", size = 14.dp, color = Color.White) }
+                list.isEmpty() -> Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                    when {
+                        loading -> Text("Loading older messages…", style = Type.subhead, color = palette.secondary, align = TextAlign.Center)
+                        locked -> {
+                            Text("Older messages are locked with your Messenger PIN", Modifier.padding(bottom = 14.dp), Type.subhead, palette.secondary, TextAlign.Center)
+                            LiquidButton(unlock, rememberCardBackdrop(palette.sheet), height = 46.dp, floats = false, lit = true) { Text("Unlock", style = Type.subheadStrong, color = palette.onAccent) }
+                        }
+                        beginning -> Text(
+                            when (what) { Shared.MEDIA -> "No photos or videos in this chat"; Shared.FILES -> "No files in this chat"; Shared.LINKS -> "No links in this chat" },
+                            style = Type.subhead, color = palette.secondary, align = TextAlign.Center,
+                        )
+                        else -> {
+                            Text(problem ?: "Nothing found in recent messages", Modifier.padding(bottom = 14.dp), Type.subhead, palette.secondary, TextAlign.Center)
+                            SmallButton(::loadMore) { Text("Load older messages", style = Type.footnoteStrong, color = palette.control) }
                         }
                     }
                 }
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-                    items(list, { it.id }) { one ->
-                        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Show in the chat") { go(one) }.heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                            Box(Modifier.size(42.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(if (what == Shared.FILES) Icons.File else Icons.LinkSign, null, size = 19.dp, color = palette.control) }
-                            Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
-                                Text(one.name.ifEmpty { one.text.substringBefore('\n') }.ifEmpty { one.link }.ifEmpty { one.kind }, maxLines = 2)
-                                val about = listOf(if (one.mine) "You" else one.sender, if (what == Shared.FILES) Measure.size(one.size) else Uri.parse(one.link).host.orEmpty().removePrefix("www."), Talk.shortTime(one.ts, zone, LocalDate.now(zone)))
-                                Text(about.filter { it.isNotEmpty() }.joinToString(" · "), style = Type.footnote, color = palette.secondary, maxLines = 1)
+                what == Shared.MEDIA -> {
+                    val gridState = rememberLazyGridState()
+                    LaunchedEffect(gridState, list.size, loading, beginning, locked, problem) {
+                        snapshotFlow {
+                            val info = gridState.layoutInfo
+                            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                            (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0) &&
+                                info.totalItemsCount > 0 && last >= info.totalItemsCount - 6
+                        }.collect { nearEnd ->
+                            if (nearEnd && !loading && !beginning && !locked && problem == null) loadMore()
+                        }
+                    }
+                    LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), state = gridState, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        items(list, { it.id }) { one ->
+                            val address = rememberAddress(chat, one)
+                            val at = address.value
+                            var bounds by remember { mutableStateOf(Rect.Zero) }
+                            val open = LocalOpenPhotoKey.current == one.key
+                            Box(
+                                Modifier.aspectRatio(1f).clip(RoundedRectangle(8.dp)).background(palette.fill).onGloballyPositioned { bounds = it.boundsInRoot() }.graphicsLayer { alpha = if (open) 0f else 1f }.clickable(role = Role.Image) {
+                                    if (one.kind != Message.PHOTO && one.kind != Message.VIDEO) go(one) else if (!at.isNullOrEmpty() || one.kind == Message.VIDEO) showGallery(galleryOf(chat.id, list, one, at.orEmpty(), { bounds }, originCornerDp = 8f)) else if (at != null) address.again()
+                                }, Alignment.Center,
+                            ) {
+                                if (!at.isNullOrEmpty()) AsyncImage(rememberPicture(at), one.kind, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                if (one.kind == Message.VIDEO) Box(Modifier.size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), Alignment.Center) { Icon(Icons.Play, "Video", size = 14.dp, color = Color.White) }
                             }
+                        }
+                        if (loading || locked || !beginning) item("footer", span = { GridItemSpan(maxLineSpan) }) {
+                            SharedFooter(loading, locked, problem, unlock, ::loadMore)
+                        }
+                    }
+                }
+                else -> {
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(listState, list.size, loading, beginning, locked, problem) {
+                        snapshotFlow {
+                            val info = listState.layoutInfo
+                            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                            (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) &&
+                                info.totalItemsCount > 0 && last >= info.totalItemsCount - 6
+                        }.collect { nearEnd ->
+                            if (nearEnd && !loading && !beginning && !locked && problem == null) loadMore()
+                        }
+                    }
+                    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(vertical = 8.dp)) {
+                        items(list, { it.id }) { one ->
+                            Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Show in the chat") { go(one) }.heightIn(min = 60.dp).padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                                Box(Modifier.size(42.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(if (what == Shared.FILES) Icons.File else Icons.LinkSign, null, size = 19.dp, color = palette.control) }
+                                Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
+                                    Text(one.name.ifEmpty { one.text.substringBefore('\n') }.ifEmpty { one.link }.ifEmpty { one.kind }, maxLines = 2)
+                                    val about = listOf(if (one.mine) "You" else one.sender, if (what == Shared.FILES) Measure.size(one.size) else Uri.parse(one.link).host.orEmpty().removePrefix("www."), Talk.shortTime(one.ts, zone, LocalDate.now(zone)))
+                                    Text(about.filter { it.isNotEmpty() }.joinToString(" · "), style = Type.footnote, color = palette.secondary, maxLines = 1)
+                                }
+                            }
+                        }
+                        if (loading || locked || !beginning) item("footer") {
+                            SharedFooter(loading, locked, problem, unlock, ::loadMore)
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SharedFooter(loading: Boolean, locked: Boolean, problem: String?, onUnlock: () -> Unit, onMore: () -> Unit) {
+    val palette = LocalPalette.current
+    Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), Alignment.Center) {
+        when {
+            loading -> Text("Loading older…", style = Type.footnote, color = palette.secondary)
+            locked -> SmallButton(onUnlock) { Text("Unlock old messages with PIN", style = Type.footnoteStrong, color = palette.control) }
+            else -> SmallButton(onMore) { Text(if (problem != null) "$problem · Tap to try again" else "Load older messages", style = Type.footnoteStrong, color = palette.control) }
         }
     }
 }

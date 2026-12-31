@@ -87,6 +87,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Lets the orb that was tapped fly into the chat, and back. */
 class Flight(val stage: SharedTransitionScope, val chat: String?, val home: Boolean, val inChat: Boolean)
@@ -293,33 +294,23 @@ private fun Pages(account: String) {
     }
     // Above everything that flies: an orb on its way into the chat must not be seen on this page.
     val about = remember { mutableStateOf(open) }.apply { if (open != null) value = open }.value
-    val share by animateFloatAsState(if (info && open != null) 1f else 0f, spring(0.9f, 330f, 0.002f), label = "about")
-    hero.share = share.coerceIn(0f, 1f)
-    if (about != null && (share > 0f || info && open != null)) DressedTheme(rememberDress(chatOf(about), gently = info), whole = false) {
-        val chat = chatOf(about)
-        val leave = { if (info) info = false else open = null }
-        val page = rememberLayerBackdrop()
-        val sheets = lingering(sheet != null || naming != null)
-        CompositionLocalProvider(LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey) {
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (hero.share * 1.5f).coerceAtMost(1f) }.then(if (sheets) Modifier.layerBackdrop(page) else Modifier)) { InfoPage(chat, info, leave, { sheet = it }, { group -> met = group; info = false; flying = group.id; open = group.id }) { naming = it } }
-        }
-        Travelling(hero, chat)
-        // The same button in the same place on both pages: it does not move, only what lies behind it changes.
-        val ground = LocalPalette.current.ground
-        LiquidButton(
-            leave, rememberCardBackdrop(ground),
-            Modifier.statusBarsPadding().padding(start = 12.dp, top = 6.dp).graphicsLayer { alpha = (hero.share * 5f).coerceAtMost(1f) }.semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp,
-        ) { Icon(Icons.Back, null) }
-        CompositionLocalProvider(LocalUnder provides page, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey) {
-            InfoSheets(chat, info, sheet, { sheet = it }, leave, { naming = it }) { person ->
-                met = person
-                info = false
-                flying = person.id
-                open = person.id
-            }
-            Naming(chat, naming.takeIf { info }) { naming = null }
-        }
-    }
+    InfoOverlay(
+        chat = about?.let(::chatOf),
+        shown = info && open != null,
+        hero = hero,
+        sheet = sheet,
+        naming = naming,
+        onSheet = { sheet = it },
+        onNaming = { naming = it },
+        onLeave = { if (info) info = false else open = null },
+        onOpenChat = { person ->
+            met = person
+            info = false
+            flying = person.id
+            open = person.id
+        },
+        onUnlock = unlock,
+    )
     CompositionLocalProvider(LocalUnder provides behind) {
     held?.let { one ->
         key(one) {
@@ -338,6 +329,63 @@ private fun Pages(account: String) {
     AnimatedVisibility(unlocking, enter = fadeIn(tween(TRAVEL)) + slideInVertically(spring(0.9f, 420f)) { it / 6 }, exit = fadeOut(tween(200)) + slideOutVertically(spring(1f, 600f)) { it / 6 }) { PinPage(unlocking) { unlocking = false } }
     PhotoGalleryViewer(gallery)
     SharePage()
+    }
+}
+
+/** Isolated overlay so the hero flight spring does not recompose [Pages] on every frame. */
+@Composable
+private fun InfoOverlay(
+    chat: Chat?,
+    shown: Boolean,
+    hero: Hero,
+    sheet: InfoSheet?,
+    naming: Member?,
+    onSheet: (InfoSheet?) -> Unit,
+    onNaming: (Member?) -> Unit,
+    onLeave: () -> Unit,
+    onOpenChat: (Chat) -> Unit,
+    onUnlock: () -> Unit,
+) {
+    val showGallery = LocalGallery.current
+    val hiddenPhotoKey = LocalOpenPhotoKey.current
+    var mounted by remember { mutableStateOf(false) }
+    val kept = remember { mutableStateOf(chat) }.apply { if (chat != null) value = chat }.value
+    LaunchedEffect(shown, chat?.id) {
+        if (shown && chat != null) {
+            if (!mounted) {
+                hero.large = null
+                mounted = true
+            }
+            withTimeoutOrNull(80L) { snapshotFlow { hero.large }.first { it != null } }
+            withFrameNanos { }
+            hero.progress.animateTo(1f, spring(0.88f, 360f, 0.001f))
+        } else if (mounted) {
+            hero.progress.animateTo(0f, spring(0.9f, 380f, 0.001f))
+            mounted = false
+            hero.large = null
+        } else {
+            hero.progress.snapTo(0f)
+        }
+    }
+    if (!mounted || kept == null) return
+    DressedTheme(rememberDress(kept, gently = shown), whole = false) {
+        val page = rememberLayerBackdrop()
+        val sheets = lingering(sheet != null || naming != null)
+        CompositionLocalProvider(LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (hero.share * 1.5f).coerceAtMost(1f) }.then(if (sheets) Modifier.layerBackdrop(page) else Modifier)) {
+                InfoPage(kept, shown, onLeave, onSheet, onOpenChat, onNaming)
+            }
+        }
+        Travelling(hero, kept)
+        val ground = LocalPalette.current.ground
+        LiquidButton(
+            onLeave, rememberCardBackdrop(ground),
+            Modifier.statusBarsPadding().padding(start = 12.dp, top = 6.dp).graphicsLayer { alpha = (hero.share * 5f).coerceAtMost(1f) }.semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp,
+        ) { Icon(Icons.Back, null) }
+        CompositionLocalProvider(LocalUnder provides page, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey, LocalUnlock provides onUnlock) {
+            InfoSheets(kept, shown, sheet, onSheet, onLeave, onNaming, onOpenChat)
+            Naming(kept, naming.takeIf { shown }) { onNaming(null) }
+        }
     }
 }
 
