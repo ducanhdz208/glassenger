@@ -117,7 +117,11 @@ func (e *Engine) takeCall(news *events.FBCallEvent) bool {
 		if caller != e.store.self {
 			e.log.Info().Msg("Somebody calls: " + makings(news))
 		}
-		e.listener.Changed(what, callWord(chat, call, at))
+		word := callWord(chat, call, at)
+		if caller != e.store.self {
+			word += wayIn(news.ServerInfoData)
+		}
+		e.listener.Changed(what, word)
 		return true
 	case "ended":
 		e.heardOf(call, news.Timestamp)

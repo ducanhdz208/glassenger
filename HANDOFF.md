@@ -1,6 +1,6 @@
 # Orbit: state of the work, for whoever goes on with it
 
-As of 1.7.0 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.8.0 (31 December 2026). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -24,7 +24,7 @@ itself from the GitHub releases of this repository. Licence AGPL-3.0, because of
 Files in the engine: `store.go` tables, chat list, one-time repairs (`askAgain`) · `apply.go` news from Facebook · `kinds.go`, `shares.go`
 what a message is · `send.go`, `pictures.go` sending · `media.go`, `detour.go`, `files.go` fetching & sending media · `history.go` encrypted backup with
 PIN · `lines.go` keeping both connections alive, starting from a kept state, catching up · `pace.go` how long sending and receiving take, for the log · `groups.go`, `communities.go`, `people.go` · `manage.go`, `requests.go`, `search.go`, `typing.go` · `here.go` who is active · `notes.go`, `answer.go` ·
-`readers.go`, `react.go` · `calls.go` ringing · `native_login.go` native Messenger Bloks sign-in · `close.go` who one talks to most · `census.go` counts for the technical log.
+`readers.go`, `react.go` · `calls.go` ringing · `room.go` the room of a call · `native_login.go` native Messenger Bloks sign-in · `close.go` who one talks to most · `census.go` counts for the technical log.
 
 ## Build and test
 
@@ -70,6 +70,23 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 | Doubled pictures dropped, Orbit page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 1.8.0
+
+Asked for by the owner. Go and Kotlin tests, and the debug and demo apps on an emulator with the stand-in page. **The way in by the room has not met the real Facebook yet.**
+
+- **Answering took 6.1 and 6.7 s** in the owner's log of 1.7.0, and 3.6 and 4.3 s of that went by until the page could accept: Facebook says a ring at once and again after five seconds, and the page is only there for the second one.
+- **The room is known when it rings.** `server_info_data` (44 letters, 33 bytes in that log) is a struct of Thrift in compact form: 1 region, 2 name `ROOM:…`, 3 a word for the server, 4 the number of the room. Newer calls have 4 in place of 2.
+  `room.go` reads it, and `ring voice/video` has it on a second line. The form was worked out from addresses of old calls that lie in public repositories, and fits the length in the log.
+- **`CallPage.joins`** opens `/groupcall/ROOM:<number>/` with it while it rings, and `CallBrowser` presses Start or Join once somebody answers (`straight`). Messenger's own page still rings beside it (`beside`): it declines, and takes the call where the
+  room does not (`turn`). `Shortcut` decides when: no button 1 s after the other page could accept, or it still rings 5 s after the press (9 s with a connection under way). Then it is as slow as before, or up to those seconds slower.
+- **Nobody gets in before somebody answers.** `CallPage.HOLDS` runs before the page's scripts and keeps `createOffer` and `createAnswer` waiting, and the microphone waits too. Where the browser can't do that, the room is only opened after the tap.
+- After three failures in a row the room is left alone until the next version (`rooms <versionCode>` in `shared_prefs/calls.xml`). Once it has worked, the other page begins 2.5 s later, so that the room has the phone to itself.
+- **Read these in the log first**: "the room led into the call, … after the tap" is what is hoped for. "so the call is taken where it rings" says why it was not, with the known labels of the page. "its address has …" compares the address that Facebook opened by itself with what was told.
+  - If the room never works: look at those labels (the button may be called something else, see `Tap.START`), then at the names in the address.
+- **Four more looks**: Ember, Honey, Blossom, Iris (`tinged` in `Looks.kt`: only the accent of a look is seen).
+- **Auto | Light | Dark** is `Plate` (`Parts.kt`): flat, and nothing on it moves; the whole screen fades. `Segments` with its glass is left for "Lock after" and the notes.
+- To try it (debug): `--ez room true` with a ring of `orbit.try`, and `shut`, `stuck` or `selfish` in `trycall`.
 
 ## New in 1.7.0
 
@@ -146,7 +163,7 @@ Asked for by the owner after using 1.6.0. Go and Kotlin tests, and the debug app
   - The head start prepares the kind of call that the person was last called with; the other kind takes about 0.5 s longer.
   - The process of calls must never touch `app.messenger`: `Orb` did, and opened a second engine there.
 - **From the owner's log of 1.6.0** (vivo, Android 17): answer to talking 6.8 s, of which 3.5 s were waiting for the question on `/messages/`; once that took 7 s. The page is the limit, not Orbit.
-  - **Next**: the news of a call has `server_info_data`, which may name the room. "Somebody calls: …" in the log now tells its makings (`room.go`), never its contents. If it holds the room, open `/groupcall/` directly, with the old way behind it.
+  - The news of a call has `server_info_data`, which names the room: see 1.8.0.
   - The encrypted line ended every 66 s for some time at night and came back within about 3 s: the phone sleeps, and no ping goes out. Nothing was lost. Left alone.
   - "invalid media hmac" for four pictures: cause not known.
 - To try it (debug): write `9 some words` into a file `say` in the files folder, and chat 9 says so. Rings: `adb shell am broadcast -a orbit.try --es what '"ring voice"' --es chat 100200300 --es call one`, with an empty file `trycall`.
@@ -473,7 +490,7 @@ Tested with Go and Kotlin tests and by hand in the demo. Not confirmed on a real
 
 After 1.6.0, on the real phone and with a real account: send a sticker and a GIF, vote in a poll, pin something, look at "Delivered", set a timer, turn read receipts off.
 
-First thing to do: ask how calls went with 1.6.1 on the real phone (declining, being declined, answering), and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", "Somebody calls:", and "Call:" after a call that failed.
+First thing to do: ask how answering went with 1.8.0 on the real phone (see there what to look for), and read the technical log (You → Copy technical log): "pace:", "The encrypted line", "Could not go on where", "Somebody calls:", and "Call:" after a call that failed.
 
 ## Things that cost time once
 

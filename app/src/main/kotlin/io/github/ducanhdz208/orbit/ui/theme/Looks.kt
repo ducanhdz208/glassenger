@@ -2,13 +2,17 @@ package io.github.ducanhdz208.orbit.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-enum class Look { MONO, DUSK, SEA, AURORA }
+enum class Look { MONO, DUSK, SEA, AURORA, EMBER, HONEY, BLOSSOM, IRIS }
 
 fun paletteOf(look: Look, dark: Boolean): Palette = when (look) {
     Look.MONO -> if (dark) MonoDark else MonoLight
     Look.DUSK -> if (dark) DuskDark else DuskLight
     Look.SEA -> if (dark) SeaDark else SeaLight
     Look.AURORA -> if (dark) AuroraDark else AuroraLight
+    Look.EMBER -> if (dark) EmberDark else EmberLight
+    Look.HONEY -> if (dark) HoneyDark else HoneyLight
+    Look.BLOSSOM -> if (dark) BlossomDark else BlossomLight
+    Look.IRIS -> if (dark) IrisDark else IrisLight
 }
 
 private val MonoLight = Palette(
@@ -170,3 +174,28 @@ private val AuroraDark = Palette(
     glass = Color(0x8C0E1C18),
     glow = listOf(Color(0x6610B981), Color(0x596D5BF0), Color(0x3322D3EE)),
 )
+
+/** Only the accent of a look is seen, so the later ones bring nothing else of their own: see [plainPalette]. */
+private fun tinged(dark: Boolean, accent: List<Color>, onAccent: Color, control: Color, mark: List<Color>): Palette {
+    val base = if (dark) MonoDark else MonoLight
+    return Palette(
+        dark, ground = base.ground, card = base.card, ink = base.ink, secondary = base.secondary, faint = base.faint, rule = base.rule, fill = base.fill, pressed = base.pressed, track = base.track,
+        accent = accent, onAccent = onAccent, control = control, mark = mark, danger = base.danger, glass = base.glass, glow = emptyList(),
+    )
+}
+
+private val EmberAccent = listOf(Color(0xFFB91C1C), Color(0xFFCB3A0C), Color(0xFFB45309))
+private val EmberLight = tinged(false, EmberAccent, Color(0xFFFFFFFF), Color(0xFFC2410C), listOf(Color(0xFFDC2626), Color(0xFFF97316)))
+private val EmberDark = tinged(true, EmberAccent, Color(0xFFFFFFFF), Color(0xFFFF7A3D), listOf(Color(0xFFFF5A4F), Color(0xFFFFA24A)))
+
+private val HoneyAccent = listOf(Color(0xFFFFD54A), Color(0xFFFFB627), Color(0xFFFFA047))
+private val HoneyLight = tinged(false, HoneyAccent, Color(0xFF2B1A00), Color(0xFF9A5800), listOf(Color(0xFFD98A00), Color(0xFFF2B705)))
+private val HoneyDark = tinged(true, HoneyAccent, Color(0xFF2B1A00), Color(0xFFFFC23D), listOf(Color(0xFFFFB020), Color(0xFFFFDD66)))
+
+private val BlossomAccent = listOf(Color(0xFFFFA6C9), Color(0xFFFF9EB5), Color(0xFFFFB3A7))
+private val BlossomLight = tinged(false, BlossomAccent, Color(0xFF3A0A1E), Color(0xFFC92A62), listOf(Color(0xFFE64980), Color(0xFFFF8FA3)))
+private val BlossomDark = tinged(true, BlossomAccent, Color(0xFF3A0A1E), Color(0xFFFF8FB8), listOf(Color(0xFFFF7EB0), Color(0xFFFFB3A7)))
+
+private val IrisAccent = listOf(Color(0xFF4338CA), Color(0xFF5B45E0), Color(0xFF7C3AED))
+private val IrisLight = tinged(false, IrisAccent, Color(0xFFFFFFFF), Color(0xFF5546D6), listOf(Color(0xFF4F46E5), Color(0xFF8B5CF6)))
+private val IrisDark = tinged(true, IrisAccent, Color(0xFFFFFFFF), Color(0xFF9D92FF), listOf(Color(0xFF7C74FF), Color(0xFFB79CFF)))

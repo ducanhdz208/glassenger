@@ -8,16 +8,19 @@ package io.github.ducanhdz208.orbit.call
  * is answered elsewhere after three seconds,
  * `eager` it wants the microphone before anybody has called, `moans` it complains when it is pressed for nothing. Where the
  * page of a call is `deaf` that of the chat can still make one, and with `lost` neither does. `shy` a call works only once the chat was open, which has no button.
+ * A ring that names its room (see [listenForTries]) has a page for that too, which lets in at once: with `shut` it has no button, with `stuck` nothing comes of
+ * pressing it, and with `selfish` it goes in by itself, before anybody has answered.
  * A video call has the camera of the phone and somebody made up who moves. The log says how many pictures of each went through, and `blinks` turns the camera off
  * while the page is out of sight.
  */
 object Stand {
     fun page(ways: String, incoming: Boolean, chat: Boolean, video: Boolean = false): String {
         if (chat && !incoming) return chat(page(if ("lost" in ways) ways else ways.replace("deaf", ""), incoming = false, chat = false, video), late = "late" in ways, shy = "shy" in ways)
-        val script = "var ways='${ways.filter { it.isLetter() || it == ' ' }}',film=$video;$SCRIPT"
+        val room = incoming && !chat
+        val script = "var ways='${(if (room) "$ways room" else ways).filter { it.isLetter() || it == ' ' }}',film=$video;$SCRIPT"
         val call = "<!DOCTYPE html><html lang=vi><link rel=icon href='data:,'><meta name=viewport content='width=device-width'><body style='background:#222;color:#fff'>$BODY<script>$script</script>"
-        if (!incoming) return call
-        return "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><button>Accept</button><div id=ring></div><script>var call=atob('${java.util.Base64.getEncoder().encodeToString(call.toByteArray())}');" +
+        if (!incoming || room) return call
+        return "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><button>Accept</button><div id=ring></div><script>new BroadcastChannel('stand').onmessage=function(){console.log('stand: the ring is answered');ring.innerHTML=''};var call=atob('${java.util.Base64.getEncoder().encodeToString(call.toByteArray())}');" +
             "setTimeout(function(){ring.innerHTML='<div role=dialog><div role=button aria-label=Decline onclick=\"console.log(&quot;stand: Orbit declined&quot;);ring.innerHTML=&quot;&quot;\">x</div><div role=button aria-label=Accept id=yes>v</div></div>';" +
             "setTimeout(function(){yes.__reactFiber={};yes.onclick=function(){ring.innerHTML='';var w=window.open('');w.document.write(call);w.document.close()}},${if ("late" in ways) 4_000 else 0})${if ("lapses" in ways) ";setTimeout(function(){ring.innerHTML=''},3000)" else ""}},2500)</script>"
     }
@@ -43,7 +46,8 @@ object Stand {
 var go = document.getElementById('go'), place = document.getElementById('place'), rung = 0;
 function has(way) { return ways.split(' ').indexOf(way) >= 0; }
 function ring() {
-  console.log('stand: rings ' + ++rung);
+  console.log('stand: ' + (has('room') ? 'the room is entered ' : 'rings ') + ++rung);
+  if (has('room') && has('stuck')) return place.innerHTML = '<div role=button aria-label="End call">End</div>';
   go.setAttribute('aria-disabled', 'true');
   navigator.mediaDevices.getUserMedia({audio: true, video: film}).then(function (mic) {
     eye = mic.getVideoTracks()[0] || null;
@@ -61,7 +65,7 @@ function ring() {
       if (has('silent')) return setTimeout(function () { over('No answer'); }, 6000);
       if (has('declines')) return setTimeout(function () { console.log('stand: declined over there'); over('No answer'); }, 3000);
       if (has('leaves')) setTimeout(function () { console.log('stand: hung up over there'); over('Call ended'); }, 9000);
-      setTimeout(function () { talk(mic); }, 5000);
+      setTimeout(function () { talk(mic); }, has('room') ? 500 : 5000);
     }, has('slow') ? 12000 : 700);
   }, function (e) { console.log('stand: no microphone ' + e.name); go.removeAttribute('aria-disabled'); });
 }
@@ -103,7 +107,7 @@ function count() {
 }
 function talk(mic) {
   // The other end is not one of the page's own connections.
-  a = new RTCPeerConnection(); b = new (Object.getPrototypeOf(RTCPeerConnection).prototype ? Object.getPrototypeOf(RTCPeerConnection) : RTCPeerConnection)();
+  a = new RTCPeerConnection(); b = new ((Object.getPrototypeOf(RTCPeerConnection).prototype || {}).createOffer ? Object.getPrototypeOf(RTCPeerConnection) : RTCPeerConnection)();
   if (film) {
     seen = a.addTransceiver('video', {direction: 'sendrecv'}).sender;
     seen.replaceTrack(eye);
@@ -114,6 +118,13 @@ function talk(mic) {
   a.onicecandidate = function (e) { b.addIceCandidate(e.candidate); };
   b.onicecandidate = function (e) { a.addIceCandidate(e.candidate); };
   mic.getAudioTracks().forEach(function (t) { a.addTrack(t, mic); });
+  if (has('room')) {
+    a.createDataChannel('x');
+    a.onconnectionstatechange = function () {
+      console.log('stand: the room is ' + a.connectionState);
+      if (a.connectionState === 'connected') new BroadcastChannel('stand').postMessage('in');
+    };
+  }
   a.createOffer().then(function (o) { return a.setLocalDescription(o); }).then(function () { return b.setRemoteDescription(a.localDescription); })
     .then(function () { return b.createAnswer(); }).then(function (o) { return b.setLocalDescription(o); }).then(function () { return a.setRemoteDescription(b.localDescription); });
 }
@@ -142,6 +153,11 @@ function ready() {
 }
 navigator.permissions.query({name: 'microphone'}).then(function (p) { console.log('stand: microphone is ' + p.state + ', brands ' + JSON.stringify(navigator.userAgentData || null) + ', width ' + innerWidth); });
 if (has('eager')) navigator.mediaDevices.getUserMedia({audio: true}).then(function () { console.log('stand: the early microphone came'); }, function (e) { console.log('stand: the early microphone did not come, ' + e.name); });
-setTimeout(wake, has('late') ? 4000 : 0);
+if (has('room') && has('shut')) place.innerHTML = '';
+else if (has('room') && has('selfish')) {
+  console.log('stand: the room lets itself in');
+  place.innerHTML = '<div role=button aria-label="End call">End</div><div role=button aria-label="Mute mic">Mute</div>';
+  setTimeout(function () { talk(new MediaStream()); }, 500);
+} else setTimeout(wake, has('late') ? 4000 : 0);
 """
 }

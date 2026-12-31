@@ -103,3 +103,16 @@ func TestTheLogHoldsNoNames(t *testing.T) {
 		}
 	}
 }
+
+func TestARingTellsItsRoom(t *testing.T) {
+	e := open(t)
+	now := time.Now()
+	servers := about("\x18\x03abc", "\x18\x08ROOM:123")
+	for id, caller := range map[string]string{"1": "100", "2": "200"} {
+		e.takeCall(&events.FBCallEvent{ID: id, Chat: waTypes.JID{User: "200", Server: waTypes.MessengerServer}, Actor: waTypes.JID{User: caller, Server: waTypes.MessengerServer}, Timestamp: now, CallType: "video", EventType: "started", ServerInfoData: servers})
+	}
+	heard := e.listener.(*quiet).heard
+	if !slices.Contains(heard, fmt.Sprintf("ring video200 %d 2\n123 %s", now.UnixMilli(), servers)) || !slices.Contains(heard, fmt.Sprintf("ring mine200 %d 1", now.UnixMilli())) {
+		t.Error(heard)
+	}
+}

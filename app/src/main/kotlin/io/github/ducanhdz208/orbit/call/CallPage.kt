@@ -22,7 +22,7 @@ object CallPage {
 
     /** [key] is its name in `call_page.js`. */
     enum class Tap(val key: String, val label: String, val asked: Boolean = false) {
-        START("start", "(start|join)( the)?( voice| video)? call|bắt đầu (cuộc )?gọi( thoại| video)?|tham gia( cuộc gọi)?"),
+        START("start", "(start|join)( the)?( voice| video)? call|join( now)?|rejoin( the)?( call)?|bắt đầu (cuộc )?gọi( thoại| video)?|tham gia( cuộc gọi)?"),
         END("end", "(end|leave)( the)? call|hang up|kết thúc( cuộc gọi)?|rời (khỏi )?cuộc gọi"),
         MUTE("mute", "mute mic.*|tắt (tiếng )?mic.*"),
         UNMUTE("unmute", "unmute mic.*|bật (tiếng )?mic.*"),
@@ -100,9 +100,51 @@ object CallPage {
         peer: String, video: Boolean, call: Long = 1 + (random.nextLong() ushr 11), nonce: String = newNonce(),
     ): String {
         require(isAccount(peer))
-        val url = HOME + "groupcall/ROOM:/?call_id=$call&has_video=$video&initialize_video=$video&is_e2ee_mandated=true&nonce=$nonce" +
-            "&peer_id=$peer&referrer_context=zenon_precall&thread_type=15&use_joining_context=true&users_to_ring%5B0%5D=$peer&locale=en_US"
+        return opens("", peer, video, call, nonce, "&users_to_ring%5B0%5D=$peer")
+    }
+
+    /** The same for a call that rings already, by the [room] in which it waits. It rings nobody: should the call be over by then, nobody is called back. */
+    fun joins(peer: String, video: Boolean, room: Room, call: Long = 1 + (random.nextLong() ushr 11), nonce: String = newNonce()): String {
+        require(isAccount(peer) && isAccount(room.number))
+        return opens(room.number, peer, video, call, nonce, "&server_info_data=${java.net.URLEncoder.encode(room.servers, "UTF-8")}")
+    }
+
+    private fun opens(room: String, peer: String, video: Boolean, call: Long, nonce: String, more: String): String {
+        val url = HOME + "groupcall/ROOM:$room/?call_id=$call&has_video=$video&initialize_video=$video&is_e2ee_mandated=true&nonce=$nonce" +
+            "&peer_id=$peer&referrer_context=zenon_precall&thread_type=15&use_joining_context=true$more&locale=en_US"
         return "<!DOCTYPE html><body bgcolor=black><script>${seedE2ee(nonce)};location.replace('$url')</script>"
+    }
+
+    /**
+     * Before any script of a page that is opened while it still rings: whatever the page does by itself, it gets no connection until somebody has
+     * answered. Nobody can get into a call without an offer or an answer of the browser, and those wait here.
+     */
+    const val HOLDS = "(function(){var Own=window.RTCPeerConnection;if(!Own||window.orbitGo)return;var open,gate=new Promise(function(y){open=y});" +
+        "window.orbitGo=function(){open();return true};['createOffer','createAnswer'].forEach(function(name){var real=Own.prototype[name];" +
+        "Own.prototype[name]=function(){var me=this,said=arguments;return gate.then(function(){return real.apply(me,said)})}})})()"
+
+    /** Somebody has answered. */
+    const val GO = "window.orbitGo?orbitGo():false"
+
+    /** Before the page of a room is closed because the call is taken elsewhere: on its way out it must not tell the other one that it is over. */
+    const val HUSHES = "(function(){var n=function(){};[[window.WebSocket,'send'],[window.XMLHttpRequest,'send'],[window.MessagePort,'postMessage'],[window.BroadcastChannel,'postMessage']]" +
+        ".forEach(function(w){if(w[0])w[0].prototype[w[1]]=n});try{navigator.sendBeacon=function(){return true};window.fetch=function(){return new Promise(n)}}catch(e){}" +
+        "(window.orbitCalls||[]).forEach(function(c){c.close()})})()"
+
+    /** Names that the address of a call page is known to have. */
+    private val ASKS = listOf(
+        "av", "call_id", "has_video", "initialize_video", "is_e2ee_mandated", "nonce", "referrer_context", "thread_type", "users_to_ring[0]", "users_to_ring", "use_joining_context", "peer_id", "server_info_data",
+        "locale", "auto_join", "call_trigger", "use_www", "use_dapp", "has_seen_interstitial", "group_thread_id", "multiway_www_tier", "multiway_core_tier",
+    )
+
+    /** For the log: what the address of a call has that Facebook opened by itself, by names only, and whether [room] says the same. */
+    fun address(url: String, room: Room?): String {
+        val asks = url.substringAfter('?', "").substringBefore('#').split('&').filter { it.isNotEmpty() }.associate {
+            java.net.URLDecoder.decode(it.substringBefore('='), "UTF-8") to java.net.URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
+        }
+        val known = asks.keys.filter { it in ASKS }
+        return "its address has " + known.joinToString(" ").ifEmpty { "nothing known" } + (if (asks.size > known.size) " and ${asks.size - known.size} others" else "") +
+            if (room == null) ", no room was told" else ", the room is the one that was told: ${"ROOM:${room.number}/" in url}, so are the servers: ${asks["server_info_data"] == room.servers}"
     }
 
     /** Messenger's own page, where a call rings. It answers, and opens the call page itself in a second window, as it does for a call from there. */

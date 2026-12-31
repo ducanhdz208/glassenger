@@ -40,14 +40,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** What a call is about, as it goes from one process to the other. */
-data class Callee(val account: String, val self: String, val peer: String, val name: String, val picture: String, val video: Boolean) {
+data class Callee(val account: String, val self: String, val peer: String, val name: String, val picture: String, val video: Boolean, val room: Room? = null) {
     fun into(intent: Intent): Intent = intent.putExtra("account", account).putExtra("self", self).putExtra("peer", peer).putExtra("name", name).putExtra("picture", picture).putExtra("video", video)
+        .putExtra("room", room?.number).putExtra("servers", room?.servers)
 
     companion object {
         fun from(intent: Intent): Callee? = intent.getStringExtra("peer")?.let {
             Callee(
                 intent.getStringExtra("account").orEmpty(), intent.getStringExtra("self").orEmpty(), it, intent.getStringExtra("name").orEmpty(),
-                intent.getStringExtra("picture").orEmpty(), intent.getBooleanExtra("video", false),
+                intent.getStringExtra("picture").orEmpty(), intent.getBooleanExtra("video", false), Room.of(intent.getStringExtra("room"), intent.getStringExtra("servers")),
             )
         }
     }
@@ -165,7 +166,7 @@ class Ringer(private val app: OrbitApp) {
         val messenger = app.accounts.messenger(word.account)
         val chat = messenger.chats.value.orEmpty().firstOrNull { it.id == word.peer } ?: Chat(word.peer)
         if (chat.muted) return
-        val callee = Callee(word.account, messenger.me.value.id, word.peer, chat.title, chat.picture.ifEmpty { chat.spare }, word.what == Word.What.RINGS_VIDEO)
+        val callee = Callee(word.account, messenger.me.value.id, word.peer, chat.title, chat.picture.ifEmpty { chat.spare }, word.what == Word.What.RINGS_VIDEO, word.room)
         ringing = callee
         hearsay.rings(word, System.currentTimeMillis())
         // It is heard at once. What is left of the last call goes away meanwhile.
@@ -327,7 +328,7 @@ class RingService : Service() {
 
     override fun onBind(intent: Intent): IBinder {
         val ring = intent.action.orEmpty()
-        val line = Callee.from(intent)?.let { Carriers.open(this, it.account, it.self, it.peer, incoming = true, it.video) }?.also { lines[ring] = it }
+        val line = Callee.from(intent)?.let { Carriers.open(this, it.account, it.self, it.peer, incoming = true, it.video, it.room) }?.also { lines[ring] = it }
         return Messenger(Handler(Looper.getMainLooper()) { asks ->
             if (asks.what == DECLINE) when {
                 line == null -> CallReceiver.refused(applicationContext, ring)

@@ -2,7 +2,7 @@ package io.github.ducanhdz208.orbit.ui
 
 import io.github.ducanhdz208.orbit.ui.parts.Icons
 import io.github.ducanhdz208.orbit.ui.parts.Icon
-import io.github.ducanhdz208.orbit.ui.parts.Segments
+import io.github.ducanhdz208.orbit.ui.parts.Plate
 import io.github.ducanhdz208.orbit.ui.parts.LocalRepaint
 import android.content.ClipData
 import android.content.Intent
@@ -105,8 +105,8 @@ fun YouPage(scroll: ScrollState, onBlocked: () -> Unit) {
 
         Section("Appearance")
         Card {
-            Segments(
-                Light.entries, settings.light, { when (it) { Light.PHONE -> "Auto"; Light.LIGHT -> "Light"; Light.DARK -> "Dark" } }, Modifier.padding(12.dp), late = true,
+            Plate(
+                Light.entries, settings.light, { when (it) { Light.PHONE -> "Auto"; Light.LIGHT -> "Light"; Light.DARK -> "Dark" } }, Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             ) { light ->
                 // Only Android knows how light the phone is, so for that it has to be asked first.
                 if (light == settings.light) Unit
@@ -196,6 +196,10 @@ private fun nameOf(look: Look) = when (look) {
     Look.DUSK -> "Dusk"
     Look.SEA -> "Sea"
     Look.AURORA -> "Aurora"
+    Look.EMBER -> "Ember"
+    Look.HONEY -> "Honey"
+    Look.BLOSSOM -> "Blossom"
+    Look.IRIS -> "Iris"
 }
 
 private fun connection(link: Link) = when (link.state) {

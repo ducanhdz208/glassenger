@@ -38,6 +38,14 @@ class TintTest {
     }
 
     @Test
+    fun `the later looks can be read on cards and buttons`() {
+        for (look in listOf(Look.EMBER, Look.HONEY, Look.BLOSSOM, Look.IRIS)) for (dark in listOf(true, false)) plainPalette(look, dark).run {
+            for (ground in listOf(ground, cardSolid)) check("$look dark=$dark what can be tapped", control, ground)
+            for (colour in accent) check("$look dark=$dark button", onAccent, colour)
+        }
+    }
+
+    @Test
     fun `words read in the bubbles of every background`() {
         for (scene in Scene.entries) for (dark in listOf(true, false)) for (tint in Tint.entries) {
             val palette = plainPalette(Look.MONO, dark).tinted(tint, scene)

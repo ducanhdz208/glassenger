@@ -12,6 +12,7 @@ shapes = "1.2.1"
 coil = "3.7.0"
 camerax = "1.7.0"
 profileinstaller = "1.4.1"
+webkit = "1.18.0"
 junit = "4.13.2"
 
 [libraries]
@@ -27,6 +28,7 @@ coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", ve
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 backdrop = { module = "io.github.kyant0:backdrop", version.ref = "backdrop" }
 kyant-shapes = { module = "io.github.kyant0:shapes", version.ref = "shapes" }
+webkit = { module = "androidx.webkit:webkit", version.ref = "webkit" }
 profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }

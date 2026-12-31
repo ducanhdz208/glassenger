@@ -91,20 +91,16 @@ class Corner(private val right: Boolean, private val below: Boolean, private val
     }
 }
 
-/**
- * A few words of which one holds: the bar of the tabs in small, with the same glass. [on] is the colour that it lies on. [late] waits with
- * [onChoose] until the pill lies still, for a choice that changes the whole screen: the glass could not move through that.
- */
+/** A few words of which one holds: the bar of the tabs in small, with the same glass. [on] is the colour that it lies on. */
 @Composable
-fun <T> Segments(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier = Modifier, on: Color = LocalPalette.current.cardSolid, late: Boolean = false, onChoose: (T) -> Unit) {
+fun <T> Segments(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier = Modifier, on: Color = LocalPalette.current.cardSolid, onChoose: (T) -> Unit) {
     if (all.isEmpty()) return
     val palette = LocalPalette.current
     val index by rememberUpdatedState(all.indexOf(chosen).coerceAtLeast(0))
     val selected = remember { { index } }
     key(all.size) {
         LiquidBottomTabs(
-            selected, { if (!late) all.getOrNull(it)?.let(onChoose) }, rememberCardBackdrop(on), all.size, modifier.fillMaxWidth(), height = 48.dp, containerColor = palette.fill,
-            onRest = { if (late) all.getOrNull(it)?.let(onChoose) },
+            selected, { all.getOrNull(it)?.let(onChoose) }, rememberCardBackdrop(on), all.size, modifier.fillMaxWidth(), height = 48.dp, containerColor = palette.fill,
         ) {
             for (item in all) LiquidBottomTab(item == chosen, { onChoose(item) }, role = Role.RadioButton) {
                 Text(name(item), style = Type.subheadStrong, color = palette.secondary, maxLines = 1)

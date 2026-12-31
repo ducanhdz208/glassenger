@@ -1,15 +1,19 @@
 package io.github.ducanhdz208.orbit.call
 
-/** One thing that the encrypted connection says about a call. [call] is the name that Facebook gave it, or nothing, and [at] when it happened by the clock of the phone, or 0. */
-data class Word(val what: What, val account: String, val peer: String, val call: String = "", val at: Long = 0) {
+/**
+ * One thing that the encrypted connection says about a call. [call] is the name that Facebook gave it, or nothing, and [at] when it happened by the
+ * clock of the phone, or 0. A ring may name its [room].
+ */
+data class Word(val what: What, val account: String, val peer: String, val call: String = "", val at: Long = 0, val room: Room? = null) {
     enum class What(val key: String) { RINGS("ring voice"), RINGS_VIDEO("ring video"), MINE("ring mine"), OVER("ring over"), MISSED("ring missed") }
 
     companion object {
         /** [what] and [about] are as `engine/calls.go` says them. Null when that is about no call. */
         fun of(account: String, what: String, about: String): Word? {
             val kind = What.entries.firstOrNull { it.key == what } ?: return null
-            val parts = about.split(' ', limit = 3)
-            return Word(kind, account, parts[0], parts.getOrElse(2) { "" }, parts.getOrNull(1)?.toLongOrNull() ?: 0)
+            val parts = about.substringBefore('\n').split(' ', limit = 3)
+            val way = about.substringAfter('\n', "").split(' ')
+            return Word(kind, account, parts[0], parts.getOrElse(2) { "" }, parts.getOrNull(1)?.toLongOrNull() ?: 0, Room.of(way.getOrNull(0), way.getOrNull(1)?.takeIf { way.size == 2 }))
         }
     }
 }

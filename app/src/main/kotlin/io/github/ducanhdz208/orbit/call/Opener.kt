@@ -18,7 +18,9 @@ class Opener(private val began: Long, private val clears: Boolean, private val a
     var pressed = 0
         private set
 
-    private var at = 0L // when it was pressed last
+    /** When it was pressed last, or 0. */
+    var at = 0L
+        private set
     private var ready = seen // since when it could be pressed, without a gap
     private var going = 0L // since when something goes on
     private var cleared = 0

@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -101,6 +102,28 @@ fun <T> Chips(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier =
     }
 }
 
+/**
+ * A few words of which one holds, on a card, without glass and without anything that moves: for a choice that changes the whole screen, which fades
+ * from the one to the other as a whole.
+ */
+@Composable
+fun <T> Plate(all: List<T>, chosen: T, name: (T) -> String, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
+    val palette = LocalPalette.current
+    // Looks 40 high and can be hit on 48.
+    Box(modifier.fillMaxWidth().height(48.dp), Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(40.dp).clip(Capsule()).background(palette.fill))
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            for (one in all) {
+                val on = one == chosen
+                Box(Modifier.weight(1f).height(48.dp).selectable(on, null, null, role = Role.RadioButton) { onChoose(one) }, Alignment.Center) {
+                    if (on) Box(Modifier.fillMaxWidth().padding(3.dp).height(34.dp).clip(Capsule()).background(if (palette.dark) palette.ink.copy(alpha = 0.26f).compositeOver(palette.cardSolid) else Color.White))
+                    Text(name(one), style = Type.subheadStrong, color = if (on) palette.ink else palette.secondary, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
 /** What lies behind the glass thumb of a switch or slider that sits on a card. */
 @Composable
 fun rememberCardBackdrop(color: Color = LocalPalette.current.cardSolid): Backdrop {
@@ -144,12 +167,12 @@ half4 main(float2 at) {
     return seen * strength;
 }"""
 
-/** The accents of the looks as four balls. A tap puts one on at once. */
+/** The accents of the looks as balls, four in a row. A tap puts one on at once. */
 @Composable
 fun AccentPicker(chosen: Look, names: (Look) -> String, onChoose: (Look) -> Unit, modifier: Modifier = Modifier) {
     val around = LocalPalette.current
-    Row(modifier.fillMaxWidth().selectableGroup().padding(horizontal = 10.dp, vertical = 12.dp)) {
-        for (look in Look.entries) {
+    Column(modifier.fillMaxWidth().selectableGroup().padding(horizontal = 10.dp, vertical = 12.dp), Arrangement.spacedBy(4.dp)) {
+        for (row in Look.entries.chunked(4)) Row { for (look in row) {
             val colors = paletteOf(look, around.dark).let { if (look == Look.MONO) it.accent else it.mark }
             val ring by animateColorAsState(if (look == chosen) around.ink else Color.Transparent, tween(220), label = "ring")
             Column(
@@ -162,6 +185,6 @@ fun AccentPicker(chosen: Look, names: (Look) -> String, onChoose: (Look) -> Unit
                 )
                 Text(names(look), style = if (look == chosen) Type.footnoteStrong else Type.footnote, color = if (look == chosen) around.ink else around.secondary, maxLines = 1)
             }
-        }
+        } }
     }
 }

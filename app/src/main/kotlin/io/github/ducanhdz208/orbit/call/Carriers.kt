@@ -62,8 +62,8 @@ object Carriers {
         leave(context)
     }
 
-    /** The line that already rings or was prepared, or a new one. Null when somebody talks on the one there is, or when the phone has none to give. */
-    fun open(context: Context, account: String, self: String, peer: String, incoming: Boolean, video: Boolean): CallCarrier? {
+    /** The line that already rings or was prepared, or a new one. A ring may name its [room]. Null when somebody talks on the one there is, or when the phone has none to give. */
+    fun open(context: Context, account: String, self: String, peer: String, incoming: Boolean, video: Boolean, room: Room? = null): CallCarrier? {
         val next = Errand(account, peer, incoming, video && !incoming) // a ring is one ring, whatever it is said to be
         val was = errand
         current?.let { there ->
@@ -75,7 +75,7 @@ object Carriers {
             }
         }
         errand = next
-        return runCatching { makeCarrier(context.applicationContext, account, self, peer, incoming, video) }
+        return runCatching { makeCarrier(context.applicationContext, account, self, peer, incoming, video, room) }
             .onFailure { CallReceiver.note(context, "no line, ${it.javaClass.simpleName}") }.getOrNull()?.also { current = it }
     }
 

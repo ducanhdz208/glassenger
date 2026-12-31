@@ -290,7 +290,7 @@ class CallActivity : ComponentActivity() {
     private fun begin() {
         val was = state ?: return
         val callee = was.callee
-        val line = Carriers.open(this, callee.account, callee.self, callee.peer, was.rings, callee.video) ?: return over(CallPage.UNSTARTED)
+        val line = Carriers.open(this, callee.account, callee.self, callee.peer, was.rings, callee.video, callee.room) ?: return over(CallPage.UNSTARTED)
         this.line = line
         Carriers.taken = true
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
