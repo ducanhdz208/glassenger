@@ -32,6 +32,14 @@ class Hero {
     val share: Float get() = progress.value.coerceIn(0f, 1f)
     internal var small by mutableStateOf<Rect?>(null)
     internal var large by mutableStateOf<Rect?>(null)
+    internal var header by mutableStateOf<Rect?>(null)
+
+    fun currentRect(): Rect? {
+        val from = small ?: return null
+        val to = large ?: return null
+        if (to.width <= 0f || to.bottom <= 0f) return null
+        return lerp(from, to, share)
+    }
 
     val travels: Boolean
         get() {

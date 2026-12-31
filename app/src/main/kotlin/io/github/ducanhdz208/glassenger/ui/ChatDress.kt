@@ -39,7 +39,12 @@ fun themeOf(chat: Chat): MessengerTheme? {
 fun ChatDress(chat: Chat, covered: Boolean, content: @Composable () -> Unit) {
     val messenger = LocalContext.current.glassenger.messenger
     val link by messenger.link.collectAsStateWithLifecycle()
-    LaunchedEffect(chat.id, chat.theme, link.state) { if (link.state == Link.ONLINE) messenger.lookAtTheme(chat.id) }
+    LaunchedEffect(chat.id, chat.theme, link.state) {
+        if (link.state == Link.ONLINE) {
+            delay(300)
+            messenger.lookAtTheme(chat.id)
+        }
+    }
     val dress = rememberDress(chat, gently = !covered)
     // A theme can be dark although the app is not. The clock has to be read on it all the same.
     val dark = LocalPalette.current.dark

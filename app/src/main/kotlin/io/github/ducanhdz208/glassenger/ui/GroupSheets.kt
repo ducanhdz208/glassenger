@@ -274,7 +274,7 @@ private fun Quiet(chat: Chat) {
 
 /** Says beside somebody's name that they manage the group. */
 @Composable
-internal fun AdminMark(modifier: Modifier = Modifier) = Text("Admin", modifier.clip(Capsule()).background(LocalPalette.current.fill).padding(horizontal = 9.dp, vertical = 3.dp), Type.caption, LocalPalette.current.secondary, maxLines = 1)
+internal fun AdminMark(modifier: Modifier = Modifier) = Text("Admin", modifier.clip(Capsule()).background(LocalPalette.current.fill).padding(horizontal = 9.dp, vertical = 3.dp), Type.footnote, LocalPalette.current.secondary, maxLines = 1)
 
 /** Gives a group a picture of the phone, and tells how that went. */
 internal fun changePicture(context: Context, chat: String, uri: Uri) {

@@ -30,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -53,8 +55,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,6 +78,7 @@ import io.github.ducanhdz208.glassenger.ui.parts.SmallButton
 import io.github.ducanhdz208.glassenger.ui.parts.Text
 import io.github.ducanhdz208.glassenger.ui.parts.rememberCardBackdrop
 import io.github.ducanhdz208.glassenger.ui.parts.rememberNow
+import io.github.ducanhdz208.glassenger.ui.parts.rememberToday
 import io.github.ducanhdz208.glassenger.ui.theme.LocalPalette
 import io.github.ducanhdz208.glassenger.ui.theme.Type
 import java.time.LocalDate
@@ -107,6 +112,10 @@ fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, 
     }
     val context = LocalContext.current
     val knocks by app.messenger.knocks.collectAsStateWithLifecycle()
+    val typing by app.messenger.typing.collectAsStateWithLifecycle()
+    val drafts by app.drafts.state.collectAsStateWithLifecycle()
+    val zone = remember { ZoneId.systemDefault() }
+    val today = rememberToday(zone)
     val swiping = remember { Swiping() }
     // A line that stands aside goes back as soon as the list moves on.
     LaunchedEffect(list, filter) {
@@ -117,13 +126,13 @@ fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, 
     LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), list, PaddingValues(top = topRoom(), bottom = bottomRoom())) {
         item("title") {
             Row(Modifier.padding(start = 20.dp, end = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                PageTitle("Chats")
+                BrandTitle("Glassenger")
                 val state = when (link.state) {
                     Link.CONNECTING -> "Connecting…"
                     Link.OFFLINE -> "Offline"
                     else -> ""
                 }
-                Crossfade(state, Modifier.weight(1f).padding(top = 9.dp), tween(220), "state") { Text(it, Modifier.fillMaxWidth(), Type.subhead, palette.secondary, maxLines = 1) }
+                Crossfade(state, Modifier.weight(1f).padding(top = 5.dp), tween(220), "state") { Text(it, Modifier.fillMaxWidth(), Type.subhead, palette.secondary, maxLines = 1) }
                 LiquidButton(onNew, plain, Modifier.semantics { contentDescription = "New chat" }, height = 38.dp, padding = 9.dp, floats = false, surfaceColor = palette.fill) { Icon(Icons.Write, null, size = 20.dp) }
                 AccountButton()
             }
@@ -159,9 +168,14 @@ fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, 
             )
         }
         items(shown, { it.id }, { "chat" }) { chat ->
-            val zone = remember { ZoneId.systemDefault() }
             Box(Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 420f), fadeOutSpec = tween(120))) {
-                SwipedRow(chat, Talk.shortTime(chat.activity, zone, LocalDate.now(zone)), swiping) {
+                SwipedRow(
+                    chat,
+                    Talk.shortTime(chat.activity, zone, today),
+                    swiping,
+                    isTyping = chat.id in typing,
+                    draft = drafts["$account/${chat.id}"].orEmpty(),
+                ) {
                     swiping.open = null
                     onOpen(it)
                 }
@@ -169,6 +183,23 @@ fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, 
         }
     }
     }
+}
+
+/** The brand title styled with the violet-to-pink gradient of the app icon. */
+@Composable
+private fun BrandTitle(text: String) {
+    val dark = LocalPalette.current.dark
+    val brush = remember(dark) {
+        if (dark) Brush.linearGradient(0f to Color(0xFFA660FF), 0.55f to Color(0xFFD95BFF), 1f to Color(0xFFFF6EB2))
+        else Brush.linearGradient(0f to Color(0xFF8B2CF5), 0.55f to Color(0xFFC63BE0), 1f to Color(0xFFFF4D9D))
+    }
+    BasicText(
+        text,
+        Modifier.semantics { heading() },
+        style = Type.title.copy(brush = brush),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** One of the small round ways at the end of the filters, with the number of what waits there. */
@@ -181,7 +212,7 @@ private fun Round(icon: ImageVector, name: String, modifier: Modifier = Modifier
 
 /** A line of the list that can be pushed aside: to the left it is put away, to the right it can be muted and marked. */
 @Composable
-private fun SwipedRow(chat: Chat, time: String, swiping: Swiping, onOpen: (Chat) -> Unit) {
+private fun SwipedRow(chat: Chat, time: String, swiping: Swiping, isTyping: Boolean, draft: String, onOpen: (Chat) -> Unit) {
     val context = LocalContext.current
     val app = context.glassenger
     fun ask(deed: suspend Messenger.() -> String?) {
@@ -196,7 +227,7 @@ private fun SwipedRow(chat: Chat, time: String, swiping: Swiping, onOpen: (Chat)
     // A screen reader has them without swiping.
     val actions = listOf(away, mute, mark).map { deed -> CustomAccessibilityAction(if (deed === mark) "Mark as ${deed.name.lowercase()}" else deed.name) { deed.tap(); true } }
     SwipeRow(chat.id, swiping, listOf(mute, mark), away) {
-        ChatRow(chat, time, onOpen, Modifier.semantics { customActions = actions }) {
+        ChatRow(chat, time, onOpen, Modifier.semantics { customActions = actions }, isTyping = isTyping, draft = draft) {
             // Whoever touches a line that stands aside wants it back first.
             (swiping.open == chat.id).also { if (it) swiping.open = null }
         }
@@ -244,7 +275,15 @@ private fun LockedCard(modifier: Modifier, onLater: () -> Unit) {
 
 /** [only] takes a touch for something else, and says so. */
 @Composable
-internal fun ChatRow(chat: Chat, time: String, onOpen: (Chat) -> Unit, modifier: Modifier = Modifier, only: () -> Boolean = { false }) {
+internal fun ChatRow(
+    chat: Chat,
+    time: String,
+    onOpen: (Chat) -> Unit,
+    modifier: Modifier = Modifier,
+    isTyping: Boolean? = null,
+    draft: String? = null,
+    only: () -> Boolean = { false },
+) {
     val palette = LocalPalette.current
     val hold = LocalHold.current
     val lift = LocalHeldLine.current
@@ -258,31 +297,41 @@ internal fun ChatRow(chat: Chat, time: String, onOpen: (Chat) -> Unit, modifier:
                 onLongClick = { if (!only()) place[0]?.let { hold(Held(chat, time, it) { place[0] ?: it }) } },
             ) { if (!only()) onOpen(chat) }.then(modifier)
             .padding(horizontal = 12.dp, vertical = 9.dp),
-    ) { Box(Modifier.graphicsLayer { alpha = if (lift.hides(chat.id)) 0f else 1f }) { ChatLine(chat, time, Modifier.flies(chat.id)) } }
+    ) {
+        Box(Modifier.graphicsLayer { alpha = if (lift.hides(chat.id)) 0f else 1f }) {
+            if (isTyping != null && draft != null) ChatLineContent(chat, time, Modifier.flies(chat.id), isTyping, draft)
+            else ChatLine(chat, time, Modifier.flies(chat.id))
+        }
+    }
 }
 
 /** What a line of the list says about a chat. */
 @Composable
 fun ChatLine(chat: Chat, time: String, orb: Modifier = Modifier) {
+    val app = LocalContext.current.glassenger
+    val typing by app.messenger.typing.collectAsStateWithLifecycle()
+    val drafts by app.drafts.state.collectAsStateWithLifecycle()
+    val draft = drafts["${app.accounts.seat.value.key}/${chat.id}"].orEmpty()
+    ChatLineContent(chat, time, orb, chat.id in typing, draft)
+}
+
+@Composable
+private fun ChatLineContent(chat: Chat, time: String, orb: Modifier, isTyping: Boolean, draft: String) {
     val palette = LocalPalette.current
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         LiveOrb(chat, 58.dp, rememberNow(), orb, ago = true)
-        Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(chat.title, Modifier.weight(1f, fill = false), if (chat.unread) Type.subheadStrong else Type.subhead, maxLines = 1)
+                Text(chat.title, Modifier.weight(1f, fill = false), if (chat.unread) Type.chatTitleUnread else Type.chatTitle, maxLines = 1)
                 if (chat.pinned) Icon(Icons.Pin, "pinned", size = 14.dp, color = palette.secondary)
                 if (chat.muted) Icon(Icons.Muted, "muted", size = 14.dp, color = palette.secondary)
             }
-            val typing by LocalContext.current.glassenger.messenger.typing.collectAsStateWithLifecycle()
-            val app = LocalContext.current.glassenger
-            val drafts by app.drafts.state.collectAsStateWithLifecycle()
-            val draft = drafts["${app.accounts.seat.value.key}/${chat.id}"].orEmpty()
-            if (chat.id in typing) Text("typing…", style = Type.footnoteStrong, color = palette.control, maxLines = 1)
+            if (isTyping) Text("typing…", style = Type.chatLineUnread, color = palette.control, maxLines = 1)
             else if (draft.isNotBlank() && !chat.unread) Row {
-                Text("Draft: ", style = Type.footnoteStrong, color = palette.control, maxLines = 1)
-                Text(draft.replace('\n', ' '), style = Type.footnote, color = palette.secondary, maxLines = 1)
+                Text("Draft: ", style = Type.chatLineUnread, color = palette.control, maxLines = 1)
+                Text(draft.replace('\n', ' '), style = Type.chatLine, color = palette.secondary, maxLines = 1)
             } else Text(
-                chat.line, style = if (chat.unread) Type.footnoteStrong else Type.footnote,
+                chat.line, style = if (chat.unread) Type.chatLineUnread else Type.chatLine,
                 color = if (chat.unread) palette.ink else palette.secondary, maxLines = 1,
             )
         }

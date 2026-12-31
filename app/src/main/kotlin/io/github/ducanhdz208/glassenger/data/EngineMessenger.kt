@@ -53,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -101,6 +102,9 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     /** For what may take a minute. These calls hold their thread, and sending and reading must never wait for a free one. */
     private val slow = Dispatchers.IO.limitedParallelism(6)
+    /** Low-concurrency local SQLite preloader so active UI taps always win locks. */
+    private val preload = Dispatchers.IO.limitedParallelism(2)
+    private val refreshJobs = ConcurrentHashMap<String, Job>()
     private val steady = Steady()
 
     @Volatile
@@ -140,6 +144,48 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         scope.launch(Dispatchers.IO) { shown.collect { engine.await().visible(it) } }
         scope.launch(Dispatchers.IO) { roomy.collect { engine.await().setRoomy(it) } }
         scope.launch(Dispatchers.IO) { telltale.collect { engine.await().setReceipts(it) } }
+        // Gently pre-warm messages & readers for top chats from local SQLite only (never network calls).
+        scope.launch(preload) {
+            chats.collectLatest { list ->
+                if (list.isNullOrEmpty() || loggedIn.value != true) return@collectLatest
+                delay(350)
+                val eng = engine.await()
+                for (chat in list.take(PRELOAD_CHATS)) {
+                    if (loggedIn.value != true) break
+                    val hasMessages = synchronized(messageCache) { chat.id in messageCache }
+                    if (!hasMessages) {
+                        val decoded = runCatching { json.decodeFromString<List<Message>>(eng.messages(chat.id, WHOLE.toLong())) }.getOrNull()
+                        if (decoded != null && loggedIn.value == true) synchronized(messageCache) { messageCache[chat.id] = decoded }
+                    }
+                    val hasReaders = synchronized(readerCache) { chat.id in readerCache }
+                    if (!hasReaders) {
+                        val decoded = runCatching { json.decodeFromString<List<Reader>>(eng.readers(chat.id)) }.getOrNull()
+                        if (decoded != null && loggedIn.value == true) synchronized(readerCache) { readerCache[chat.id] = decoded }
+                    }
+                    delay(10)
+                }
+            }
+        }
+        // Keep already-cached chats fresh when new messages arrive so reopening renders the latest message on frame 0.
+        scope.launch(preload) {
+            news.filter { it != CHATS }.collect { chat ->
+                if (loggedIn.value != true) return@collect
+                val cached = synchronized(messageCache) { chat in messageCache }
+                if (!cached) return@collect
+                refreshJobs.remove(chat)?.cancel()
+                refreshJobs[chat] = scope.launch(preload) {
+                    delay(120)
+                    if (loggedIn.value != true) return@launch
+                    val eng = engine.await()
+                    runCatching { json.decodeFromString<List<Message>>(eng.messages(chat, WHOLE.toLong())) }.getOrNull()?.let { list ->
+                        if (loggedIn.value == true) synchronized(messageCache) { messageCache[chat] = list }
+                    }
+                    runCatching { json.decodeFromString<List<Reader>>(eng.readers(chat)) }.getOrNull()?.let { list ->
+                        if (loggedIn.value == true) synchronized(readerCache) { readerCache[chat] = list }
+                    }
+                }
+            }
+        }
         // Coming back from a tunnel should not take a tap. And with another network the old connection is dead, but does not know it yet.
         context.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
@@ -266,16 +312,26 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         scope.launch(Dispatchers.IO) { runCatching { engine.await().recording(chat, on) } }
     }
 
-    private val messageCache = object : LinkedHashMap<String, List<Message>>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Message>>?) = size > 12
+    private val messageCache = object : LinkedHashMap<String, List<Message>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Message>>?) = size > CACHE_SIZE
     }
-    private val readerCache = object : LinkedHashMap<String, List<Reader>>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Reader>>?) = size > 12
+    private val readerCache = object : LinkedHashMap<String, List<Reader>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Reader>>?) = size > CACHE_SIZE
+    }
+    private val infoCache = object : LinkedHashMap<String, ChatInfo>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ChatInfo>?) = size > CACHE_SIZE
+    }
+    private val pinnedCache = object : LinkedHashMap<String, List<Message>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Message>>?) = size > CACHE_SIZE
     }
 
     override fun cachedMessages(chat: String): List<Message>? = synchronized(messageCache) { messageCache[chat] }
 
     override fun cachedReaders(chat: String): List<Reader> = synchronized(readerCache) { readerCache[chat].orEmpty() }
+
+    override fun cachedInfo(chat: String): ChatInfo? = synchronized(infoCache) { infoCache[chat] }
+
+    override fun cachedPinned(chat: String): List<Message>? = synchronized(pinnedCache) { pinnedCache[chat] }
 
     override fun messages(chat: String, limit: Int): Flow<List<Message>> =
         news.filter { it == chat }.onStart { emit(chat) }.conflate()
@@ -668,7 +724,9 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     override fun pinned(chat: String): Flow<List<Message>> =
         news.filter { it == chat }.onStart { emit(chat) }.conflate()
             .transform {
-                emit(runCatching { json.decodeFromString<List<Message>>(engine.await().pinned(chat)) }.getOrDefault(emptyList()))
+                val list = runCatching { json.decodeFromString<List<Message>>(engine.await().pinned(chat)) }.getOrDefault(emptyList())
+                if (loggedIn.value == true) synchronized(pinnedCache) { pinnedCache[chat] = list }
+                emit(list)
                 delay(200)
             }
             .distinctUntilChanged().flowOn(Dispatchers.IO)
@@ -708,7 +766,11 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
 
     override fun info(chat: String): Flow<ChatInfo> =
         news.filter { it == chat || it == CHATS }.onStart { emit(chat) }.conflate()
-            .map { json.decodeFromString<ChatInfo>(engine.await().info(chat)) }
+            .map {
+                json.decodeFromString<ChatInfo>(engine.await().info(chat)).also { loaded ->
+                    if (loggedIn.value == true) synchronized(infoCache) { infoCache[chat] = loaded }
+                }
+            }
             .distinctUntilChanged().flowOn(Dispatchers.IO)
 
     override fun noPicture(chat: String, why: String) {
@@ -732,11 +794,15 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
             ahead = null
             typistJobs.values.forEach { it.cancel() }
             typistJobs.clear()
+            refreshJobs.values.forEach { it.cancel() }
+            refreshJobs.clear()
             typing.value = emptySet()
             typists.value = emptyMap()
             progress.value = emptyMap()
             synchronized(messageCache) { messageCache.clear() }
             synchronized(readerCache) { readerCache.clear() }
+            synchronized(infoCache) { infoCache.clear() }
+            synchronized(pinnedCache) { pinnedCache.clear() }
         }
     }
 
@@ -760,6 +826,8 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
     private companion object {
         const val CHATS = ""
         const val WHOLE = 60 // a page of a chat
+        const val CACHE_SIZE = 60
+        const val PRELOAD_CHATS = 30
         const val TYPING_LASTS = 12_000L // as in presence.go
     }
 }

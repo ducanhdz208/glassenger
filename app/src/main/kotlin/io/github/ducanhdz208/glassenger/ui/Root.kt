@@ -29,6 +29,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -36,7 +37,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +57,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -90,9 +94,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Lets the orb that was tapped fly into the chat, and back. */
-class Flight(val stage: SharedTransitionScope, val chat: String?, val home: Boolean, val inChat: Boolean)
+@Immutable
+data class Flight(val stage: SharedTransitionScope, val chat: String?, val home: Boolean, val inChat: Boolean)
 
-val LocalFlight = staticCompositionLocalOf<Flight?> { null }
+val LocalFlight = compositionLocalOf<Flight?> { null }
 
 /** Opens the page that asks for the PIN. */
 val LocalUnlock = staticCompositionLocalOf<() -> Unit> { {} }
@@ -101,7 +106,7 @@ val LocalUnlock = staticCompositionLocalOf<() -> Unit> { {} }
 val LocalGallery = staticCompositionLocalOf<(Gallery) -> Unit> { {} }
 
 /** The key of the photo currently flying in [PhotoGalleryViewer], so its bubble hides cleanly while in flight. */
-val LocalOpenPhotoKey = staticCompositionLocalOf<String?> { null }
+val LocalOpenPhotoKey = compositionLocalOf<String?> { null }
 
 @Composable
 fun Modifier.flies(chat: String): Modifier {
@@ -250,11 +255,12 @@ private fun Pages(account: String) {
         ) {
             // The list gives way a little to the page that comes over it. Not a part of [pages]: there the value stayed where it was, and the list
             // aside for good, when somebody went back while the chat was still coming in.
-            val aside by animateFloatAsState(if (open != null) 1f else 0f, tween(if (open != null) SLIDE else HOME, easing = if (open != null) Sliding else FastOutSlowInEasing), label = "aside")
+            val asideState = animateFloatAsState(if (open != null) 1f else 0f, tween(if (open != null) SLIDE else HOME, easing = if (open != null) Sliding else FastOutSlowInEasing), label = "aside")
             // Keep Home mounted so returning from a chat is instant (zero recomposition), skipping GPU draw while fully covered.
             Box(
-                Modifier.fillMaxSize().graphicsLayer { translationX = -0.22f * size.width * aside }
+                Modifier.fillMaxSize().graphicsLayer { translationX = -0.22f * size.width * asideState.value }
                     .drawWithContent {
+                        val aside = asideState.value
                         if (!homeCovered || stage.isTransitionActive) drawContent()
                         if (aside > 0f && !homeCovered) drawRect(Color.Black, alpha = 0.16f * aside)
                     },
@@ -302,6 +308,7 @@ private fun Pages(account: String) {
         naming = naming,
         onSheet = { sheet = it },
         onNaming = { naming = it },
+        onReopen = { info = true },
         onLeave = { if (info) info = false else open = null },
         onOpenChat = { person ->
             met = person
@@ -342,6 +349,7 @@ private fun InfoOverlay(
     naming: Member?,
     onSheet: (InfoSheet?) -> Unit,
     onNaming: (Member?) -> Unit,
+    onReopen: () -> Unit,
     onLeave: () -> Unit,
     onOpenChat: (Chat) -> Unit,
     onUnlock: () -> Unit,
@@ -355,12 +363,15 @@ private fun InfoOverlay(
             if (!mounted) {
                 hero.large = null
                 mounted = true
+                withTimeoutOrNull(80L) { snapshotFlow { hero.large }.first { it != null } }
+                withFrameNanos { }
+            } else if (hero.large == null) {
+                withTimeoutOrNull(80L) { snapshotFlow { hero.large }.first { it != null } }
             }
-            withTimeoutOrNull(80L) { snapshotFlow { hero.large }.first { it != null } }
-            withFrameNanos { }
-            hero.progress.animateTo(1f, spring(0.88f, 360f, 0.001f))
+            hero.progress.animateTo(1f, spring(0.92f, 460f, 0.004f))
         } else if (mounted) {
-            hero.progress.animateTo(0f, spring(0.9f, 380f, 0.001f))
+            hero.progress.animateTo(0f, spring(0.92f, 480f, 0.004f))
+            hero.progress.snapTo(0f)
             mounted = false
             hero.large = null
         } else {
@@ -375,6 +386,17 @@ private fun InfoOverlay(
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = (hero.share * 1.5f).coerceAtMost(1f) }.then(if (sheets) Modifier.layerBackdrop(page) else Modifier)) {
                 InfoPage(kept, shown, onLeave, onSheet, onOpenChat, onNaming)
             }
+        }
+        if (!shown) {
+            Box(
+                Modifier.fillMaxSize().pointerInput(hero, onReopen) {
+                    detectTapGestures { pos ->
+                        val avatarHit = hero.currentRect()?.inflate(16.dp.toPx())?.contains(pos) == true
+                        val headerHit = hero.header?.inflate(8.dp.toPx())?.contains(pos) == true
+                        if (avatarHit || headerHit) onReopen()
+                    }
+                },
+            )
         }
         Travelling(hero, kept)
         val ground = LocalPalette.current.ground

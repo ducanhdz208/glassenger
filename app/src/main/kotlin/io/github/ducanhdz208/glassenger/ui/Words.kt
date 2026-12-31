@@ -7,10 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -48,7 +48,7 @@ import io.github.ducanhdz208.glassenger.ui.theme.theirBubble
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Goes to somebody who is named in a message, or null where that leads nowhere. */
-val LocalMention = staticCompositionLocalOf<((Mention) -> Unit)?> { null }
+val LocalMention = compositionLocalOf<((Mention) -> Unit)?> { null }
 
 private val underlined = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
 

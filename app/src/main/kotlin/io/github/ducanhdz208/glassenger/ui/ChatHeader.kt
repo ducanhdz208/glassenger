@@ -26,13 +26,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.backdrop.Backdrop
 import io.github.ducanhdz208.glassenger.call.CallButton
@@ -67,7 +71,13 @@ internal fun Header(chat: Chat, page: Backdrop, lower: Dp, calls: Boolean, onBac
         // A bubble is folded by a tap beside it, or with a step back.
         if (onBack != null) LiquidButton(onBack, page, Modifier.semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp) { Icon(Icons.Back, null) }
         Box(Modifier.weight(1f), if (onBack == null) Alignment.CenterStart else Alignment.Center) {
-            GlassBar(page, Modifier.heightIn(min = 52.dp).clickable(null, null, role = Role.Button, onClickLabel = "Chat info", onClick = onInfo)) {
+            val hero = LocalHero.current
+            GlassBar(
+                page,
+                Modifier.heightIn(min = 52.dp)
+                    .onGloballyPositioned { at -> hero?.header = Rect(at.positionInRoot(), at.size.toSize()) }
+                    .clickable(null, null, role = Role.Button, onClickLabel = "Chat info", onClick = onInfo),
+            ) {
                 val now = rememberNow()
                 val typing by context.glassenger.messenger.typing.collectAsStateWithLifecycle()
                 val typists by context.glassenger.messenger.typists.collectAsStateWithLifecycle()

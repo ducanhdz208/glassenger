@@ -110,7 +110,7 @@ fun ThemePicker(chat: Chat) {
         when (state) {
             READY -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 for (group in groups) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (groups.size > 1) Text(if (group[0].pictured) "With a picture" else "Colors and gradients", Modifier.padding(horizontal = 34.dp), Type.caption, palette.secondary)
+                    if (groups.size > 1) Text(if (group[0].pictured) "With a picture" else "Colors and gradients", Modifier.padding(horizontal = 34.dp), Type.footnote, palette.secondary)
                     LazyRow(Modifier.selectableGroup(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(group, { it.id }) { theme -> Tile(theme, theme.id == worn) { chosen = theme } }
                     }
@@ -119,7 +119,7 @@ fun ThemePicker(chat: Chat) {
             FAILED -> Card(Modifier.padding(horizontal = 16.dp)) {
                 Text(
                     "${problem ?: "That did not work"}. Tap to try again.",
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { tries++ }.heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 16.dp), Type.subhead, palette.secondary,
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { tries++ }.heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 16.dp), Type.message, palette.secondary,
                 )
             }
             else -> Waiting()
@@ -148,8 +148,8 @@ fun OwnLook(look: ChatLook, onBack: () -> Unit) = AnimatedVisibility(look.own, e
     }
     Card(Modifier.padding(horizontal = 16.dp).padding(top = 14.dp)) {
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onBack).heightIn(min = 54.dp).padding(horizontal = 18.dp, vertical = 12.dp), Arrangement.spacedBy(2.dp)) {
-            Text("Use the chat's theme", style = Type.subhead, color = LocalPalette.current.control)
-            Text("You see $what here.", style = Type.caption, color = LocalPalette.current.secondary)
+            Text("Use the chat's theme", style = Type.message, color = LocalPalette.current.control)
+            Text("You see $what here.", style = Type.footnote, color = LocalPalette.current.secondary)
         }
     }
 }
@@ -170,7 +170,7 @@ private fun Tile(theme: MessengerTheme, on: Boolean, tap: () -> Unit) {
     val ring by animateColorAsState(if (on) palette.ink else palette.rule, tween(220), label = "ring")
     Column(Modifier.width(76.dp).selectable(on, null, null, role = Role.RadioButton, onClick = tap), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
         SmallChat(theme, Modifier.size(76.dp, 107.dp).clip(shape).border(if (on) 2.5.dp else 1.dp, ring, shape), 13.dp)
-        Text(theme.name.ifEmpty { "Theme" }, style = if (on) Type.captionStrong else Type.caption, color = if (on) palette.ink else palette.secondary, align = TextAlign.Center, maxLines = 1)
+        Text(theme.name.ifEmpty { "Theme" }, style = if (on) Type.footnoteStrong else Type.footnote, color = if (on) palette.ink else palette.secondary, align = TextAlign.Center, maxLines = 1)
     }
 }
 

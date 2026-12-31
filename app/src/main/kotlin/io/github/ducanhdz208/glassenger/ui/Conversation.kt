@@ -234,8 +234,11 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
         freshAfter = if (chat.unread) chat.readTo else 0
     }
     val unreadAt = remember(messages, freshAfter) { if (freshAfter <= 0) null else messages?.let { Talk.firstUnread(it, Fresh(freshAfter, freshUpTo), cut = it.size >= limit) } }
-    var shown by remember(chat.id) { mutableStateOf(initialMessages?.let { Talk.lines(Talk.once(it), zone, today, unread = unreadAt).asReversed() }.orEmpty()) }
-    messages?.let { now -> shown = remember(now, today, unreadAt, Talk.hours12) { Talk.lines(Talk.once(now), zone, today, unread = unreadAt).asReversed() } }
+    val keptMessages = remember(chat.id) { arrayOf(initialMessages) }
+    val activeMessages = messages?.also { keptMessages[0] = it } ?: keptMessages[0]
+    val shown = remember(activeMessages, today, unreadAt, Talk.hours12) {
+        activeMessages?.let { Talk.lines(Talk.once(it), zone, today, unread = unreadAt).asReversed() }.orEmpty()
+    }
     // Avoid animating 20 bubbles in mid-transition when a chat first loads; only animate subsequent arrivals.
     var animateRows by remember(chat.id) { mutableStateOf(false) }
     LaunchedEffect(chat.id, messages != null) {
@@ -245,7 +248,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
         }
     }
     val readers by remember(chat.id) { messenger.readers(chat.id) }.collectAsStateWithLifecycle(remember(chat.id) { messenger.cachedReaders(chat.id) })
-    val info by remember(chat.id) { messenger.info(chat.id) }.collectAsState(ChatInfo())
+    val info by remember(chat.id) { messenger.info(chat.id) }.collectAsStateWithLifecycle(remember(chat.id) { messenger.cachedInfo(chat.id) ?: ChatInfo() })
     val typing by messenger.typing.collectAsStateWithLifecycle()
     val typists by messenger.typists.collectAsStateWithLifecycle()
     val isOtherTyping = chat.id in typing
@@ -254,7 +257,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
     val heads = remember(messages, readers) { Talk.heads(messages.orEmpty(), readers) }
     // How far the latest message has come, if it is an own one that nobody has read yet.
     val mark = remember(messages, readers) { messages?.lastOrNull { it.kind != Message.INFO }?.let { last -> Talk.mark(last, readers).takeIf { it == "sending" || it == "sent" || it == "delivered" }?.let { last.id to it } } }
-    val pins by remember(chat.id) { messenger.pinned(chat.id) }.collectAsState(emptyList())
+    val pins by remember(chat.id) { messenger.pinned(chat.id) }.collectAsStateWithLifecycle(remember(chat.id) { messenger.cachedPinned(chat.id).orEmpty() })
     var accepted by rememberSaveable(chat.id) { mutableStateOf(false) }
     val shut = Talk.shut(chat).takeUnless { accepted && (it == Shut.REQUEST || it == Shut.SPAM) }
     val mayWrite = shut == null
@@ -503,7 +506,12 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
     // asks once more, which also brings what was sent from another device meanwhile.
     val stage by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val looked = stage.isAtLeast(Lifecycle.State.RESUMED)
-    LaunchedEffect(latest?.id, chat.unread, looked) { if (looked) messenger.seen(chat.id) }
+    LaunchedEffect(latest?.id, chat.unread, looked) {
+        if (looked) {
+            delay(280)
+            messenger.seen(chat.id)
+        }
+    }
     ComeBack(list, latest?.id) { goal == null && lit == null }
     LaunchedEffect(latest?.id, isOtherTyping) {
         // Follows new words or typing bubble, unless somebody is reading further up.
@@ -522,6 +530,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
     LaunchedEffect(chat.id, link.history, link.state) {
         beginning = null
         var vain = 0
+        delay(320)
         // Goes on until the screen is full, and again whenever somebody scrolls close to the oldest line.
         snapshotFlow {
             val near = list.layoutInfo.let { it.totalItemsCount == 0 || (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 }
@@ -759,39 +768,43 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
                 }
             },
         )
-        ForwardSheet(chat.id, forwarding) { forwarding = null }
-        SelectSheet(selecting) { selecting = null }
-        ReactorsSheet(chat, reactionsOf?.let { asked -> messages?.firstOrNull { it.key == asked.key } ?: asked }, hearts, mayWrite) { reactionsOf = null }
-        InfoAbout(chat, aboutMessage?.let { asked -> messages?.firstOrNull { it.key == asked.key } ?: asked }, readers, zone, today) { aboutMessage = null }
+        DeferredSheet(forwarding != null) { show -> ForwardSheet(chat.id, forwarding.takeIf { show }) { forwarding = null } }
+        DeferredSheet(selecting != null) { show -> SelectSheet(selecting.takeIf { show }) { selecting = null } }
+        DeferredSheet(reactionsOf != null) { show -> ReactorsSheet(chat, reactionsOf.takeIf { show }?.let { asked -> messages?.firstOrNull { it.key == asked.key } ?: asked }, hearts, mayWrite) { reactionsOf = null } }
+        DeferredSheet(aboutMessage != null) { show -> InfoAbout(chat, aboutMessage.takeIf { show }?.let { asked -> messages?.firstOrNull { it.key == asked.key } ?: asked }, readers, zone, today) { aboutMessage = null } }
         val unpin: ((String) -> Unit)? = if (mayWrite) ({ id ->
             app.scope.launch(Dispatchers.Main) { messenger.pinMessage(chat.id, id, false)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
         }) else null
-        PinsSheet(allPins && pins.isNotEmpty(), pins, zone, today, { allPins = false }, { goal = it }, unpin)
-        PinnedDetailSheet(
-            chat, viewingPin, zone, today, { viewingPin = null },
-            onCopy = { msg ->
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", Talk.copied(msg)))) }
-                Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-            },
-            onUnpin = unpin,
-        )
-        PollSheets(chat, deed, messages.orEmpty()) { deed = null }
+        DeferredSheet(allPins && pins.isNotEmpty()) { show -> PinsSheet(show, pins, zone, today, { allPins = false }, { goal = it }, unpin) }
+        DeferredSheet(viewingPin != null) { show ->
+            PinnedDetailSheet(
+                chat, viewingPin.takeIf { show }, zone, today, { viewingPin = null },
+                onCopy = { msg ->
+                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Message", Talk.copied(msg)))) }
+                    Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                },
+                onUnpin = unpin,
+            )
+        }
+        DeferredSheet(deed != null) { show -> PollSheets(chat, deed.takeIf { show }, messages.orEmpty()) { deed = null } }
         fun give(one: Picked, how: suspend (String, Picked, String) -> String?) {
             val replyId = replying?.id.orEmpty()
             replying = null
             sentHere = true
             app.scope.launch(Dispatchers.Main) { how(chat.id, one, replyId)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
         }
-        StickerSheet(choosing, { choosing = false }, { give(it, stickerSender(context)) }, { give(it, messenger::sendGif) })
+        DeferredSheet(choosing) { show -> StickerSheet(show, { choosing = false }, { give(it, stickerSender(context)) }, { give(it, messenger::sendGif) }) }
         }
         ViewOnce(chat, lookingAt) { lookingAt = null }
-        CameraSheet(
-            open = cameraOpen,
-            onAdd = { uri -> if (pictures.size < MOST_PICTURES) pictures += uri },
-            onSendNow = { uri -> sentHere = true; sendPictures(app, chat.id, listOf(uri), "", replying?.id.orEmpty()); replying = null },
-            onClose = { cameraOpen = false },
-        )
+        DeferredSheet(cameraOpen) { show ->
+            CameraSheet(
+                open = show,
+                onAdd = { uri -> if (pictures.size < MOST_PICTURES) pictures += uri },
+                onSendNow = { uri -> sentHere = true; sendPictures(app, chat.id, listOf(uri), "", replying?.id.orEmpty()); replying = null },
+                onClose = { cameraOpen = false },
+            )
+        }
         // All emoji for a photo that is being written on. The sheet comes after the editor, so that a step back closes it first.
         var emojiFor by remember { mutableStateOf<((String) -> Unit)?>(null) }
         PhotoEditorOver(photoEditing, pictures) { add -> emojiFor = add }
@@ -801,6 +814,15 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
             EmojiSheet(up && emojiFor != null, { emojiFor = null }, "Emoji", "") { emojiFor?.invoke(it) }
         }
     } }
+}
+
+/** Mounts an overlay only while open or animating out, avoiding frame-0 composition cost when opening a chat. */
+@Composable
+private fun DeferredSheet(open: Boolean, content: @Composable (Boolean) -> Unit) {
+    if (!lingering(open)) return
+    var up by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { up = true }
+    content(up && open)
 }
 
 /** Pictures that are just being made ready. */

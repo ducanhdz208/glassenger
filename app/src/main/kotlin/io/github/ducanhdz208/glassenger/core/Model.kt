@@ -333,6 +333,9 @@ interface Messenger : Telling, Themes, Carrier, Manage, Groups, More, Further {
     suspend fun nickname(chat: String, person: String, name: String): String?
     fun info(chat: String): Flow<ChatInfo>
 
+    /** Last known chat info in memory, so reopening a chat renders immediately on frame 0. */
+    fun cachedInfo(chat: String): ChatInfo? = null
+
     /** The picture of a chat could not be loaded. */
     fun noPicture(chat: String, why: String)
     suspend fun logout()

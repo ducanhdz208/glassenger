@@ -76,6 +76,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -118,7 +119,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
     val look = lookOf(chat.id)
     val theme = themeOf(chat)
     val key = remember(chat.id) { app.looks.key(app.accounts.seat.value.key, chat.id) }
-    val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsStateWithLifecycle(ChatInfo())
+    val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsStateWithLifecycle(remember(chat.id) { app.messenger.cachedInfo(chat.id) ?: ChatInfo() })
     val showGallery = LocalGallery.current
     val gallery = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) app.scope.launch { app.looks.usePhoto(key, uri) } }
     val groupPicture = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> if (uri != null) changePicture(context, chat.id, uri) }
@@ -133,22 +134,23 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
         LazyColumn(
             Modifier.widthIn(max = 640.dp).fillMaxSize(),
             contentPadding = PaddingValues(top = topRoom() + 28.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 28.dp),
+            userScrollEnabled = shown,
         ) {
             item("who") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
                     val now = rememberNow()
                     LiveOrb(chat, LARGE_ORB, now, around = Modifier.heroPlace(large = true), crossfade = false)
-                    Text(chat.title, Modifier.padding(top = 12.dp).semantics { heading() }, Type.title2, align = TextAlign.Center, maxLines = 2)
+                    Text(chat.title, Modifier.padding(top = 12.dp).semantics { heading() }, InfoTitle, align = TextAlign.Center, maxLines = 2)
                     val below = when {
                         chat.group -> if (info.members.isEmpty()) "Group" else "${info.members.size} people"
                         info.name.isNotEmpty() && info.name != chat.title -> info.name
                         else -> ""
                     }
-                    Talk.active(chat.seen, now)?.let { Text(it, style = Type.subhead, color = palette.secondary) }
-                    if (below.isNotEmpty()) Text(below, style = Type.subhead, color = palette.secondary, align = TextAlign.Center)
+                    Talk.active(chat.seen, now)?.let { Text(it, style = Type.message, color = palette.secondary) }
+                    if (below.isNotEmpty()) Text(below, style = Type.message, color = palette.secondary, align = TextAlign.Center)
                     if (chat.encrypted) Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
-                        Icon(Icons.Lock, null, size = 11.dp, color = palette.secondary)
-                        Text("End-to-end encrypted", style = Type.caption, color = palette.secondary)
+                        Icon(Icons.Lock, null, size = 12.dp, color = palette.secondary)
+                        Text("End-to-end encrypted", style = Type.footnote, color = palette.secondary)
                     }
                     // All of them are as wide as each other, however many there are and however narrow the phone is.
                     Row(Modifier.widthIn(max = 460.dp).fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
@@ -179,10 +181,10 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
                     QuickEmojiRow(look.emoji.ifEmpty { theirs }) { emoji -> app.looks.change(key) { it.copy(emoji = if (emoji == theirs) "" else emoji) } }
                     if (look.emoji.isNotEmpty() && look.emoji != theirs) {
                         Rule()
-                        Action("Use Messenger's $theirs", Type.subhead) { app.looks.change(key) { it.copy(emoji = "") } }
+                        Action("Use Messenger's $theirs", Type.message) { app.looks.change(key) { it.copy(emoji = "") } }
                     }
                 }
-                Text("Only on this phone. Messenger keeps its own quick emoji for this chat.", Modifier.padding(horizontal = 34.dp).padding(top = 8.dp), Type.caption, palette.secondary)
+                Text("Only on this phone. Messenger keeps its own quick emoji for this chat.", Modifier.padding(horizontal = 34.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
             }
             if (!chat.group) item("nickname") {
                 val me by app.messenger.me.collectAsStateWithLifecycle()
@@ -211,13 +213,13 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
                     Person(member, Modifier.animateItem(fadeInSpec = tween(200), placementSpec = spring(0.86f, 420f), fadeOutSpec = tween(120))) { if (member.me && !rights.admins) onName(member) else onSheet(InfoSheet.Of(member, rights)) }
                 }
                 if (!everybody && info.members.size > FEW + 2) item("everybody") {
-                    Text("Show all ${info.members.size} people", Modifier.animateItem().fillMaxWidth().clickable(role = Role.Button) { everybody = true }.padding(horizontal = 74.dp, vertical = 14.dp), Type.subhead, palette.control)
+                    Text("Show all ${info.members.size} people", Modifier.animateItem().fillMaxWidth().clickable(role = Role.Button) { everybody = true }.padding(horizontal = 74.dp, vertical = 14.dp), Type.message, palette.control)
                 }
             }
             item("theme") {
                 Head("Theme")
                 ThemePicker(chat)
-                Text("Everybody in this chat sees its theme, in Messenger too.", Modifier.padding(horizontal = 34.dp).padding(top = 8.dp), Type.caption, palette.secondary)
+                Text("Everybody in this chat sees its theme, in Messenger too.", Modifier.padding(horizontal = 34.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
                 OwnLook(look) { app.looks.change(key) { it.copy(tint = null, scene = Scene.THEME) } }
             }
             item("colour") {
@@ -244,7 +246,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
                         }
                     }
                 }
-                Text("Your own color and background are only for you, on this phone.", Modifier.padding(horizontal = 34.dp).padding(top = 8.dp), Type.caption, palette.secondary)
+                Text("Your own color and background are only for you, on this phone.", Modifier.padding(horizontal = 34.dp).padding(top = 8.dp), Type.footnote, palette.secondary)
             }
             if (together.isNotEmpty()) {
                 item("together") { Head(if (together.size == 1) "1 group in common" else "${together.size} groups in common") }
@@ -259,7 +261,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
                             Alignment.CenterVertically,
                         ) {
                             Icon(if (chat.group) Icons.Leave else Icons.Block, null, size = 18.dp, color = palette.danger)
-                            Text(parting(chat), style = Type.subhead, color = palette.danger)
+                            Text(parting(chat), style = Type.message, color = palette.danger)
                         }
                     }
                 }
@@ -271,13 +273,16 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
     }
 }
 
+private val InfoTitle = Type.title2.copy(fontSize = 24.sp, lineHeight = 30.sp)
+private val InfoHead = Type.headline.copy(fontSize = 18.sp, lineHeight = 23.sp)
+
 @Composable
 private fun Nickname(name: String, value: String, tap: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = tap).heightIn(min = 50.dp).padding(horizontal = 18.dp, vertical = 8.dp),
     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
 ) {
-    Text(name, Modifier.weight(1f), Type.subhead, maxLines = 2)
-    Text(value.ifEmpty { "Set" }, Modifier.widthIn(max = 160.dp), Type.subhead, LocalPalette.current.control, maxLines = 1)
+    Text(name, Modifier.weight(1f), Type.message, maxLines = 2)
+    Text(value.ifEmpty { "Set" }, Modifier.widthIn(max = 160.dp), Type.message, LocalPalette.current.control, maxLines = 1)
 }
 
 @Composable
@@ -285,8 +290,8 @@ private fun Way(icon: ImageVector, name: String, value: String = "", tap: () -> 
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = tap).heightIn(min = 50.dp).padding(horizontal = 18.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
 ) {
     Icon(icon, null, size = 18.dp, color = LocalPalette.current.control)
-    Text(name, Modifier.weight(1f), Type.subhead, maxLines = 1)
-    if (value.isNotEmpty()) Text(value, style = Type.subhead, color = LocalPalette.current.control, maxLines = 1) else Icon(Icons.Forward, null, size = 13.dp, color = LocalPalette.current.faint)
+    Text(name, Modifier.weight(1f), Type.message, maxLines = 1)
+    if (value.isNotEmpty()) Text(value, style = Type.message, color = LocalPalette.current.control, maxLines = 1) else Icon(Icons.Forward, null, size = 13.dp, color = LocalPalette.current.faint)
 }
 
 /** So many people of a large group stand on the page, or the rest of it would be far away. */
@@ -294,7 +299,7 @@ private const val FEW = 6
 
 /** Stands in line with the words on the cards. */
 @Composable
-private fun Head(title: String) = Text(title, Modifier.padding(start = 34.dp, end = 20.dp, top = 26.dp, bottom = 8.dp).semantics { heading() }, Type.headline)
+private fun Head(title: String) = Text(title, Modifier.padding(start = 34.dp, end = 20.dp, top = 26.dp, bottom = 8.dp).semantics { heading() }, InfoHead)
 
 @Composable
 private fun RowScope.Deed(icon: ImageVector, name: String, on: Boolean = false, tap: () -> Unit) {
@@ -304,7 +309,7 @@ private fun RowScope.Deed(icon: ImageVector, name: String, on: Boolean = false, 
         Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally,
     ) {
         Icon(icon, null, size = 20.dp, color = if (on) palette.ground else palette.ink)
-        Text(name, style = Type.captionStrong, color = if (on) palette.ground else palette.ink, maxLines = 1)
+        Text(name, style = Type.footnoteStrong, color = if (on) palette.ground else palette.ink, maxLines = 1)
     }
 }
 
@@ -333,7 +338,7 @@ private fun Preview(look: ChatLook, dress: Dress, name: String, on: Boolean, tap
                 }
             }
         }
-        Text(name, style = if (on) Type.captionStrong else Type.caption, color = if (on) palette.ink else palette.secondary)
+        Text(name, style = if (on) Type.footnoteStrong else Type.footnote, color = if (on) palette.ink else palette.secondary)
     }
 }
 
@@ -342,8 +347,8 @@ private fun Preview(look: ChatLook, dress: Dress, name: String, on: Boolean, tap
 private fun Fact(name: String, what: String, tap: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Change", onClick = tap).heightIn(min = 50.dp).padding(horizontal = 18.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
 ) {
-    Text(name, style = Type.subhead)
-    Text(what, Modifier.weight(1f), Type.subhead, LocalPalette.current.control, align = TextAlign.End, maxLines = 1)
+    Text(name, style = Type.message)
+    Text(what, Modifier.weight(1f), Type.message, LocalPalette.current.control, align = TextAlign.End, maxLines = 1)
 }
 
 @Composable
@@ -352,7 +357,7 @@ private fun AddPeople(tap: () -> Unit) = Row(
 ) {
     val palette = LocalPalette.current
     Box(Modifier.size(40.dp).clip(CircleShape).background(palette.fill), Alignment.Center) { Icon(Icons.AddPerson, null, size = 21.dp, color = palette.control) }
-    Text("Add people", style = Type.subhead, color = palette.control)
+    Text("Add people", style = Type.message, color = palette.control)
 }
 
 @Composable
@@ -365,9 +370,9 @@ private fun Person(member: Member, modifier: Modifier, tap: () -> Unit) {
     ) {
         Orb(remember(member) { Chat(member.id, name, member.picture) }, 40.dp)
         Column(Modifier.weight(1f)) {
-            Text(if (member.me) "$name (you)" else name, style = Type.subhead, maxLines = 1)
+            Text(if (member.me) "$name (you)" else name, style = Type.message, maxLines = 1)
             if (member.nick.isNotEmpty() && member.name.isNotEmpty() && member.nick != member.name) {
-                Text(member.name, style = Type.caption, color = palette.secondary, maxLines = 1)
+                Text(member.name, style = Type.footnote, color = palette.secondary, maxLines = 1)
             }
         }
         AnimatedVisibility(member.admin, enter = fadeIn() + scaleIn(spring(0.6f, 700f), 0.5f), exit = fadeOut() + scaleOut(targetScale = 0.5f)) { AdminMark() }

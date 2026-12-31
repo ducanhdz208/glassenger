@@ -7,6 +7,7 @@ import io.github.ducanhdz208.glassenger.call.HeadStart
 import coil3.SingletonImageLoader
 import coil3.ImageLoader
 import coil3.gif.AnimatedImageDecoder
+import coil3.memory.MemoryCache
 import java.time.ZoneId
 import java.time.Instant
 import android.widget.Toast
@@ -317,7 +318,12 @@ class GlassengerApp : Application() {
             SingletonImageLoader.setSafe { ImageLoader.Builder(it).diskCache(null).build() }
             return
         }
-        SingletonImageLoader.setSafe { ImageLoader.Builder(it).components { add(AnimatedImageDecoder.Factory()) }.build() }
+        SingletonImageLoader.setSafe {
+            ImageLoader.Builder(it)
+                .memoryCache { MemoryCache.Builder().maxSizePercent(it, 0.30).build() }
+                .components { add(AnimatedImageDecoder.Factory()) }
+                .build()
+        }
         ringer.follow()
         registerActivityLifecycleCallbacks(visitors)
         ActivityCompat.setPermissionCompatDelegate(lock)

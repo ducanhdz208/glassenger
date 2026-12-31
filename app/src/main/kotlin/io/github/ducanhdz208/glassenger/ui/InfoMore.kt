@@ -358,7 +358,7 @@ internal fun GroupRow(group: Chat, tap: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = tap).heightIn(min = 54.dp).padding(horizontal = 20.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
 ) {
     Orb(group, 40.dp)
-    Text(group.title, Modifier.weight(1f), Type.subhead, maxLines = 1)
+    Text(group.title, Modifier.weight(1f), Type.message, maxLines = 1)
     Icon(Icons.Forward, null, size = 13.dp, color = LocalPalette.current.faint)
 }
 

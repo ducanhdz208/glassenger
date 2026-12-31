@@ -79,6 +79,9 @@ interface More {
 
     /** The pinned messages of a chat, the one that was pinned last first. */
     fun pinned(chat: String): Flow<List<Message>>
+
+    /** Last known pinned messages in memory, so reopening a chat avoids layout jump on frame 0. */
+    fun cachedPinned(chat: String): List<Message>? = null
     suspend fun pinMessage(chat: String, message: String, on: Boolean): String?
 
     /** After how many seconds messages disappear in an encrypted chat of two, 0 for never. The other one is told. */
