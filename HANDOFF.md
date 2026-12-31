@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 1.11.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 1.11.1 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -79,7 +79,7 @@ repository. Without this key no installed Orbit can be updated, so keep a backup
 - **A kind of message carries the name** (`kindOther`) and stands in the database, so `tidyOnce` renames it there once.
 - **Chat info** is set smaller (`Type.subhead` for its rows, `LARGE_ORB` 96 dp). Its photos are gone, also from `Info` in the engine, which read up to 90 of them each time a chat was opened.
 - **Restricting somebody** is not offered: no request for it is known. `asideRestricted` only shows who was restricted in Messenger.
-- **Icon**: the bubble is glass on the colours that were in it before (`icon_front.xml`, `icon_ground.xml`).
+- **Icon** (1.11.1): on white again, in the colours it always had; the bubble is glass, with light along its rim and around the bolt and a soft glow of thin strokes (`icon_front.xml`). The one of 1.11.0, clear glass on violet, was not liked.
 
 ## New in 1.10.1
 
