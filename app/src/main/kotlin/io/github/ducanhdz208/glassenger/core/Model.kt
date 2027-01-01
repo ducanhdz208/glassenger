@@ -48,11 +48,13 @@ data class Chat(
     /** Its calls don't ring, though its messages may. And being named there is not told while the chat is muted. */
     val callsMuted: Boolean = false,
     val namesMuted: Boolean = false,
+    /** For short: the nickname or the first name of the other one, empty if neither is known. */
+    val called: String = "",
 ) {
     val title: String get() = name.ifBlank { "Somebody" }
 
     /** What stands below an orb: the first name of a person, the whole name of a group. */
-    val short: String get() = if (group) title else title.substringBefore(' ')
+    val short: String get() = if (group) title else called.ifEmpty { Talk.first(title) }
 
     /** What the list shows below the name. */
     val line: String get() = when {
@@ -118,6 +120,8 @@ data class Message(
     val mentions: List<Mention> = emptyList(),
     /** A picture or video that may be looked at one time: [ONCE_NEW] or [ONCE_SEEN], 0 for all others. Its kind is that of what it is. */
     val once: Int = 0,
+    /** The sender for short, as [Chat.called]. */
+    val called: String = "",
 ) {
     val key: String get() = tag.ifEmpty { id }
 
@@ -224,7 +228,7 @@ data class Mention(val id: String, val name: String, val everyone: Boolean = fal
 /** Who is currently typing in a chat, or [recording] a voice message. */
 @Immutable
 @Serializable
-data class Typist(val id: String = "", val name: String = "", val picture: String = "", val recording: Boolean = false)
+data class Typist(val id: String = "", val name: String = "", val picture: String = "", val recording: Boolean = false, val called: String = "")
 
 @Immutable
 @Serializable

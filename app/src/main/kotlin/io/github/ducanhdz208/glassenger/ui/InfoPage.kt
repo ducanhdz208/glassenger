@@ -142,7 +142,7 @@ fun InfoPage(chat: Chat, shown: Boolean, onClose: () -> Unit, onSheet: (InfoShee
                     LiveOrb(chat, LARGE_ORB, now, around = Modifier.heroPlace(large = true), crossfade = false)
                     Text(chat.title, Modifier.padding(top = 12.dp).semantics { heading() }, InfoTitle, align = TextAlign.Center, maxLines = 2)
                     val below = when {
-                        chat.group -> if (info.members.isEmpty()) "Group" else "${info.members.size} people"
+                        chat.group -> if (info.members.isEmpty()) "Group" else if (info.members.size == 1) "1 person" else "${info.members.size} people"
                         info.name.isNotEmpty() && info.name != chat.title -> info.name
                         else -> ""
                     }

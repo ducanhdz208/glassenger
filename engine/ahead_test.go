@@ -198,7 +198,7 @@ func TestOnlyWhatHasAFileIsUploaded(t *testing.T) {
 func TestPicturesAndWordsHaveQueuesOfTheirOwn(t *testing.T) {
 	e := open(t)
 	_, done := e.inTurn(-tuan, carryTakes) // a picture that takes long
-	wait, texted := e.inTurn(tuan, turnTakes)
+	wait, texted := e.inTurn(tuan, sendWithin)
 	ready := make(chan struct{})
 	go func() { wait(); close(ready) }()
 	select {

@@ -183,6 +183,8 @@ class ViewerDeeds(
     val react: (Message, String) -> Unit,
     val reply: (Message) -> Unit,
     val forward: (Message) -> Unit,
+    /** Whether anything can be said in the chat. */
+    val open: () -> Boolean,
 )
 
 @Immutable
@@ -555,8 +557,8 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
                         }
                     }
                     Row(Modifier.widthIn(max = 440.dp).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        if (may) Chrome({ close(); deeds.reply(message) }, photo, "Reply", chrome) { Icon(Icons.Reply, null, size = SIGN, color = Color.White) }
-                        if (may) Chrome({ touches++; choosing = !choosing }, photo, "React", chrome) {
+                        if (may && deeds.open()) Chrome({ close(); deeds.reply(message) }, photo, "Reply", chrome) { Icon(Icons.Reply, null, size = SIGN, color = Color.White) }
+                        if (may && deeds.open()) Chrome({ touches++; choosing = !choosing }, photo, "React", chrome) {
                             if (mine.isEmpty()) Icon(Icons.Smile, null, size = SIGN, color = Color.White) else {
                                 // As large as the signs beside it whatever size letters have, and with the room it asks for, or it would end as three dots.
                                 val (high, line) = with(LocalDensity.current) { 21.dp.toSp() to 25.dp.toSp() }

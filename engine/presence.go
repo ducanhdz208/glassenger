@@ -96,6 +96,7 @@ func (e *Engine) notePresence(news *table.LSTable) {
 type Typist struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
+	Called    string `json:"called,omitempty"` // as Chat.Called
 	Picture   string `json:"picture"`
 	Recording bool   `json:"recording,omitempty"` // speaking a voice message, which only encrypted chats tell
 }
@@ -195,9 +196,9 @@ func (e *Engine) TypingWho(chat string) string {
 	for _, person := range people {
 		one := Typist{ID: strconv.FormatInt(person, 10), Recording: writing[person].recording}
 		_ = e.store.db.QueryRow(`
-			SELECT coalesce(nullif(m.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, '')
+			SELECT coalesce(nullif(m.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(nullif(m.nick, ''), p.first, ''), coalesce(p.picture, '')
 			FROM glassenger_people p LEFT JOIN glassenger_members m ON m.chat = ? AND m.person = p.id
-			WHERE p.id = ?`, id, person).Scan(&one.Name, &one.Picture)
+			WHERE p.id = ?`, id, person).Scan(&one.Name, &one.Called, &one.Picture)
 		list = append(list, one)
 	}
 	return toJSON(list)

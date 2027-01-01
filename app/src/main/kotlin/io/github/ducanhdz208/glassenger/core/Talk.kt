@@ -54,7 +54,10 @@ object Talk {
      * encrypted chat what is from before it was encrypted can't be.
      */
     fun pinnable(message: Message, encrypted: Boolean): Boolean =
-        message.state == Message.SENT && message.kind != Message.UNSENT && message.kind != Message.INFO && !message.id.startsWith(CALLED) && !(encrypted && message.id.startsWith("mid."))
+        answerable(message) && message.kind != Message.INFO && !(encrypted && message.id.startsWith("mid."))
+
+    /** Whether one can react to [message], answer it or take it back: nobody else has the phone's own line about a call. */
+    fun answerable(message: Message): Boolean = message.state == Message.SENT && message.kind != Message.UNSENT && !message.id.startsWith(CALLED)
 
     /** Who has seen [message], as far as it is known: the others, without whoever wrote it. */
     fun readBy(message: Message, readers: List<Reader>): List<Reader> =
@@ -131,9 +134,23 @@ object Talk {
         return if (twice.isEmpty()) messages else messages.filterNot { it.id in twice }
     }
 
+    /** What a person called [name] is called for short. Vietnamese names may begin with that of the family: "Lê Văn An" is An, and so is "An Lê". */
+    fun first(name: String): String {
+        val words = name.trim().split(' ').filter { it.isNotEmpty() }
+        val front = words.firstOrNull() ?: return ""
+        val family = plain(front)
+        val turned = words.size > 1 && plain(words.last()) !in FAMILIES && (family in FAMILIES || words.size > 2 && family in BOTH)
+        return if (turned) words.last() else front
+    }
+
+    private val FAMILIES = setOf("nguyen", "tran", "le", "pham", "phan", "dang", "bui", "do", "ngo", "truong", "huynh", "vo", "dinh", "doan", "trinh", "luong")
+
+    /** These are names of families and of people. */
+    private val BOTH = setOf("hoang", "vu", "duong", "ly", "ho", "mai", "dao", "ha", "cao", "chu", "lam", "ta", "to")
+
     /** Who answered whom, as Messenger says it. [other] is the name of the chat, for the one it is with. */
     fun replied(message: Message, other: String): String {
-        val who = if (message.mine) "You" else message.sender.substringBefore(' ').ifEmpty { other }
+        val who = if (message.mine) "You" else message.called.ifEmpty { first(message.sender) }.ifEmpty { other }
         val whom = message.replySender
         val self = whom.equals("you", true) || whom.equals("yourself", true)
         return when {
@@ -254,7 +271,8 @@ object Talk {
         return when (ChronoUnit.DAYS.between(at.toLocalDate(), today)) {
             0L -> clock(ts, zone)
             in 1L..6L -> at.format(DateTimeFormatter.ofPattern("EEE", locale))
-            else -> at.format(DateTimeFormatter.ofPattern("d MMM", locale))
+            in 7L..300L -> at.format(DateTimeFormatter.ofPattern("d MMM", locale))
+            else -> at.format(DateTimeFormatter.ofPattern("d MMM yyyy", locale)) // or it could be the one of this year
         }
     }
 
@@ -268,7 +286,7 @@ object Talk {
         val first = who.firstOrNull() ?: return null
         val speaks = who.all { it.recording }
         if (!group) return if (speaks) "recording a voice message…" else "typing…"
-        val names = who.map { it.name.substringBefore(' ').ifEmpty { "Somebody" } }
+        val names = who.map { it.called.ifEmpty { first(it.name) }.ifEmpty { "Somebody" } }
         return when {
             who.size == 1 && first.name.isEmpty() -> if (speaks) "recording a voice message…" else "typing…"
             who.size == 1 -> if (speaks) "${names[0]} is recording a voice message…" else "${names[0]} is typing…"

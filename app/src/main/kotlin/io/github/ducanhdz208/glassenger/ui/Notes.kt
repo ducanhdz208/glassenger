@@ -235,7 +235,8 @@ fun NotePages(page: NotePage?, chats: List<Chat>, onShow: (NotePage?) -> Unit, o
 /** A sheet above everything, with the rest in the dark. */
 @Composable
 fun SheetOver(shown: Boolean, onClose: () -> Unit, back: Boolean = true, behind: Backdrop? = LocalUnder.current, stretches: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    if (back) BackHandler(shown, onClose)
+    // Made anew each time it opens: the page below may have been there later, and the latest one gets the step back.
+    if (back && shown) BackHandler(onBack = onClose)
     AnimatedVisibility(shown, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (behind == null) 0.5f else 0.38f)).clickable(null, null, onClickLabel = "Close", onClick = onClose))
     }

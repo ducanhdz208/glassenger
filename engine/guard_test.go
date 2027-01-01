@@ -559,8 +559,7 @@ func TestOnlyGlassengerReadsTheDatabase(t *testing.T) {
 		_ = os.Chmod(file, 0o644)
 	}
 	again := start()
-	defer again.store.shut()
-	defer e.store.shut()
+	defer shutAll(e, again)
 	check("from before")
 	if again.store.note("kept") != "yes" {
 		t.Error("what was there is gone")

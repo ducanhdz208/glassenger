@@ -1,6 +1,7 @@
 package io.github.ducanhdz208.glassenger.ui
 
 import android.net.Uri
+import io.github.ducanhdz208.glassenger.core.Talk
 import kotlinx.coroutines.Job
 import io.github.ducanhdz208.glassenger.ui.parts.Chips
 import io.github.ducanhdz208.glassenger.share.hold
@@ -209,7 +210,7 @@ private fun Sharing(shared: Incoming, shown: Boolean) {
             Text("Send to", Modifier.weight(1f).semantics { heading() }, Type.headline, align = TextAlign.Center)
             Spacer(Modifier.width(44.dp)) // so that the title stands in the middle
         }
-        if (accounts.size > 1) Chips(accounts.map { it.key }, account, { key -> accounts.firstOrNull { it.key == key }?.me?.name?.substringBefore(' ')?.ifBlank { null } ?: "Account" }, Modifier.padding(bottom = 4.dp)) {
+        if (accounts.size > 1) Chips(accounts.map { it.key }, account, { key -> accounts.firstOrNull { it.key == key }?.me?.name?.let(Talk::first)?.ifBlank { null } ?: "Account" }, Modifier.padding(bottom = 4.dp)) {
             // The chats of one account mean nothing in another.
             if (it != account && copying == null) {
                 other = it

@@ -302,3 +302,30 @@ func TestPeopleOf020AreAskedForOnceMore(t *testing.T) {
 	}
 	e.store.shut()
 }
+
+func TestPagesThatBringNothingNewAreNotTheEnd(t *testing.T) {
+	for _, c := range []struct{ asked, newOn, endOn int }{{3, 3, 9}, {2, 9, 2}, {5, 9, 9}} {
+		asked := 0
+		more, err := untilNew(func() (bool, error) { asked++; return asked < c.endOn, nil }, func() int {
+			if asked >= c.newOn {
+				return 41
+			}
+			return 40
+		})
+		if err != nil || asked != c.asked || more != (c.asked < c.endOn) {
+			t.Error(c, asked, more, err)
+		}
+	}
+	if _, err := untilNew(func() (bool, error) { return false, errRefusedOne }, func() int { return 0 }); err != errRefusedOne {
+		t.Error(err)
+	}
+}
+
+func TestAllPartsOfAMessageDisappear(t *testing.T) {
+	m := message{ID: "1", more: []message{{}, {}}, marks: marks{Lasting: 60, Expires: 5}}
+	for _, part := range m.parts() {
+		if part.Lasting != 60 || part.Expires != 5 {
+			t.Errorf("%+v", part)
+		}
+	}
+}

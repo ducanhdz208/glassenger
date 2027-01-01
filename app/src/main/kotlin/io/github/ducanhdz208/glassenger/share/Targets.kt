@@ -1,6 +1,7 @@
 package io.github.ducanhdz208.glassenger.share
 
 import android.content.Intent
+import io.github.ducanhdz208.glassenger.core.Talk
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,7 +45,7 @@ suspend fun followTargets(app: GlassengerApp) {
         .flatMapLatest { accounts ->
             val each = accounts.map { account ->
                 val messenger = app.accounts.messenger(account.key)
-                val owner = if (accounts.size > 1) account.me.name.substringBefore(' ') else ""
+                val owner = if (accounts.size > 1) Talk.first(account.me.name) else ""
                 combine(messenger.loggedIn, messenger.chats) { loggedIn, chats -> if (loggedIn == true) chats?.let { closest(account.key, owner, it) }.orEmpty() else emptyList() }
             }
             if (each.isEmpty()) emptyFlow() else combine(each) { Sharing.turns(it.toList(), MOST) }

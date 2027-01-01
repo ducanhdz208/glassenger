@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.glassenger.ui
 
+import io.github.ducanhdz208.glassenger.core.Talk
 import io.github.ducanhdz208.glassenger.ui.parts.Icon
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
@@ -171,7 +172,7 @@ fun InfoSheets(chat: Chat, shown: Boolean, sheet: InfoSheet?, onShow: (InfoSheet
 internal fun parting(chat: Chat): String = if (chat.group) "Leave group" else if (chat.blocked) "Unblock ${chat.short}" else "Block ${chat.short}"
 
 /** What somebody goes by in the group, as short as in a chat. */
-private val Member.called: String get() = nick.ifEmpty { name.substringBefore(' ') }.ifEmpty { "Somebody" }
+private val Member.called: String get() = nick.ifEmpty { Talk.first(name) }.ifEmpty { "Somebody" }
 
 /** Works on while the person goes on, and tells what went wrong, or [done]. */
 private fun GlassengerApp.tell(done: String?, then: () -> Unit = {}, work: suspend (Messenger) -> String?) {

@@ -73,6 +73,7 @@ class ChatPageTest {
         assertEquals("Linh and Mai are typing…", Talk.typing(listOf(linh, mai.copy(recording = true)), group = true))
         assertEquals("Linh and 2 others are typing…", Talk.typing(listOf(linh, mai, kien), group = true))
         assertEquals("typing…", Talk.typing(listOf(Typist()), group = true))
+        assertEquals("Big Boss is typing…", Talk.typing(listOf(Typist("4", "Big Boss", called = "Big Boss")), group = true))
     }
 
     @Test
@@ -84,6 +85,7 @@ class ChatPageTest {
         assertEquals(false, Talk.pinnable(message("1", state = Message.FAILED), encrypted = false))
         assertEquals(false, Talk.pinnable(message("call:1", kind = Message.CALL), encrypted = true))
         assertEquals(false, Talk.pinnable(message("1", kind = Message.UNSENT), encrypted = false))
+        assertEquals(listOf(true, true, false, false, false), listOf(message("mid.1"), message("7301", kind = Message.CALL), message("call:1", kind = Message.CALL), message("call:failed/1", kind = Message.CALL), message("1", state = Message.SENDING)).map(Talk::answerable))
     }
 
     @Test

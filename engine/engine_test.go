@@ -41,16 +41,23 @@ func open(t *testing.T) *Engine {
 		t.Fatal(err)
 	}
 	e.store.self.Store(me)
-	t.Cleanup(func() {
+	t.Cleanup(func() { shutAll(e) })
+	return e
+}
+
+// shutAll waits: something in the background may still be reading, and the folder is about to go.
+func shutAll(all ...*Engine) {
+	for _, e := range all {
 		e.store.shut()
-		for range 1000 { // something in the background may still be reading, and the folder is about to go
+	}
+	for _, e := range all {
+		for range 1000 {
 			if e.store.db.Stats().OpenConnections+e.store.sure.Stats().OpenConnections == 0 {
-				return
+				break
 			}
 			time.Sleep(time.Millisecond)
 		}
-	})
-	return e
+	}
 }
 
 func chats(t *testing.T, e *Engine) (list []Chat) {

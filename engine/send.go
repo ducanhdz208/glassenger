@@ -66,7 +66,7 @@ func (e *Engine) say(chat, text, replyToID, mentionsJSON string, beside marks) e
 	if refused != nil {
 		return refused
 	}
-	wait, done := e.inTurn(id, turnTakes)
+	wait, done := e.inTurn(id, sendWithin)
 	go e.guard("sending", func() {
 		defer done()
 		wait()
@@ -145,10 +145,7 @@ func (e *Engine) meet(id int64) {
 	e.take(news)
 }
 
-const (
-	turnTakes = 12 * time.Second // for the text before
-	answerIn  = 10 * time.Second // an encrypted message that nobody confirms for so long went into a dead line
-)
+const answerIn = 10 * time.Second // an encrypted message that nobody confirms for so long went into a dead line
 
 var sendWithin = time.Minute // a text, with the time that a phone needs to find its network again
 
@@ -400,13 +397,18 @@ func (e *Engine) Older(chat string) error {
 	ctx, cancel := context.WithTimeout(e.log.WithContext(context.Background()), 30*time.Second)
 	defer cancel()
 	thread := id
+	count := `SELECT count(*) FROM glassenger_messages WHERE chat = ?`
 	if kind.IsWhatsApp() {
-		more, err := e.olderSecret(ctx, client, id, kind, 40)
-		if err != nil || more {
+		// Before the chat was encrypted, the same people had a normal one.
+		_ = e.store.db.QueryRow(`SELECT open_id FROM glassenger_chats WHERE id = ?`, id).Scan(&thread)
+		more, err := untilNew(func() (bool, error) { return e.olderSecret(ctx, client, id, kind, 40) }, func() (all int) {
+			_ = e.store.db.QueryRow(count, id).Scan(&all)
+			return
+		})
+		if err != nil && (thread == 0 || !errors.Is(err, errRefusedOne)) || more {
 			return err
 		}
-		// Before the chat was encrypted, the same people had a normal one.
-		if _ = e.store.db.QueryRow(`SELECT open_id FROM glassenger_chats WHERE id = ?`, id).Scan(&thread); thread == 0 {
+		if thread == 0 {
 			return errors.New(Beginning)
 		}
 	}
@@ -429,7 +431,6 @@ func (e *Engine) Older(chat string) error {
 		return errors.New(plain(err))
 	}
 	var before, after int
-	count := `SELECT count(*) FROM glassenger_messages WHERE chat = ?`
 	_ = e.store.db.QueryRow(count, id).Scan(&before)
 	e.take(news)
 	for _, page := range news.LSInsertNewMessageRange {
@@ -440,6 +441,18 @@ func (e *Engine) Older(chat string) error {
 		}
 	}
 	return nil
+}
+
+// untilNew asks for the next page until one has brought something. The backup is read from now on backwards, so that its first pages may only
+// hold what has arrived here already, and whoever scrolls up would believe that this was all.
+func untilNew(page func() (bool, error), stored func() int) (more bool, err error) {
+	had := stored()
+	for range 5 {
+		if more, err = page(); err != nil || !more || stored() > had {
+			break
+		}
+	}
+	return more, err
 }
 
 // More asks for the next page of the chat list.

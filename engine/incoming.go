@@ -55,7 +55,7 @@ func (m message) parts() []message {
 		part.Chat, part.Sender, part.Past = m.Chat, m.Sender, m.Past
 		part.ID = fmt.Sprintf("%s#%0*d", m.ID, width, i+1)
 		part.TS += m.TS
-		part.Forwarded, part.Expires = m.Forwarded, m.Expires
+		part.Forwarded, part.Expires, part.Lasting = m.Forwarded, m.Expires, m.Lasting
 		rows[i] = part
 	}
 	return rows

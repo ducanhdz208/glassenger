@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.glassenger.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -211,14 +212,14 @@ private fun MessageMenuBody(
     val settings by app.settings.state.collectAsStateWithLifecycle()
     BackHandler(visible, onClose)
     val under = LocalUnder.current
-    val canReact = mayWrite && kept.state == Message.SENT && kept.kind != Message.UNSENT
+    val canReact = mayWrite && Talk.answerable(kept)
     val canCopy = kept.once == 0 && Talk.copied(kept).isNotBlank()
     val canSelect = kept.once == 0 && kept.words.isNotBlank() && kept.kind != Message.UNSENT && kept.kind !in CARDS
     // What may be looked at once can't be copied, saved or passed on.
     val media = kept.once == 0 && kept.kind in listOf(Message.PHOTO, Message.GIF, Message.VIDEO, Message.VOICE, Message.FILE, Message.STICKER)
     val canForward = kept.once == 0 && kept.state == Message.SENT && (media || kept.kind in listOf(Message.TEXT, Message.LINK, Message.PLACE, Message.CONTACT)) && (media || kept.text.isNotBlank() || kept.link.isNotEmpty())
     val canEdit = mayWrite && kept.mayEdit(remember(kept.key, visible) { System.currentTimeMillis() })
-    val canUnsend = mayWrite && kept.mine && kept.state == Message.SENT && kept.kind != Message.UNSENT
+    val canUnsend = mayWrite && kept.mine && Talk.answerable(kept)
     val chosen = kept.reactions.firstOrNull { it.mine }?.emoji.orEmpty()
     val quick = remember(settings.skinTone, settings.quick) { Emojis.reactions(settings.quick, settings.skinTone) }
 
@@ -438,7 +439,7 @@ fun ForwardSheet(
     val sent = remember(target?.id) { mutableStateMapOf<String, String>() } // chatId -> "sending" | "sent" | error
 
     // Sending updates chat recency. Keep recipients in the order they appeared while this sheet is open.
-    val chatsById = remember(chats) { chats.orEmpty().associateBy { it.id } }
+    val chatsById = remember(chats) { chats.orEmpty().filter { !it.left && !it.blocked }.associateBy { it.id } }
     var order by remember(target?.id) { mutableStateOf(emptyList<String>()) }
     val rowIds = remember(order, chatsById) { order + (chatsById.keys - order.toSet()) }
     SideEffect { order = rowIds }
@@ -475,6 +476,7 @@ fun ForwardSheet(
                                 app.scope.launch(Dispatchers.Main) {
                                     val err = app.messenger.forward(fromChat, target.id, chat.id)
                                     sent[chat.id] = err ?: "sent"
+                                    if (err != null) Toast.makeText(app, err, Toast.LENGTH_SHORT).show()
                                 }
                             }, enabled = !done && !busy, lit = !done,
                         ) {

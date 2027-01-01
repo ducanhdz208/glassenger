@@ -189,7 +189,7 @@ func TestOldUnreadChatsAreRepairedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.store.shut()
+	defer shutAll(e)
 	if list := shown(t, e); list["200"].Unread || !list["300"].Unread {
 		t.Errorf("%+v", list)
 	}

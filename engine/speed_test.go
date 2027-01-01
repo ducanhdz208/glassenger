@@ -17,7 +17,7 @@ func BenchmarkSpeed(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	defer e.store.shut()
+	defer shutAll(e)
 	e.store.self.Store(me)
 	now := time.Now().UnixMilli()
 	for _, query := range []string{

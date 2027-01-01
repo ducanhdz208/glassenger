@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.1.2 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 2.2.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,27 @@ repository. Without this key no installed Glassenger can be updated, so keep a b
 | Doubled pictures dropped, Glassenger page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 2.2.0
+
+Three bugs reported by the owner, and what a search through the whole code found beside them. Kotlin and Go tests, and the demo app on an emulator. **Not tried on a real phone or with the real Facebook.**
+
+- **"That message is not on this phone" when a quote was tapped**, also for messages that were. Since 2.0.2 `shown` in `Conversation.kt` is a plain value, and `LaunchedEffect(goal)` went on looking into the list that it had begun with. So nothing that was loaded on the way was
+  ever found, and back at the bottom the list is cut to 60 again. **What a running effect waits for has to be a state** (`standing`, `belowThem`).
+- **The mark around what was looked for** is a ring of the same width on every side of the bubble now (`lit`, `RING`), and no longer a field over the whole row.
+- **The name above "Mai replied to you"** is gone: it said the same twice. For that the short name has to be right: the engine tells it (`called`: the nickname whole, or Facebook's first name), and only where it knows neither does the app shorten the
+  full one. `Talk.first` knows that "Lê Văn An" is An.
+- **The chat ran to its end whenever somebody began or stopped typing**, while one read a little further up. Only a new message may do that (`followed`).
+- **Older messages stayed away** after one had been far up and down again, and after a single failed try (`beginning`). In the engine, pages of the backup that bring nothing new no longer count as the end (`untilNew`), and where Messenger refuses the backup of a
+  chat, the normal history before it is still read.
+- **An answer to a message that is not on the phone shows its words** (`ReplyMessageText`). Whether Facebook always sends them is not known.
+- **Several texts written without a network** went out at the same moment after 12 s, in any order. Each waits for the one before as long as that one may take (`sendWithin`).
+- All parts of a message that disappears after it was seen do so now, not only the first (`Lasting`).
+- Smaller: a double tap on a GIF or a video gives a heart; the arrow at the top pauses a recording first instead of throwing it away; "Go" in an empty search opens nothing; sheets don't come back after a notification; "Forward to" leaves out chats that were left or
+  blocked and says what went wrong; nothing that can't work is offered for the phone's own lines about calls or in closed chats; a call that is told twice no longer hides the "seen" faces; old dates have their year.
+- The demo's file `say` also takes "3 typing" and "3 typing no more".
+
+Found and left alone, as it can't be tried here: `tellSeen` and `fillHole` use sync group 1 for community chats where sending uses 104. By arithmetic, "New note" and the share page have almost no room in landscape with the keyboard up.
 
 ## New in 2.1.2
 

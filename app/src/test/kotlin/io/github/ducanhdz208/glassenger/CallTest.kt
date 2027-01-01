@@ -326,6 +326,16 @@ class CallTest {
         assertEquals("Mai replied to you", Talk.replied(Message("1", sender = "Mai Phạm", replySender = "you"), "Mai"))
         assertEquals("Tuấn replied to Mai", Talk.replied(Message("1", sender = "Tuấn Lê", replySender = "Mai"), "Trip"))
         assertEquals("Mai replied", Talk.replied(Message("1"), "Mai"))
+        assertEquals("Big Boss replied to you", Talk.replied(Message("1", sender = "Big Boss", called = "Big Boss", replySender = "you"), "Trip"))
+        assertEquals("An replied to you", Talk.replied(Message("1", sender = "Lê Văn An", replySender = "you"), "Trip"))
+    }
+
+    @Test
+    fun `a person is called by their own name, also where that of the family comes first`() {
+        for ((name, short) in listOf(
+            "Lê Văn An" to "An", "An Lê" to "An", "Nguyễn Hà" to "Hà", "Nam Nguyen" to "Nam", "Hoàng Lê" to "Hoàng", "Hoàng Minh Đức" to "Đức",
+            "Vũ Trần" to "Vũ", "Mai Phạm" to "Mai", "Mia Parker" to "Mia", "Nora" to "Nora", "Lê" to "Lê", "  " to "", "" to "",
+        )) assertEquals(name, short, Talk.first(name))
     }
 
     @Test

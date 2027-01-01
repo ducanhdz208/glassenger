@@ -153,6 +153,7 @@ private class Pretend(
             say(149, false, "Quiet Library\n12 Example Street", Message.PLACE).copy(link = "https://www.google.com/maps/search/?api=1&query=21.028500,105.854200"),
             say(149, false, "Example Person\n+1 (555) 010-0199", Message.CONTACT).copy(link = "tel:+15550100199"), say(149, false, "or write to someone@example.com, or call 0555 010 199").copy(edited = true),
             say(148, true, "no way", Message.TEXT).copy(forwarded = true), say(148, true, "👍").copy(big = 3),
+            say(148, false, "I still think about this one").copy(replyId = "${chat.id}-4", replySender = "you", replyText = "An older line, number 5, that is only here so that there is something to scroll through"),
             say(148, false, "good luck!").copy(about = "note", quote = "exam week 😭"), say(147, true, "you can do it").copy(about = "note", quote = "one more page"),
         ) + (if (chat.name == "Tom Lewis") toTouch(chat, views) else emptyList()) + say(0, false, chat.snippet)
     }
@@ -178,6 +179,7 @@ private class Pretend(
                 Option("1", "The library", 2, who = listOf("Lily", "Kevin"), faces = listOf(faces.of("Lily"), faces.of("Kevin"))), Option("2", "The café around the corner, the one with the green door", 1, who = listOf("Tom"), faces = listOf(faces.of("Tom"))), Option("3", "At mine"),
             ))) +
             films(chat) +
+            Message("${chat.id}-back", "Kevin", "Kevin!", "", false, chat.activity - 2 * minute, text = "bring snacks", replyId = "${chat.id}-7", replySender = "you", replyText = "what is on it?") +
             Message("${chat.id}-l", "Kevin", "Kevin!", "", false, chat.activity, text = chat.snippet)
     }
 
@@ -267,7 +269,8 @@ private class Pretend(
         return message
     }
 
-    /** Whatever is written into a file of the name "say" is said at that moment: the place of the chat among the made-up ones, and the words. */
+    /** Whatever is written into a file of the name "say" is said at that moment: the place of the chat among the made-up ones, and the words.
+     * With "typing" somebody begins to write there, with "typing no more" they stop. */
     private fun listen() = scope.launch {
         val say = File(write.parentFile, "say")
         var last = runCatching { say.readText() }.getOrDefault("")
@@ -276,7 +279,9 @@ private class Pretend(
             val now = runCatching { say.readText() }.getOrDefault("").trim()
             if (now.isEmpty() || now == last) continue
             last = now
-            now.substringBefore(' ').toIntOrNull()?.let { hear(it, now.substringAfter(' ')) }
+            val place = now.substringBefore(' ').toIntOrNull() ?: continue
+            val words = now.substringAfter(' ')
+            if (words.startsWith("typing")) "${100200300L + place * 7717L}".let { id -> typing.update { if (words == "typing") it + id else it - id } } else hear(place, words)
         }
     }
 

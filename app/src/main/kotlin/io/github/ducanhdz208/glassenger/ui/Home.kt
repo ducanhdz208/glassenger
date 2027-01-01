@@ -180,6 +180,15 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     val found = if (searching) remember(chats, words.text.toString()) { search(chats.orEmpty(), words.text.toString()) } else null
     // Stays what it was while the page goes, or it would say for a moment that there is nothing.
     val last = remember { mutableStateOf("" to emptyList<Chat>()) }.apply { if (found != null) value = words.text.toString() to found }.value
+    // A notification may lead away from here. The sheets would come back with the page.
+    LaunchedEffect(here) {
+        if (!here) {
+            asideOpen = false
+            blockedOpen = false
+            licencesOpen = false
+            meeting = false
+        }
+    }
     val lift = rememberLift()
     val above = Modifier.navigationBarsPadding().offset { IntOffset(0, -lift()) }
 
@@ -240,7 +249,10 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                     (if (landscape) Modifier.padding(top = 8.dp).widthIn(max = 640.dp) else Modifier.padding(bottom = 10.dp).widthIn(max = 420.dp)).fillMaxWidth().padding(horizontal = 20.dp).height(if (landscape) 56.dp else 64.dp),
                     Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
                 ) {
-                    SearchField(words, page, Modifier.weight(1f)) { found?.firstOrNull()?.let { stopSearching(); onOpen(it) } }
+                    SearchField(words, page, Modifier.weight(1f)) {
+                        val first = found?.firstOrNull().takeIf { words.text.isNotBlank() } // without a word all of them are found
+                        if (first == null) keyboard?.hide() else { stopSearching(); onOpen(first) }
+                    }
                     LiquidButton(stopSearching, page, Modifier.semantics { contentDescription = "Close search" }, height = 56.dp, padding = 17.dp) {
                         Icon(Icons.Cross, null)
                     }

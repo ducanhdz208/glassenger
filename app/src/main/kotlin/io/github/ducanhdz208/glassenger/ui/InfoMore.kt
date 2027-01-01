@@ -111,7 +111,7 @@ internal fun FindSheet(chat: Chat, shown: Boolean, onClose: () -> Unit, onGo: ()
     // Who has written here: oneself, and in a group everybody who is in it.
     val info by remember(chat.id) { app.messenger.info(chat.id) }.collectAsStateWithLifecycle(ChatInfo())
     val authors = remember(me, info.members, chat) {
-        val others = if (chat.group) info.members.filter { !it.me && it.id != me.id }.map { Author(it.id, it.nick.ifEmpty { it.name.substringBefore(' ') }.ifEmpty { "Somebody" }) } else listOf(Author(chat.id, chat.short))
+        val others = if (chat.group) info.members.filter { !it.me && it.id != me.id }.map { Author(it.id, it.nick.ifEmpty { Talk.first(it.name) }.ifEmpty { "Somebody" }) } else listOf(Author(chat.id, chat.short))
         listOf(Author(me.id, "You")) + others
     }
     val hits by produceState<List<MessageHit>?>(null, sought, filtering.author, filtering.kind, filtering.since) {

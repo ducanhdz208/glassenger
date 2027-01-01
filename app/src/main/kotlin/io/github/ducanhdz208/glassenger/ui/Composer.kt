@@ -122,6 +122,7 @@ internal fun Composer(
     chat: Chat,
     page: com.kyant.backdrop.Backdrop,
     panel: PhotoPanel,
+    recorder: VoiceRecorder,
     draft: TextFieldState,
     focusRequester: FocusRequester,
     pictures: SnapshotStateList<Uri>,
@@ -147,7 +148,6 @@ internal fun Composer(
     val app = context.glassenger
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val recorder = remember(chat.id) { VoiceRecorder(context, scope) }
     val speaking = remember(chat.id) { HeldToSpeak() }
     TellsRecording(chat.id, recorder.recording && !recorder.paused)
     // What else is in the bar steps back while somebody holds the button and speaks.

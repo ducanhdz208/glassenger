@@ -583,6 +583,7 @@ func (s *archive) interrupted() error {
 type Chat struct {
 	ID         string   `json:"id"`
 	Name       string   `json:"name"`
+	Called     string   `json:"called,omitempty"` // for short: the nickname or the first name of the other one, if it is known
 	Picture    string   `json:"picture"`
 	Spare      string   `json:"spare"` // another address, for when the first one is dead
 	Faces      []string `json:"faces"` // of a group without a picture of its own
@@ -617,8 +618,9 @@ type Chat struct {
 type Message struct {
 	ID     string `json:"id"`
 	From   string `json:"from"`
-	Sender string `json:"sender"` // the name
-	Face   string `json:"face"`   // the picture
+	Sender string `json:"sender"`           // the name
+	Called string `json:"called,omitempty"` // as Chat.Called
+	Face   string `json:"face"`             // the picture
 	Mine   bool   `json:"mine"`
 	TS     int64  `json:"ts"`
 	Kind   string `json:"kind"`
@@ -664,7 +666,7 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 	close := s.closest(time.Now())
 	rows, err := s.db.Query(`
 		SELECT c.id, c.type, c.name, c.picture, c.snippet, c.activity, c.news > c.read_to, c.news, c.muted, c.pinned, c.emoji, c.theme_color, coalesce(nullif(c.theme, 0), ''), coalesce(f.name, ''), coalesce(f.picture, ''),
-			coalesce(p.name, ''), coalesce(p.picture, ''), coalesce(p.seen, 0), coalesce(own.nick, ''),
+			coalesce(p.name, ''), coalesce(p.first, ''), coalesce(p.picture, ''), coalesce(p.seen, 0), coalesce(own.nick, ''),
 			coalesce(l.sender, 0), coalesce(l.ts, 0), coalesce(l.kind, ''), coalesce(l.text, ''),
 			coalesce(nullif(ln.nick, ''), nullif(lp.first, ''), lp.name, ''), coalesce(l.state, 0),
 			coalesce((SELECT max(upto) FROM glassenger_delivered WHERE chat = c.id), 0), coalesce((SELECT max(upto) FROM glassenger_reads WHERE chat = c.id), 0),
@@ -698,9 +700,9 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 		var kind table.ThreadType
 		var c Chat
 		var community, communityPicture string
-		var personName, personPicture, nick, lastKind, lastText, lastName, members, faces string
+		var personName, personFirst, personPicture, nick, lastKind, lastText, lastName, members, faces string
 		if err = rows.Scan(&id, &kind, &c.Name, &c.Picture, &c.Snippet, &c.Activity, &c.Unread, &news, &muted, &pinned, &c.Emoji, &c.ThemeColor, &c.Theme, &community, &communityPicture,
-			&personName, &personPicture, &c.Seen, &nick, &lastSender, &lastTS, &lastKind, &lastText, &lastName, &lastState, &delivered, &read, &members, &faces); err != nil {
+			&personName, &personFirst, &personPicture, &c.Seen, &nick, &lastSender, &lastTS, &lastKind, &lastText, &lastName, &lastState, &delivered, &read, &members, &faces); err != nil {
 			return nil, err
 		}
 		if !isChat(kind) {
@@ -713,6 +715,9 @@ func (s *archive) chatsWhere(which string) ([]Chat, error) {
 		c.Encrypted = kind.IsWhatsApp()
 		c.Group = !kind.IsOneToOne()
 		c.Name = firstOf(nick, c.Name, personName, members)
+		if !c.Group {
+			c.Called = firstOf(nick, personFirst)
+		}
 		// Every community has a "Main chat": without the name of the community it says nothing.
 		if community != "" && community != c.Name {
 			c.Name = community + " · " + c.Name
@@ -780,12 +785,12 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 			SELECT m.id, m.sender, m.ts, m.kind, m.text, m.url, m.width, m.height, m.state, m.quote, m.about, m.thumb, m.link,
 				m.reply_id,
 				coalesce(nullif(m.reply_sender, ''), CASE WHEN rm.sender = ?1 THEN 'You' ELSE coalesce(nullif(rn.nick, ''), nullif(rp.first, ''), rp.name, '') END, ''),
-				coalesce(nullif(m.reply_text, ''), nullif(rm.text, ''), rm.kind, ''),
+				CASE WHEN rm.id IS NULL THEN m.reply_text ELSE coalesce(nullif(rm.text, ''), rm.kind) END, -- it may have been edited since
 				coalesce(nullif(rm.url, ''), m.reply_url, ''),
 				coalesce(rm.kind, ''),
 				CASE WHEN rm.url IS NOT NULL AND rm.url <> '' THEN 1 ELSE 0 END,
 				CASE WHEN m.sender = ?1 THEN m.otid ELSE '' END,
-				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(p.picture, ''),
+				coalesce(nullif(n.nick, ''), nullif(p.first, ''), p.name, ''), coalesce(nullif(n.nick, ''), p.first, ''), coalesce(p.picture, ''),
 				m.changed > 0 OR m.edited > 0, m.forwarded > 0, m.big, m.expires, m.poll
 			FROM glassenger_messages m
 				LEFT JOIN glassenger_people p ON p.id = m.sender
@@ -804,7 +809,7 @@ func (s *archive) said(chat int64, limit int, only string) ([]Message, error) {
 		var m Message
 		var sender int64
 		var fromParent int
-		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.About, &m.Thumb, &m.Link, &m.ReplyID, &m.ReplySender, &m.ReplyText, &m.ReplyURL, &m.ReplyKind, &fromParent, &m.Tag, &m.Sender, &m.Face,
+		if err = rows.Scan(&m.ID, &sender, &m.TS, &m.Kind, &m.Text, &m.URL, &m.Width, &m.Height, &m.State, &m.Quote, &m.About, &m.Thumb, &m.Link, &m.ReplyID, &m.ReplySender, &m.ReplyText, &m.ReplyURL, &m.ReplyKind, &fromParent, &m.Tag, &m.Sender, &m.Called, &m.Face,
 			&m.Changed, &m.Forwarded, &m.Big, &m.Expires, &m.Poll); err != nil {
 			return nil, err
 		}

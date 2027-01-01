@@ -182,7 +182,7 @@ func TestTheWordsOfAnEarlierVersionAreAdded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.store.shut()
+	defer shutAll(e)
 	list := shown(t, e)
 	if !list["200"].CallsMuted || list["200"].MutedUntil != -1 || !list["300"].CallsMuted || list["300"].MutedUntil != forever || list["200"].NamesMuted {
 		t.Errorf("muting has always muted both: %+v %+v", list["200"], list["300"])
@@ -776,5 +776,37 @@ func TestTheListTellsUpToWhereAChatWasRead(t *testing.T) {
 	e.Seen("200")
 	if c := shown(t, e)["200"]; c.Unread || c.ReadTo != 7000 {
 		t.Errorf("%+v", c)
+	}
+}
+
+// A nickname is not to be shortened, and only who has no first name is shortened by the app.
+func TestWhatPeopleAreCalledForShort(t *testing.T) {
+	e := open(t)
+	fill(e)
+	e.take(&table.LSTable{LSVerifyContactRowExists: []*table.LSVerifyContactRowExists{{ContactId: 400, Name: "Le Van An"}}})
+	for _, sender := range []int64{mai, 400} {
+		_ = e.store.putMessage(message{Chat: 900, ID: fmt.Sprint("m", sender), Sender: sender, TS: 90_000 + sender, Kind: kindText, Text: "a"}, table.GROUP_THREAD)
+	}
+	called := func() (got string) {
+		for _, m := range messages(t, e, 900) {
+			if strings.HasPrefix(m.ID, "m") {
+				got += m.Sender + "/" + m.Called + " "
+			}
+		}
+		return
+	}
+	if got := called(); got != "Mai/Mai Le Van An/ " {
+		t.Error(got)
+	}
+	if _, err := e.store.db.Exec(`INSERT INTO glassenger_members (chat, person, nick) VALUES (900, 400, 'Big Boss') ON CONFLICT DO UPDATE SET nick = 'Big Boss'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := called(); got != "Mai/Mai Big Boss/Big Boss " {
+		t.Error(got)
+	}
+	for _, c := range chats(t, e) {
+		if want := map[string]string{fmt.Sprint(mai): "Mai", fmt.Sprint(tuan): "Tuan"}[c.ID]; c.Called != want {
+			t.Errorf("%+v", c)
+		}
 	}
 }

@@ -156,11 +156,11 @@ fun Stoppable(chat: String, message: Message, content: @Composable () -> Unit) =
 }
 
 @Composable
-fun Carried(carry: Carry, chat: Chat, message: Message, shape: Shape, hidden: Boolean = false, onBounds: (Rect) -> Unit = {}, onMenu: () -> Unit) {
+fun Carried(carry: Carry, chat: Chat, message: Message, shape: Shape, hidden: Boolean = false, onBounds: (Rect) -> Unit = {}, onTwice: (() -> Unit)? = null, onMenu: () -> Unit) {
     when {
-        message.isGif -> Stoppable(chat.id, message) { GifBubble(chat, message, shape, onMenu) { carry.tap(message) } }
+        message.isGif -> Stoppable(chat.id, message) { GifBubble(chat, message, shape, onMenu, onTwice) { carry.tap(message) } }
         message.kind == Message.VOICE -> VoiceBubble(message, shape, onMenu, { carry.from(message, it) }) { carry.tap(message) }
-        message.kind == Message.VIDEO -> VideoBubble(chat, message, shape, hidden, onBounds, onMenu) { carry.tap(message) }
+        message.kind == Message.VIDEO -> VideoBubble(chat, message, shape, hidden, onBounds, onMenu, onTwice) { carry.tap(message) }
         message.kind == Message.FILE -> FileBubble(chat, message, shape, onMenu) { carry.tap(message) }
     }
 }

@@ -45,6 +45,9 @@ func TestReplyURLAndKindFromParentAndFallback(t *testing.T) {
 			ReplySourceTypeV2:     table.ReplySourceTypeMessage,
 			ReplyMediaUrlFallback: detourPath + "?id=3",
 		},
+		// What is answered is not here, or has other words by now.
+		{ThreadKey: mai, MessageId: "mid.r4", SenderId: mai, TimestampMs: 6000, Text: "yes", ReplySourceId: "mid.far", ReplyMessageText: "are you there?"},
+		{ThreadKey: mai, MessageId: "mid.r5", SenderId: mai, TimestampMs: 7000, Text: "what?", ReplySourceId: "mid.r4", ReplyMessageText: "yse"},
 	}})
 
 	list := messages(t, e, mai)
@@ -58,6 +61,12 @@ func TestReplyURLAndKindFromParentAndFallback(t *testing.T) {
 	}
 	if got := byID["mid.r2"]; got.ReplyURL != secretURL+"mid.p2" || got.ReplyKind != kindPhoto {
 		t.Errorf("detour parent reply: got url=%q kind=%q", got.ReplyURL, got.ReplyKind)
+	}
+	if got := byID["mid.r4"]; got.ReplyText != "are you there?" {
+		t.Errorf("the words of what is not here: %q", got.ReplyText)
+	}
+	if got := byID["mid.r5"]; got.ReplyText != "yes" {
+		t.Errorf("old words of what is here: %q", got.ReplyText)
 	}
 	if got := byID["mid.r3"]; got.ReplyURL != secretURL+"mid.r3"+replyMark {
 		t.Errorf("fallback detour reply: got url=%q want %q", got.ReplyURL, secretURL+"mid.r3"+replyMark)

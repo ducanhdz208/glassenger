@@ -77,6 +77,7 @@ fun GifBubble(
     message: Message,
     shape: Shape,
     onMenu: () -> Unit,
+    onTwice: (() -> Unit)?,
     onTap: () -> Unit,
 ) {
     val app = LocalContext.current.glassenger
@@ -116,6 +117,7 @@ fun GifBubble(
             .border(0.7.dp, palette.rule, shape)
             .combinedClickable(
                 onLongClick = onMenu,
+                onDoubleClick = onTwice,
                 onClick = {
                     if (message.state == Message.FAILED) onTap()
                     else if (failed) tries++
@@ -211,6 +213,7 @@ fun VideoBubble(
     hidden: Boolean,
     onBounds: (Rect) -> Unit,
     onMenu: () -> Unit,
+    onTwice: (() -> Unit)?,
     onPlay: () -> Unit,
 ) {
     val app = LocalContext.current.glassenger
@@ -229,7 +232,7 @@ fun VideoBubble(
             .clip(shape)
             .background(palette.fill)
             .border(0.7.dp, palette.rule, shape)
-            .combinedClickable(onLongClick = onMenu, onClick = onPlay),
+            .combinedClickable(onLongClick = onMenu, onDoubleClick = onTwice, onClick = onPlay),
         Alignment.Center,
     ) {
         val poster = address.value

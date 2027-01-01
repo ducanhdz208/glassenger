@@ -125,7 +125,7 @@ func (e *Engine) sendPlace(chat, words, link string) error {
 	}
 	e.listener.Changed("messages", chat)
 	e.listener.Changed("chats", "")
-	wait, done := e.inTurn(id, turnTakes)
+	wait, done := e.inTurn(id, sendWithin)
 	go e.guard("sending", func() {
 		defer done()
 		wait()
@@ -250,7 +250,7 @@ func (e *Engine) passOn(fromChat, id, toChat string) error {
 	}
 	e.listener.Changed("messages", toChat)
 	e.listener.Changed("chats", "")
-	wait, done := e.inTurn(to, turnTakes)
+	wait, done := e.inTurn(to, sendWithin)
 	go e.guard("sending", func() {
 		defer done()
 		wait()

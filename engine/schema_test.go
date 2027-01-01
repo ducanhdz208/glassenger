@@ -31,7 +31,7 @@ func TestTheDatabaseOfTheLastVersionOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.store.shut()
+	defer shutAll(e)
 	e.store.self.Store(me)
 	if list := messages(t, e, mai); len(list) != 1 || list[0].Text != "from before" || list[0].Once != 0 || len(list[0].Mentions) != 0 {
 		t.Fatalf("%+v", list)

@@ -30,6 +30,12 @@ class TalkTest {
     private fun lines(vararg messages: Message) = Talk.lines(messages.toList(), ZoneOffset.UTC, today)
 
     @Test
+    fun `an old date says its year, and one of some months ago does not`() {
+        fun on(day: LocalDate) = Talk.shortTime(day.atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli(), ZoneOffset.UTC, LocalDate.of(2027, 1, 1))
+        assertEquals(listOf("12:00", "Thu", "3 Aug", "3 Aug 2023"), listOf(LocalDate.of(2027, 1, 1), LocalDate.of(2026, 12, 31), LocalDate.of(2026, 8, 3), LocalDate.of(2023, 8, 3)).map(::on))
+    }
+
+    @Test
     fun `a quick exchange is tight and a silence is seen`() {
         val lines = lines(say("a", noon), say("b", noon + minute), say("c", noon + 2 * minute, mine = true), say("d", noon + 200 * minute))
         assertEquals(listOf("Today", "a", "b", "c", "15:20", "d"), lines.map { if (it is Line.Said) it.message.id else (it as Line.Pause).label })
