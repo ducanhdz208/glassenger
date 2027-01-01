@@ -2,7 +2,7 @@
  * From the sample components of Backdrop, https://github.com/Kyant0/AndroidLiquidGlass
  * Copyright Kyant. Licensed under the Apache License, Version 2.0
  * (assets/licenses/Apache-2.0.txt). Changed: colours from the app's palette, the pill runs to
- * a finger anywhere on the bar and not only to one that grabs it, the bar is clearer, and it can be lower.
+ * a finger anywhere on the bar and not only to one that grabs it, the bar is clearer, it can be lower, and it can stand upright.
  */
 package io.github.ducanhdz208.glassenger.ui.glass
 
@@ -11,11 +11,11 @@ import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -35,9 +35,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -62,6 +64,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
 
+/** [height] is how thick the bar is. An [upright] one is as long as its [modifier] makes it high. */
 @Composable
 fun LiquidBottomTabs(
     selectedTabIndex: () -> Int,
@@ -72,7 +75,8 @@ fun LiquidBottomTabs(
     height: Dp = 64.dp,
     containerColor: Color = LocalPalette.current.glass.copy(alpha = 0.42f),
     onTap: (index: Int) -> Unit = {}, // at once, and also for the tab that is shown already
-    content: @Composable RowScope.() -> Unit
+    upright: Boolean = false,
+    content: @Composable () -> Unit
 ) {
     val palette = LocalPalette.current
     val plain = backdrop is PlainBackdrop
@@ -86,24 +90,28 @@ fun LiquidBottomTabs(
 
     BoxWithConstraints(
         modifier,
-        contentAlignment = Alignment.CenterStart
+        contentAlignment = if (upright) Alignment.TopCenter else Alignment.CenterStart
     ) {
         val density = LocalDensity.current
-        val tabWidth = with(density) {
-            (constraints.maxWidth.toFloat() - 8f.dp.toPx()) / tabsCount
+        val length = if (upright) constraints.maxHeight else constraints.maxWidth
+        val tabLength = with(density) {
+            (length.toFloat() - 8f.dp.toPx()) / tabsCount
         }
+        // Along the bar, and across it.
+        fun Modifier.long() = if (upright) fillMaxHeight() else fillMaxWidth()
+        fun Modifier.thick(size: Dp) = if (upright) width(size) else height(size)
 
         val offsetAnimation = remember { Animatable(0f) }
-        val panelOffset by remember(density) {
+        val panelOffset by remember(density, length) {
             derivedStateOf {
-                val fraction = (offsetAnimation.value / constraints.maxWidth).fastCoerceIn(-1f, 1f)
+                val fraction = (offsetAnimation.value / length).fastCoerceIn(-1f, 1f)
                 with(density) {
                     4f.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
                 }
             }
         }
 
-        val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
+        val isLtr = upright || LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
         var currentIndex by remember(selectedTabIndex) {
             mutableIntStateOf(selectedTabIndex())
@@ -134,22 +142,23 @@ fun LiquidBottomTabs(
                 }
         }
 
-        val interactiveHighlight = remember(animationScope) {
+        val interactiveHighlight = remember(animationScope, tabLength, upright) {
             InteractiveHighlight(
                 animationScope = animationScope,
                 position = { size, offset ->
-                    Offset(
-                        if (isLtr) (dampedDragAnimation.value + 0.5f) * tabWidth + panelOffset
-                        else size.width - (dampedDragAnimation.value + 0.5f) * tabWidth + panelOffset,
-                        size.height / 2f
-                    )
+                    val along = (dampedDragAnimation.value + 0.5f) * tabLength
+                    if (upright) Offset(size.width / 2f, along + panelOffset)
+                    else Offset((if (isLtr) along else size.width - along) + panelOffset, size.height / 2f)
                 }
             )
         }
 
+        val ends = if (upright) Modifier.padding(vertical = 4f.dp) else Modifier.padding(horizontal = 4f.dp)
+
         // The finger holds the pill: it runs to the tab that is touched, follows, and stays where it is let go.
-        val gestures = Modifier.pointerInput(dampedDragAnimation, constraints.maxWidth, tabsCount, isLtr) {
-            val places = TabPlaces(size.width.toFloat(), 4f.dp.toPx(), tabsCount, isLtr)
+        val gestures = Modifier.pointerInput(dampedDragAnimation, length, tabsCount, isLtr, upright) {
+            fun Offset.along() = if (upright) y else x
+            val places = TabPlaces((if (upright) size.height else size.width).toFloat(), 4f.dp.toPx(), tabsCount, isLtr)
             var from = 0f
             var slides = false
             fun letGo(index: Int) {
@@ -159,31 +168,32 @@ fun LiquidBottomTabs(
             }
             inspectDragGestures(
                 onDragStart = { down ->
-                    from = down.position.x
+                    from = down.position.along()
                     slides = false
                     dampedDragAnimation.press()
                     dampedDragAnimation.updateValue(places.tabAt(from).toFloat())
                 },
                 onDragEnd = { up ->
-                    val index = places.tabAt(up.position.x)
+                    val index = places.tabAt(up.position.along())
                     taps(index)
                     letGo(index)
                 },
                 // Android took the finger away, for example to go to the home screen. Nothing was chosen.
                 onDragCancel = { letGo(currentIndex) }
             ) { change, dragAmount ->
-                if (abs(change.position.x - from) > viewConfiguration.touchSlop) slides = true
+                if (abs(change.position.along() - from) > viewConfiguration.touchSlop) slides = true
                 if (slides) {
-                    dampedDragAnimation.updateValue(places.pillAt(change.position.x))
-                    animationScope.launch { offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x) }
+                    dampedDragAnimation.updateValue(places.pillAt(change.position.along()))
+                    animationScope.launch { offsetAnimation.snapTo(offsetAnimation.value + dragAmount.along()) }
                 }
             }
         }
 
-        Row(
+        Along(
+            upright,
             Modifier
                 .graphicsLayer {
-                    translationX = panelOffset
+                    if (upright) translationY = panelOffset else translationX = panelOffset
                 }
                 .drawBackdrop(
                     backdrop = backdrop,
@@ -197,18 +207,17 @@ fun LiquidBottomTabs(
                     },
                     layerBlock = {
                         val progress = dampedDragAnimation.pressProgress
-                        val scale = lerp(1f, 1f + 16f.dp.toPx() / size.width, progress)
+                        val scale = lerp(1f, 1f + 16f.dp.toPx() / size.maxDimension, progress)
                         scaleX = scale
                         scaleY = scale
                     },
                     onDrawSurface = { drawRect(containerColor) }
                 )
                 .then(interactiveHighlight.modifier)
-                .height(height)
-                .fillMaxWidth()
+                .thick(height)
+                .long()
                 .padding(4f.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content
+            content
         )
 
         CompositionLocalProvider(
@@ -216,13 +225,14 @@ fun LiquidBottomTabs(
                 lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
             }
         ) {
-            Row(
+            Along(
+                upright,
                 Modifier
                     .clearAndSetSemantics {}
                     .alpha(0f)
                     .layerBackdrop(tabsBackdrop)
                     .graphicsLayer {
-                        translationX = panelOffset
+                        if (upright) translationY = panelOffset else translationX = panelOffset
                     }
                     .drawBackdrop(
                         backdrop = backdrop,
@@ -245,22 +255,21 @@ fun LiquidBottomTabs(
                         onDrawSurface = { drawRect(containerColor) }
                     )
                     .then(interactiveHighlight.modifier)
-                    .height(height - 8f.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 4f.dp)
+                    .thick(height - 8f.dp)
+                    .long()
+                    .then(ends)
                     .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
-                verticalAlignment = Alignment.CenterVertically,
-                content = content
+                content
             )
         }
 
         Box(
             Modifier
-                .padding(horizontal = 4f.dp)
+                .then(ends)
                 .graphicsLayer {
-                    translationX =
-                        if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
-                        else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
+                    val along = dampedDragAnimation.value * tabLength
+                    if (upright) translationY = along + panelOffset
+                    else translationX = (if (isLtr) along else size.width - along - tabLength) + panelOffset
                 }
                 .drawBackdrop(
                     backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
@@ -292,8 +301,10 @@ fun LiquidBottomTabs(
                         scaleX = dampedDragAnimation.scaleX
                         scaleY = dampedDragAnimation.scaleY
                         val velocity = dampedDragAnimation.velocity / 10f
-                        scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                        scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                        // It grows long on its way, and thin.
+                        val long = 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                        val thin = 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                        if (upright) { scaleY /= long; scaleX *= thin } else { scaleX /= long; scaleY *= thin }
                     },
                     onDrawSurface = {
                         val progress = dampedDragAnimation.pressProgress
@@ -305,8 +316,8 @@ fun LiquidBottomTabs(
                         drawRect(Color.Black.copy(alpha = 0.03f * progress))
                     }
                 )
-                .height(height - 8f.dp)
-                .fillMaxWidth(1f / tabsCount)
+                .thick(height - 8f.dp)
+                .then(if (upright) Modifier.fillMaxHeight(1f / tabsCount) else Modifier.fillMaxWidth(1f / tabsCount))
         )
 
         // Lies over everything, so that a touch counts wherever it lands. The tabs below still speak to TalkBack.
@@ -316,6 +327,18 @@ fun LiquidBottomTabs(
                 .then(interactiveHighlight.gestureModifier)
                 .then(gestures)
         )
+    }
+}
+
+/** Shares the length out evenly, beside each other or one below the other. */
+@Composable
+private fun Along(upright: Boolean, modifier: Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { tabs, limits ->
+    val width = limits.maxWidth
+    val height = limits.maxHeight
+    val count = tabs.size.coerceAtLeast(1)
+    val placed = tabs.map { it.measure(if (upright) Constraints.fixed(width, height / count) else Constraints.fixed(width / count, height)) }
+    layout(width, height) {
+        placed.forEachIndexed { index, tab -> if (upright) tab.place(0, height * index / count) else tab.placeRelative(width * index / count, 0) }
     }
 }
 

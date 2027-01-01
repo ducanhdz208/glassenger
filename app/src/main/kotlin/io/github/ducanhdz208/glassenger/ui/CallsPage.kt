@@ -80,7 +80,7 @@ internal fun CallsPage(list: LazyListState, onOpen: (Chat) -> Unit) {
     val atEnd by remember { derivedStateOf { list.layoutInfo.let { it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: -1) >= it.totalItemsCount - 3 } } }
     LaunchedEffect(atEnd) { if (atEnd && (calls?.size ?: 0) >= limit) limit += PAGE }
 
-    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), list, PaddingValues(top = topRoom(), bottom = bottomRoom())) {
+    LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = topRoom(), bottom = bottomRoom())) {
         item("title") { PageTitle("Calls", Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
         item("trouble") { Trouble(Modifier.animateItem().padding(horizontal = 16.dp).padding(bottom = 10.dp)) }
         if (calls?.isEmpty() == true) item("empty") {

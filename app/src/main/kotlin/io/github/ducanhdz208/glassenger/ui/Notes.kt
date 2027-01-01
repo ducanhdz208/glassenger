@@ -41,6 +41,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -141,7 +144,7 @@ val LocalNotes = staticCompositionLocalOf<(NotePage) -> Unit> { {} }
 
 /** The person, and everybody around them, with what they have to say today. */
 @Composable
-fun PeopleRow(chats: List<Chat>, now: Long, onOpen: (Chat) -> Unit) {
+internal fun PeopleTray(chats: List<Chat>, now: Long, list: LazyListState, vertical: Boolean, below: Dp = 4.dp, onOpen: (Chat) -> Unit) {
     val app = LocalContext.current.glassenger
     val friends by app.messenger.friends.collectAsStateWithLifecycle()
     val book by app.accounts.book.collectAsStateWithLifecycle()
@@ -149,45 +152,56 @@ fun PeopleRow(chats: List<Chat>, now: Long, onOpen: (Chat) -> Unit) {
     val mine = friends.firstOrNull { it.me }?.note.orEmpty()
     val self = remember(book.current.me) { book.current.me.asChat() }
     val show = LocalNotes.current
-    LazyRow(contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 4.dp)) {
-        item("me") { Place(self, "Your note", mine.ifEmpty { "Note…" }, mine.isEmpty(), now, false) { show(if (mine.isEmpty()) NotePage.Write else NotePage.Mine) } }
+    val side = if (vertical) 8.dp else 10.dp
+    val padding = PaddingValues(start = side, end = side, top = 6.dp, bottom = below)
+    val entries: LazyListScope.() -> Unit = {
+        item("me") { Place(self, "Your note", mine.ifEmpty { "Note…" }, mine.isEmpty(), now, false, vertical) { show(if (mine.isEmpty()) NotePage.Write else NotePage.Mine) } }
         items(guests, { it.chat.id }) { guest ->
-            Place(guest.chat, guest.chat.short, guest.note, false, now, guest.chat.unread) { if (guest.note.isEmpty()) onOpen(guest.chat) else show(NotePage.Of(guest.chat.id)) }
+            Place(guest.chat, guest.chat.short, guest.note, false, now, guest.chat.unread, vertical) { if (guest.note.isEmpty()) onOpen(guest.chat) else show(NotePage.Of(guest.chat.id)) }
         }
     }
+    if (vertical) LazyColumn(state = list, contentPadding = padding, content = entries)
+    else LazyRow(state = list, contentPadding = padding, content = entries)
 }
 
 /** Above an orb, for its note. Large words need more of it. */
 private val ROOM: Dp @Composable get() = 40.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.7f)
 
 @Composable
-private fun Place(chat: Chat, name: String, note: String, empty: Boolean, now: Long, lit: Boolean, onTap: () -> Unit) {
+private fun Place(chat: Chat, name: String, note: String, empty: Boolean, now: Long, lit: Boolean, compact: Boolean, onTap: () -> Unit) {
     val palette = LocalPalette.current
-    Box(Modifier.width(80.dp)) {
+    val room = when {
+        !compact -> ROOM
+        note.isNotEmpty() -> ROOM * 0.65f
+        else -> 4.dp
+    }
+    val style = if (compact) { if (lit) Type.captionStrong else Type.caption }
+    else { if (lit) Type.footnoteStrong else Type.footnote }
+    Box(Modifier.width(if (compact) 72.dp else 80.dp)) {
         Column(
-            Modifier.fillMaxWidth().padding(top = ROOM).clip(RoundedRectangle(20.dp)).clickable(null, null, role = Role.Button, onClick = onTap).padding(bottom = 6.dp),
-            Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
+            Modifier.fillMaxWidth().padding(top = room).clip(RoundedRectangle(20.dp)).clickable(null, null, role = Role.Button, onClick = onTap).padding(bottom = if (compact) 4.dp else 6.dp),
+            Arrangement.spacedBy(if (compact) 3.dp else 6.dp), Alignment.CenterHorizontally,
         ) {
-            LiveOrb(chat, 62.dp, now, ago = true)
-            Text(name, Modifier.padding(horizontal = 2.dp), if (lit) Type.footnoteStrong else Type.footnote, if (lit) palette.ink else palette.secondary, TextAlign.Center, maxLines = 1)
+            LiveOrb(chat, if (compact) 42.dp else 62.dp, now, ago = true)
+            Text(name, Modifier.padding(horizontal = 2.dp), style, if (lit) palette.ink else palette.secondary, TextAlign.Center, maxLines = 1)
         }
-        if (note.isNotEmpty()) Bubble(note, empty, Modifier.align(Alignment.TopCenter), onTap)
+        if (note.isNotEmpty()) Bubble(note, empty, room, compact, Modifier.align(Alignment.TopCenter), onTap)
     }
 }
 
 /** What somebody thinks, with the two little bubbles that lead to their head. */
 @Composable
-private fun Bubble(text: String, empty: Boolean, modifier: Modifier, tap: () -> Unit) {
+private fun Bubble(text: String, empty: Boolean, room: Dp, compact: Boolean, modifier: Modifier, tap: () -> Unit) {
     val palette = LocalPalette.current
     val ground = if (palette.dark) palette.bubble else palette.ground
-    Box(modifier.heightIn(min = ROOM + 11.dp), Alignment.BottomStart) {
+    Box(modifier.heightIn(min = room + if (compact) 8.dp else 11.dp), Alignment.BottomStart) {
         Box(Modifier.offset(x = 14.dp, y = 0.dp).size(9.dp).clip(CircleShape).background(ground))
         Box(Modifier.offset(x = 11.dp, y = 5.dp).size(4.dp).clip(CircleShape).background(ground))
         Text(
             text.replace('\n', ' '),
             Modifier.padding(bottom = 4.dp).shadow(3.dp, RoundedRectangle(15.dp)).clip(RoundedRectangle(15.dp)).background(ground).clickable(role = Role.Button, onClick = tap)
-                .widthIn(min = 34.dp, max = 79.dp).padding(horizontal = 7.dp, vertical = 4.dp),
-            Type.note, if (empty) palette.secondary else palette.ink, TextAlign.Center, maxLines = 3,
+                .widthIn(min = 34.dp, max = if (compact) 70.dp else 79.dp).padding(horizontal = 7.dp, vertical = if (compact) 2.dp else 4.dp),
+            Type.note, if (empty) palette.secondary else palette.ink, TextAlign.Center, maxLines = if (compact) 2 else 3,
         )
     }
 }

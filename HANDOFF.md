@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.0.6 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 2.0.7 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,17 @@ repository. Without this key no installed Glassenger can be updated, so keep a b
 | Doubled pictures dropped, Glassenger page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 2.0.7
+
+Asked for by the owner, with a picture of the layout. Kotlin and Go tests, and the demo app on an emulator in both looks, filmed frame by frame. **Not tried on a real phone.**
+
+- **A phone on its side**: the people stand in a column on the left, the title stays above the chats, and at the right edge the search lies above the tabs. The search field opens at the top there, as the keyboard takes the lower half.
+  `LiquidBottomTabs` can stand upright for that (`upright`), with the same pill that runs to the finger. What the phone's sides take is left free (`sides` in `Home.kt`).
+- **Tabs stay once they were shown** (`Tabs` in `Home.kt`), and the others are made while nobody scrolls. Changing them only moves pictures: the longest frame went from 14 to 5 ms on the emulator. What is out of sight isn't placed, so nobody can touch or
+  hear it. When the phone is turned those pages go and are made again later, or three pages would have to be laid out in that one moment.
+- **Turning**: nothing is laid out anew for an animation (`rememberTurn` only moves and fades). A `LookaheadScope` around the list was tried and dropped: it measured everything twice and made long frames all through the turn.
+- When measuring, start the app once and wait some seconds before `cmd package compile -m speed-profile`: only then is its profile there. Without it every number is three times as high.
 
 ## New in 2.0.6
 

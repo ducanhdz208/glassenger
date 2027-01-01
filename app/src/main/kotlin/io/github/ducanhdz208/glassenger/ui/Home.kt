@@ -2,9 +2,27 @@ package io.github.ducanhdz208.glassenger.ui
 
 import io.github.ducanhdz208.glassenger.ui.parts.rememberCardBackdrop
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -64,6 +82,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -103,6 +122,13 @@ import kotlinx.coroutines.launch
 
 /** The room that the floating bar takes at the bottom, without the edge of the screen. */
 val BarRoom = 84.dp
+
+/** Whether the tabs stand at the side, as on a phone that lies on its side. Nothing floats below the last row then. */
+private val LocalSideTabs = staticCompositionLocalOf { false }
+private val SideTabsRoom = 84.dp
+
+/** The room that the field of the search takes above its page where it stands at the top. */
+internal val FieldRoom = 50.dp
 
 /** From how many rows down the way to the top is cut short. */
 private const val FAR = 14
@@ -161,36 +187,34 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
     BackHandler(here && searching) { stopSearching() }
     BackHandler(here && !searching && tab != 0) { tab = 0 }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE && maxWidth >= 540.dp
+        val sides = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {
             Ground()
-            val destination = if (searching) -1 else tab
             val flight = LocalFlight.current
-            AnimatedContent(
-                destination,
-                Modifier.widthIn(max = 640.dp).fillMaxSize(),
-                transitionSpec = {
-                    val enter = fadeIn(tween(200))
-                    if (targetState < 0 || initialState < 0) enter togetherWith fadeOut(tween(140))
-                    else {
-                        val direction = if (targetState > initialState) 1 else -1
-                        (enter + slideInHorizontally(tween(230)) { direction * it / 15 }) togetherWith fadeOut(tween(140))
-                    }
-                },
-                label = "tabs",
-            ) { shown ->
-                // What flies lies above everything, so nothing does while there is a search: it would cover the field.
-                CompositionLocalProvider(LocalFlight provides flight.takeIf { shown == destination && !searching }, LocalPage provides window) {
-                    when (shown) {
-                        -1 -> SearchPage(last.second, last.first, chats.orEmpty()) {
-                            stopSearching()
-                            onOpen(it)
+            val room = if (landscape) sides else Modifier.widthIn(max = 640.dp)
+            CompositionLocalProvider(LocalPage provides window, LocalSideTabs provides landscape) {
+                Tabs(tab.takeUnless { searching }, 3, landscape, room.fillMaxSize(), { !chatList.isScrollInProgress && here }) { shown, front ->
+                    // What flies lies above everything, so nothing does while there is a search: it would cover the field.
+                    CompositionLocalProvider(LocalFlight provides flight.takeIf { front }) {
+                        Box(if (landscape) Modifier.padding(end = SideTabsRoom) else Modifier) {
+                            saved.SaveableStateProvider(shown) {
+                                when (shown) {
+                                    0 -> ChatsPage(chats, chatList, landscape = landscape, onShowAside = { asideOpen = true }, onNew = { meeting = true }, onOpen = onOpen)
+                                    1 -> CallsPage(callList, onOpen)
+                                    else -> YouPage(youScroll, onBlocked = { blockedOpen = true }) { licencesOpen = true }
+                                }
+                            }
                         }
-                        else -> saved.SaveableStateProvider(shown) {
-                            when (shown) {
-                                0 -> ChatsPage(chats, chatList, onShowAside = { asideOpen = true }, onNew = { meeting = true }, onOpen = onOpen)
-                                1 -> CallsPage(callList, onOpen)
-                                else -> YouPage(youScroll, onBlocked = { blockedOpen = true }) { licencesOpen = true }
+                    }
+                }
+                CompositionLocalProvider(LocalFlight provides null) {
+                    AnimatedVisibility(searching, room, enter = fadeIn(tween(200)), exit = fadeOut(tween(140))) {
+                        Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
+                            SearchPage(last.second, last.first, chats.orEmpty(), fieldAbove = landscape) {
+                                stopSearching()
+                                onOpen(it)
                             }
                         }
                     }
@@ -198,40 +222,59 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
             }
         }
         TopEdge(page)
-        CallBar(page, Modifier.align(Alignment.BottomCenter).then(above).padding(bottom = 82.dp), below = true)
-        UndoBar(page, Modifier.align(Alignment.BottomCenter).then(above).padding(bottom = 82.dp + callRoom()))
-        // One turns into the other in its place, and both stand on the same line. The way up to the keyboard comes after that.
+        val overlays = if (landscape) 14.dp else 82.dp
+        CallBar(page, Modifier.align(Alignment.BottomCenter).then(above).padding(bottom = overlays), below = true)
+        UndoBar(page, Modifier.align(Alignment.BottomCenter).then(above).padding(bottom = overlays + callRoom()))
+        val arrives = rememberTurn(landscape)
+        // At the side the search grows out of its button at the top, below the tabs turn into it.
         AnimatedContent(
-            searching, Modifier.align(Alignment.BottomCenter).then(above).padding(bottom = 10.dp).widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 20.dp),
-            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) using null }, label = "bar",
-        ) { asks -> Row(Modifier.fillMaxWidth().height(64.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            if (asks) {
-                SearchField(words, page, Modifier.weight(1f)) { found?.firstOrNull()?.let { stopSearching(); onOpen(it) } }
-                LiquidButton(stopSearching, page, Modifier.semantics { contentDescription = "Close search" }, height = 56.dp, padding = 17.dp) {
-                    Icon(Icons.Cross, null)
-                }
-            } else {
-                Box(Modifier.weight(1f)) {
-                    LiquidBottomTabs(selected, { tab = it }, page, 3, Modifier.fillMaxWidth(), onTap = ::top) {
-                        listOf(Icons.Chats to "Chats", Icons.Call to "Calls", Icons.You to "You").forEachIndexed { index, (icon, name) ->
-                            val waiting = if (index == 0 && unread > 0) Modifier.semantics { stateDescription = if (unread == 1) "1 unread chat" else "$unread unread chats" } else Modifier
-                            LiquidBottomTab(index == tab, { top(index); tab = index }, waiting) {
-                                Icon(icon, null, size = 23.dp)
-                                Text(name, style = Type.tab, maxLines = 1)
-                            }
+            searching, Modifier.fillMaxSize(),
+            transitionSpec = {
+                val comes = if (landscape && targetState) fadeIn(tween(180)) + slideInHorizontally(spring(0.9f, 520f)) { it / 12 } else fadeIn(tween(160))
+                comes togetherWith fadeOut(tween(120)) using null
+            },
+            label = "bar",
+        ) { asks ->
+            Box(Modifier.fillMaxSize().then(sides).then(if (landscape) Modifier.statusBarsPadding().navigationBarsPadding() else above), if (landscape) Alignment.TopCenter else Alignment.BottomCenter) {
+                if (asks) Row(
+                    (if (landscape) Modifier.padding(top = 8.dp).widthIn(max = 640.dp) else Modifier.padding(bottom = 10.dp).widthIn(max = 420.dp)).fillMaxWidth().padding(horizontal = 20.dp).height(if (landscape) 56.dp else 64.dp),
+                    Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+                ) {
+                    SearchField(words, page, Modifier.weight(1f)) { found?.firstOrNull()?.let { stopSearching(); onOpen(it) } }
+                    LiquidButton(stopSearching, page, Modifier.semantics { contentDescription = "Close search" }, height = 56.dp, padding = 17.dp) {
+                        Icon(Icons.Cross, null)
+                    }
+                } else {
+                    val search: @Composable () -> Unit = {
+                        LiquidButton({ searching = true }, page, Modifier.semantics { contentDescription = "Search" }, height = 64.dp, padding = 21.dp) {
+                            Icon(Icons.Search, null)
                         }
                     }
-                    // Above the bar and not in it: the bar draws what it holds in one colour under its glass, and a number would be lost there.
-                    Row(Modifier.matchParentSize().padding(horizontal = 4.dp)) {
-                        Box(Modifier.weight(1f), Alignment.TopCenter) { Badge(unread, Modifier.padding(top = 5.dp).offset(x = 17.dp)) }
-                        Spacer(Modifier.weight(2f))
+                    val bar: @Composable (Modifier) -> Unit = { place ->
+                        TabBar(selected, tab, unread, page, landscape, place, { tab = it }, ::top)
+                    }
+                    if (landscape) Column(
+                        Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).width(64.dp).graphicsLayer {
+                            alpha = arrives().coerceIn(0f, 1f)
+                            translationX = (1f - arrives()) * 40.dp.toPx()
+                        },
+                        Arrangement.spacedBy(10.dp),
+                    ) {
+                        search()
+                        bar(Modifier.weight(1f, fill = false).height(208.dp))
+                    } else Row(
+                        Modifier.padding(bottom = 10.dp).widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 20.dp).graphicsLayer {
+                            alpha = arrives().coerceIn(0f, 1f)
+                            translationY = (1f - arrives()) * 40.dp.toPx()
+                        },
+                        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+                    ) {
+                        bar(Modifier.weight(1f))
+                        search()
                     }
                 }
-                LiquidButton({ searching = true }, page, Modifier.semantics { contentDescription = "Search" }, height = 64.dp, padding = 21.dp) {
-                    Icon(Icons.Search, null)
-                }
             }
-        } }
+        }
         if (tab == 2 && !searching) CompositionLocalProvider(LocalUnder provides page) {
             BlockedSheet(here && blockedOpen) { blockedOpen = false }
             LicencesSheet(here && licencesOpen) { licencesOpen = false }
@@ -247,6 +290,97 @@ fun Home(chats: List<Chat>?, here: Boolean, onOpen: (Chat) -> Unit) {
                 keyboard?.hide()
                 onOpen(chat)
             }
+        }
+    }
+}
+
+/** The glass bar with the three tabs: below the page, or [upright] beside it. */
+@Composable
+private fun TabBar(selected: () -> Int, tab: Int, unread: Int, page: Backdrop, upright: Boolean, modifier: Modifier, choose: (Int) -> Unit, top: (Int) -> Unit) = Box(modifier) {
+    LiquidBottomTabs(selected, choose, page, 3, if (upright) Modifier else Modifier.fillMaxWidth(), onTap = top, upright = upright) {
+        for ((index, entry) in TABS.withIndex()) {
+            val waiting = if (index == 0 && unread > 0) Modifier.semantics { stateDescription = if (unread == 1) "1 unread chat" else "$unread unread chats" } else Modifier
+            LiquidBottomTab(index == tab, { top(index); choose(index) }, waiting) {
+                Icon(entry.first, null, size = if (upright) 21.dp else 23.dp)
+                Text(entry.second, style = Type.tab, maxLines = 1)
+            }
+        }
+    }
+    // Lies above the glass, which would take its colour.
+    if (upright) Badge(unread, Modifier.align(Alignment.TopCenter).padding(top = 9.dp).offset(x = 14.dp))
+    else Row(Modifier.matchParentSize().padding(horizontal = 4.dp)) {
+        Box(Modifier.weight(1f), Alignment.TopCenter) { Badge(unread, Modifier.padding(top = 5.dp).offset(x = 17.dp)) }
+        Spacer(Modifier.weight(2f))
+    }
+}
+
+private val TABS = listOf(Icons.Chats to "Chats", Icons.Call to "Calls", Icons.You to "You")
+
+/** From 0 to 1 once the phone was turned, for what comes to another edge of the screen then. Android turns the rest. */
+@Composable
+private fun rememberTurn(landscape: Boolean): () -> Float {
+    val was = remember { booleanArrayOf(landscape) }
+    val way = remember(landscape) { Animatable(if (was[0] == landscape) 1f else 0f) }
+    LaunchedEffect(way) {
+        was[0] = landscape
+        way.animateTo(1f, spring(0.86f, 300f))
+    }
+    return remember(way) { { way.value } }
+}
+
+/**
+ * The pages behind the tabs. One that was shown stays, out of sight, so that coming back to it only moves a picture and builds nothing anew.
+ * The others are made while nobody is busy, one by one. When the phone is turned, those out of sight go: only one page has to find its new
+ * place in that moment. [shown] is null while something else covers them all.
+ */
+@Composable
+private fun Tabs(shown: Int?, count: Int, landscape: Boolean, modifier: Modifier, idle: () -> Boolean, page: @Composable (index: Int, front: Boolean) -> Unit) {
+    val made = remember { mutableStateListOf<Int>() }
+    val quiet by rememberUpdatedState(idle)
+    var from by remember { mutableIntStateOf(shown ?: 0) }
+    var last by remember { mutableIntStateOf(shown ?: 0) }
+    val turned = remember { booleanArrayOf(landscape) }
+    if (turned[0] != landscape) {
+        turned[0] = landscape
+        made.retainAll { it == (shown ?: last) }
+    }
+    if (shown != null && shown !in made) made += shown
+    LaunchedEffect(landscape) {
+        delay(1500)
+        for (index in 0 until count) {
+            snapshotFlow { quiet() }.first { it }
+            if (index !in made) made += index
+            delay(400)
+        }
+    }
+    if (shown != null && shown != last) {
+        from = last
+        last = shown
+    }
+    Box(modifier) {
+        for (index in made.sorted()) key(index) {
+            val front = index == shown
+            val strength = remember { Animatable(if (front && made.size == 1) 1f else 0f) } // the very first page is simply there
+            val aside = remember { Animatable(0f) }
+            LaunchedEffect(front) {
+                if (!front) strength.animateTo(0f, tween(140)) else {
+                    // Another tab lies to the side it comes from. After a search the page was there all along.
+                    if (strength.value == 0f && from != index) aside.snapTo(if (index > from) 1f else -1f)
+                    launch { strength.animateTo(1f, tween(200)) }
+                    aside.animateTo(0f, spring(1f, 700f))
+                }
+            }
+            val seen by remember { derivedStateOf { strength.value > 0f } }
+            Box(
+                Modifier.zIndex(if (front) 1f else 0f).layout { measurable, limits ->
+                    val placed = measurable.measure(limits)
+                    // What isn't placed isn't drawn, can't be touched and isn't read out.
+                    layout(placed.width, placed.height) { if (front || seen) placed.place(0, 0) }
+                }.graphicsLayer {
+                    alpha = strength.value
+                    translationX = aside.value * size.width / 15
+                },
+            ) { page(index, front) }
         }
     }
 }
@@ -306,7 +440,7 @@ fun PageTitle(text: String, modifier: Modifier = Modifier, maxLines: Int = 2) =
 fun topRoom() = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 18.dp
 
 @Composable
-fun bottomRoom() = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + BarRoom + callRoom()
+fun bottomRoom() = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + (if (LocalSideTabs.current) 18.dp else BarRoom) + callRoom()
 
 /** Says what is wrong and offers the one thing that helps. Shows nothing while all is well. */
 @Composable

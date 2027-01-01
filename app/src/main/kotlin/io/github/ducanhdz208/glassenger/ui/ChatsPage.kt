@@ -12,20 +12,28 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -39,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,13 +101,12 @@ private enum class Filter(val label: String) { ALL("All"), UNREAD("Unread"), GRO
 
 /** The way in: people to write to, what is new, and every chat below. */
 @Composable
-fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, onNew: () -> Unit, onOpen: (Chat) -> Unit) {
+fun ChatsPage(chats: List<Chat>?, list: LazyListState, landscape: Boolean, onShowAside: () -> Unit, onNew: () -> Unit, onOpen: (Chat) -> Unit) {
     val app = LocalContext.current.glassenger
     val palette = LocalPalette.current
     val link by app.messenger.link.collectAsStateWithLifecycle()
     val settings by app.settings.state.collectAsStateWithLifecycle()
     val account = app.accounts.seat.collectAsStateWithLifecycle().value.key
-    val plain = rememberCardBackdrop(palette.ground)
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     val now = rememberNow()
     val unread = remember(chats) { chats.orEmpty().count { it.unread } }
@@ -122,38 +130,36 @@ fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, 
         swiping.open = null
         snapshotFlow { list.isScrollInProgress }.filter { it }.collect { swiping.open = null }
     }
-    PullToRefresh(topRoom() + 8.dp, { app.messenger.refresh()?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }) {
-    LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), list, PaddingValues(top = topRoom(), bottom = bottomRoom())) {
-        item("title") {
-            Row(Modifier.padding(start = 20.dp, end = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                BrandTitle("Glassenger")
-                val state = when (link.state) {
-                    Link.CONNECTING -> "Connecting…"
-                    Link.OFFLINE -> "Offline"
-                    else -> ""
-                }
-                Crossfade(state, Modifier.weight(1f).padding(top = 5.dp), tween(220), "state") { Text(it, Modifier.fillMaxWidth(), Type.subhead, palette.secondary, maxLines = 1) }
-                LiquidButton(onNew, plain, Modifier.semantics { contentDescription = "New chat" }, height = 38.dp, padding = 9.dp, floats = false, surfaceColor = palette.fill) { Icon(Icons.Write, null, size = 20.dp) }
-                AccountButton()
-            }
+    val top = topRoom()
+    val bottom = bottomRoom()
+    val people = rememberLazyListState()
+    // The title and the people leave the list when the phone is turned. Whoever was at its top is there again in the first picture.
+    val turned = remember { booleanArrayOf(landscape) }
+    SideEffect {
+        if (turned[0] != landscape) {
+            turned[0] = landscape
+            if (Snapshot.withoutReadObservation { list.firstVisibleItemIndex } <= 2) list.requestScrollToItem(0)
         }
+    }
+    val entries: LazyListScope.() -> Unit = {
+        if (!landscape) item("title") { Header(link.state, onNew) }
         item("trouble") { Trouble(Modifier.animateItem().padding(horizontal = 16.dp).padding(top = 14.dp)) }
-        if (!chats.isNullOrEmpty()) item("people") { PeopleRow(chats, now, onOpen) }
+        if (!landscape && !chats.isNullOrEmpty()) item("people") { PeopleTray(chats, now, people, false, onOpen = onOpen) }
         if (link.history == Link.LOCKED && account !in settings.pinLater) item("locked") {
             LockedCard(Modifier.animateItem().padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 4.dp)) { app.settings.update { it.copy(pinLater = it.pinLater + account) } }
         }
         if (!chats.isNullOrEmpty()) item("filters") {
             // What was put away has its place at the end, however narrow the phone is.
             Row(Modifier.animateItem().fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-                for (one in Filter.entries) Chip(if (one == Filter.UNREAD && unread > 0) "Unread $unread" else one.label, one == filter) { filter = one }
-            }
-            val waiting = when (knocks) {
-                0 -> "Archived chats and requests"
-                1 -> "Archived chats and requests, 1 new request"
-                else -> "Archived chats and requests, $knocks new requests"
-            }
-            Round(Icons.Archive, waiting, Modifier.padding(end = 14.dp), knocks, onShowAside)
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+                    for (one in Filter.entries) Chip(if (one == Filter.UNREAD && unread > 0) "Unread $unread" else one.label, one == filter) { filter = one }
+                }
+                val waiting = when (knocks) {
+                    0 -> "Archived chats and requests"
+                    1 -> "Archived chats and requests, 1 new request"
+                    else -> "Archived chats and requests, $knocks new requests"
+                }
+                Round(Icons.Archive, waiting, Modifier.padding(end = 14.dp), knocks, onShowAside)
             }
         }
         if (chats != null && shown.isEmpty()) item("empty") {
@@ -182,6 +188,46 @@ fun ChatsPage(chats: List<Chat>?, list: LazyListState, onShowAside: () -> Unit, 
             }
         }
     }
+    Column(Modifier.fillMaxSize()) {
+        if (landscape) Box(Modifier.padding(top = top, bottom = 8.dp)) { Header(link.state, onNew) }
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            if (landscape && !chats.isNullOrEmpty()) {
+                Box(Modifier.width(88.dp).fillMaxHeight().fadesAbove(people), Alignment.TopCenter) { PeopleTray(chats, now, people, true, bottom, onOpen) }
+            }
+            // Always in this place, so that it stays the same list however the phone is held.
+            Box(Modifier.weight(1f).fillMaxHeight().then(if (landscape) Modifier.fadesAbove(list) else Modifier)) {
+                PullToRefresh(if (landscape) 0.dp else top + 8.dp, { app.messenger.refresh()?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }) {
+                    LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(top = if (landscape) 0.dp else top, bottom = bottom), content = entries)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(link: String, onNew: () -> Unit) {
+    val palette = LocalPalette.current
+    Row(Modifier.padding(start = 20.dp, end = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        BrandTitle("Glassenger")
+        val state = when (link) {
+            Link.CONNECTING -> "Connecting…"
+            Link.OFFLINE -> "Offline"
+            else -> ""
+        }
+        Crossfade(state, Modifier.weight(1f).padding(top = 5.dp), tween(220), "state") { Text(it, Modifier.fillMaxWidth(), Type.subhead, palette.secondary, maxLines = 1) }
+        LiquidButton(onNew, rememberCardBackdrop(palette.ground), Modifier.semantics { contentDescription = "New chat" }, height = 38.dp, padding = 9.dp, floats = false, surfaceColor = palette.fill) { Icon(Icons.Write, null, size = 20.dp) }
+        AccountButton()
+    }
+}
+
+/** What scrolls up under a title that stays fades away there. Only in the picture, and only once something is up there. */
+private fun Modifier.fadesAbove(list: LazyListState): Modifier {
+    fun gone(high: Float) = if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / high).coerceIn(0f, 1f)
+    return graphicsLayer { compositingStrategy = if (list.canScrollBackward) CompositingStrategy.Offscreen else CompositingStrategy.Auto }.drawWithContent {
+        drawContent()
+        val high = 14.dp.toPx()
+        val share = gone(high)
+        if (share > 0f) drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 1f - share), Color.Black), 0f, high), size = Size(size.width, high), blendMode = BlendMode.DstIn)
     }
 }
 
@@ -246,7 +292,7 @@ private fun Chip(label: String, on: Boolean, tap: () -> Unit) {
     val ground by animateColorAsState(if (on) palette.ink else palette.fill, tween(200), label = "chip")
     val words by animateColorAsState(if (on) palette.ground else palette.ink, tween(200), label = "chip words")
     // Looks 36 high and can be hit on 48.
-    Box(Modifier.height(48.dp).selectable(on, null, null, role = Role.Tab, onClick = tap), Alignment.Center) {
+    Box(Modifier.height(48.dp).selectable(on, null, null, role = Role.Tab, onClick = tap).semantics { contentDescription = label }, Alignment.Center) {
         SmallButton(tap, Modifier.clearAndSetSemantics {}, height = 37.dp, padding = 16.dp, color = ground) { Text(label, style = Type.subheadStrong, color = words, maxLines = 1) }
     }
 }

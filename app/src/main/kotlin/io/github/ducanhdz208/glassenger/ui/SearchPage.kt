@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -60,7 +62,7 @@ import kotlinx.coroutines.delay
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SearchPage(found: List<Chat>, query: String, allChats: List<Chat>, modifier: Modifier = Modifier, onOpen: (Chat) -> Unit) {
+fun SearchPage(found: List<Chat>, query: String, allChats: List<Chat>, fieldAbove: Boolean, modifier: Modifier = Modifier, onOpen: (Chat) -> Unit) {
     val app = LocalContext.current.glassenger
     val messenger = app.messenger
     val palette = LocalPalette.current
@@ -126,9 +128,11 @@ fun SearchPage(found: List<Chat>, query: String, allChats: List<Chat>, modifier:
 
     // Room for the keyboard is made once, and not anew with every step of its way.
     val keys = with(LocalDensity.current) { (WindowInsets.imeAnimationTarget.getBottom(this) - WindowInsets.navigationBars.getBottom(this)).coerceAtLeast(0).toDp() }
-    LazyColumn(modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = PaddingValues(top = topRoom(), bottom = bottomRoom() + keys)) {
-        item("title") { PageTitle("Search", Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
-        if (trimmed.length >= 2) item("filters") { FilterRow(filtering, authors, moves()) }
+    LazyColumn(modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = PaddingValues(top = topRoom() + if (fieldAbove) FieldRoom else 0.dp, bottom = bottomRoom() + keys)) {
+        // Something always stands first, or what comes above the results would come above the edge.
+        item("title") { if (fieldAbove) Spacer(Modifier.height(1.dp)) else PageTitle("Search", Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp)) }
+        // Beside a phone's short side the keyboard leaves room for a line or two, and those belong to the results.
+        if (trimmed.length >= 2 && !(fieldAbove && keys > 0.dp)) item("filters") { FilterRow(filtering, authors, moves()) }
         if (found.isEmpty() && fresh.isEmpty() && put.isEmpty() && besides.isEmpty() && hits.isEmpty() && problem.isEmpty()) item("empty") {
             val searching = ask && !answered || trimmed.length >= 2 && sought != wanted
             Text(if (searching) "Searching…" else "Nothing found", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = palette.secondary)
