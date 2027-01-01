@@ -49,8 +49,12 @@ class HeadStart(private val app: GlassengerApp) {
         called.edit().putLong(key(callee), System.currentTimeMillis()).putBoolean("${key(callee)} video", callee.video).apply()
     }
 
+    /** Somebody called, who may well be called back: at once when nobody took it ([missed]). */
+    fun rang(callee: Callee, missed: Boolean) =
+        called.edit().putLong(key(callee), System.currentTimeMillis() - if (missed) JUST else 0).putBoolean("${key(callee)} video", callee.video).apply()
+
     /**
-     * The chat of somebody who was called before is open: their call is prepared before anybody asks for it, for a few minutes. Not when the
+     * The chat of somebody who called or was called before is open: their call is prepared before anybody asks for it, for a few minutes. Not when the
      * phone saves power, and not again and again, since Facebook sees every page that is opened.
      */
     fun guess(chat: Chat) {
@@ -76,10 +80,11 @@ class HeadStart(private val app: GlassengerApp) {
 
     companion object {
         private const val KEPT = 3 * 60_000L
+        private const val JUST = 60_000L
         private const val DAY = 24 * 3_600_000L
 
-        /** Whether a page is worth opening: for somebody who was called at [last], in the past month but not just now, and not soon after such a [guess]. */
-        fun likely(last: Long, guess: Long, now: Long): Boolean = now - last in 60_000..30 * DAY && now - guess > KEPT
+        /** Whether a page is worth opening: for somebody who called or was called at [last], in the past month but not just now, and not soon after such a [guess]. */
+        fun likely(last: Long, guess: Long, now: Long): Boolean = now - last in JUST..30 * DAY && now - guess > KEPT
     }
 
     /** The chat is no longer there to call from. A call that was chosen covers it too, and keeps the page. */

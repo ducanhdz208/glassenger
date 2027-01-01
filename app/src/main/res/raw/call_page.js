@@ -130,6 +130,11 @@
     }) || null;
   }
 
+  // Whether the camera is on for the other side. They go by the page's button, so a camera that only runs here does not count where there is one.
+  function films(at) {
+    return !!at('cameraOff') || !at('cameraOn') && !!(window.glassengerVideo && glassengerVideo.active && glassengerVideo.active());
+  }
+
   function states() {
     var count = {};
     calls.forEach(function (call) { count[call.connectionState] = (count[call.connectionState] || 0) + 1; });
@@ -151,7 +156,7 @@
       });
       return {
         start: !!start, end: !!at('end'), redial: !!at('redial'), rings: !!rings,
-        muted: !!at('unmute'), camera: !!(at('cameraOff') || (window.glassengerVideo && glassengerVideo.active && glassengerVideo.active())), cameraReady: !!(at('cameraOn') || at('cameraOff')),
+        muted: !!at('unmute'), camera: films(at), cameraReady: !!(at('cameraOn') || at('cameraOff')),
         login: !!document.querySelector('input[type=password][name=pass],input[type=password]#pass'),
         on: calls.some(function (call) { return call.connectionState === 'connected'; }),
         text: document.body && !name ? document.body.innerText.slice(0, 400) : '',

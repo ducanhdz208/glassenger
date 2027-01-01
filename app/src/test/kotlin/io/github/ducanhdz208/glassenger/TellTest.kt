@@ -12,6 +12,7 @@ import io.github.ducanhdz208.glassenger.core.Quiet
 import io.github.ducanhdz208.glassenger.core.Reacted
 import io.github.ducanhdz208.glassenger.core.Setup
 import io.github.ducanhdz208.glassenger.core.Sound
+import io.github.ducanhdz208.glassenger.core.Standstill
 import io.github.ducanhdz208.glassenger.core.Step
 import io.github.ducanhdz208.glassenger.core.Tell
 import io.github.ducanhdz208.glassenger.core.Told
@@ -164,7 +165,8 @@ class SetupTest {
         assertEquals(Mark.UNSURE, steps[Step.AUTOSTART])
         assertEquals(Mark.UNSURE, steps[Step.POPUPS])
         assertEquals("Check", Setup.sum(Setup.of(vivo)))
-        val looked = Setup.of(vivo, setOf(Step.SEEN, Step.AUTOSTART, Step.POPUPS))
+        assertEquals(Mark.UNSURE, steps[Step.POWER])
+        val looked = Setup.of(vivo, setOf(Step.POWER, Step.SEEN, Step.AUTOSTART, Step.POPUPS))
         assertEquals(Mark.LOOKED, looked.toMap()[Step.SEEN])
         assertEquals(Mark.LOOKED, looked.toMap()[Step.POPUPS])
         assertEquals(null, Setup.next(looked))
@@ -176,9 +178,28 @@ class SetupTest {
         assertEquals(Step.ALLOWED, Setup.next(Setup.of(fresh)))
         assertEquals("3 missing", Setup.sum(Setup.of(fresh)))
         assertEquals(Step.STAYING, Setup.next(Setup.of(fresh.copy(on = true, allowed = true))))
-        assertEquals(Step.SEEN, Setup.next(Setup.of(fresh.copy(on = true, allowed = true, stays = true))))
+        assertEquals(Step.POWER, Setup.next(Setup.of(fresh.copy(on = true, allowed = true, stays = true))))
+        assertEquals(Step.SEEN, Setup.next(Setup.of(fresh.copy(on = true, allowed = true, stays = true), setOf(Step.POWER))))
         assertEquals(Mark.UNSURE, Setup.of(fresh).toMap()[Step.POPUPS])
         assertEquals(Mark.LOOKED, Setup.of(fresh, setOf(Step.POPUPS)).toMap()[Step.POPUPS])
+    }
+
+    @Test
+    fun `a phone that held the app still is told so, even to somebody who has looked`() {
+        val vivo = good.copy(maker = Maker.VIVO, froze = true)
+        assertEquals(Mark.MISSING, Setup.of(vivo, Step.entries.toSet()).toMap()[Step.POWER])
+        assertEquals("1 missing", Setup.sum(Setup.of(vivo, Step.entries.toSet())))
+        assertEquals("other makers have no such page that is known", null, Setup.of(good.copy(froze = true)).toMap()[Step.POWER])
+    }
+
+    @Test
+    fun `sleep is told from being held still`() {
+        assertFalse("from one alarm to the next", Standstill.breaks(Standstill.EVERY + 30_000, alarm = true))
+        assertTrue("two of them did not come", Standstill.breaks(3 * Standstill.EVERY, alarm = true))
+        assertFalse("a phone in a pocket", Standstill.breaks(MINUTE, alarm = false))
+        assertTrue(Standstill.breaks(3 * MINUTE, alarm = false))
+        assertFalse(Standstill.froze(2 * Standstill.EVERY))
+        assertTrue("a night", Standstill.froze(6 * HOUR))
     }
 
     @Test

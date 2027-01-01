@@ -238,8 +238,8 @@ class GlassengerApp : Application() {
     private val upright by lazy { getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "glassenger:news").apply { setReferenceCounted(false) } }
 
     /** News came in while the phone slept. It may fall asleep again before they are read and announced, and then they would come with the next tap. */
-    fun stayUp() {
-        if (accounts.staying && !inView) runCatching { upright.acquire(8_000) }
+    fun stayUp(long: Long = 8_000) {
+        if (accounts.staying && !inView) runCatching { upright.acquire(long) }
     }
 
     /** Whether somebody is looking at the app. */

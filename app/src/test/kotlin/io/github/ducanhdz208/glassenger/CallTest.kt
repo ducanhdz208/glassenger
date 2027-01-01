@@ -327,6 +327,8 @@ class CallTest {
         val now = 100 * day
         assertTrue(HeadStart.likely(now - day, 0, now))
         assertFalse("never called", HeadStart.likely(0, 0, now))
+        assertFalse("they have only just hung up", HeadStart.likely(now - 5_000, 0, now))
+        assertTrue("a call that nobody took is put down as of a minute ago, to be called back at once", HeadStart.likely(now - 60_000, 0, now))
         assertFalse("long ago", HeadStart.likely(now - 31 * day, 0, now))
         assertFalse("just guessed", HeadStart.likely(now - day, now - 60_000, now))
     }
@@ -583,6 +585,19 @@ class CallTest {
         assertTrue(call.filmed)
         assertFalse(call.copy(film = Wish(false, 0, Wish.CAMERA)).filmed)
         assertTrue("and so does the microphone", call.copy(mute = Wish(true, 0, Wish.MICROPHONE)).silent && !call.silent)
+    }
+
+    @Test
+    fun `one's own picture does not hide that the other one sees no camera`() {
+        fun read(camera: Boolean, ready: Boolean, end: Boolean = true) =
+            CallPage.read("""{"end":$end,"on":$end,"camera":$camera,"cameraReady":$ready,"video":{"mine":true}}""", if (end) Phase.TALKING else Phase.OPENING)
+        val off = read(camera = false, ready = true)
+        assertFalse("the page's button says it is off", off.films)
+        assertFalse(CallState(Callee("1", "10", "20", "Mai", "", video = true), now = off).filmed)
+        assertEquals("so the lost press is made up for", Step.PRESS, Wish(true, 0, Wish.CAMERA).next(off.films, off.cameraReady, 3_100))
+        assertTrue(read(camera = true, ready = true).films)
+        assertTrue("the page has no such button that is known", read(camera = false, ready = false).films)
+        assertTrue("the call has not begun", read(camera = false, ready = true, end = false).films)
     }
 
     @Test

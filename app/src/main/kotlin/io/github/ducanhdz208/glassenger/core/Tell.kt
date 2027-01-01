@@ -40,7 +40,7 @@ interface Telling {
 // ---- Setting up ----
 
 /** Makers whose systems have switches of their own for each app, or close what runs in the background. */
-enum class Maker(val title: String, private val names: List<String>, val switches: String = "", val autostart: List<Pair<String, String>> = emptyList()) {
+enum class Maker(val title: String, private val names: List<String>, val switches: String = "", val autostart: List<Pair<String, String>> = emptyList(), val power: List<Pair<String, String>> = emptyList()) {
     // The pages are those that Threema, AutoStarter and others open. None of them is documented, so each may be missing.
     VIVO(
         "vivo", listOf("vivo", "iqoo"), "Floating, Lock screen, Sound and Vibration",
@@ -48,6 +48,11 @@ enum class Maker(val title: String, private val names: List<String>, val switche
             "com.vivo.permissionmanager" to "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
             "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager",
             "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
+        ),
+        // Without this vivo holds the whole app still for hours, whatever Android itself allows.
+        power = listOf(
+            "com.vivo.abe" to "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity",
+            "com.iqoo.powersaving" to "com.iqoo.powersaving.PowerSavingManagerActivity",
         ),
     ),
     XIAOMI("Xiaomi", listOf("xiaomi", "redmi", "poco"), "Floating, Lock screen, Sound and Vibration", listOf("com.miui.securitycenter" to "com.miui.permcenter.autostart.AutoStartManagementActivity")),
@@ -85,7 +90,7 @@ enum class Maker(val title: String, private val names: List<String>, val switche
 
 /** What has to be right for a message to be noticed, in the order in which it is asked for. The names are stored, so none may go. */
 @Serializable
-enum class Step { ALLOWED, STAYING, SEEN, AUTOSTART, CALLS, POPUPS }
+enum class Step { ALLOWED, STAYING, POWER, SEEN, AUTOSTART, CALLS, POPUPS }
 
 /** How the phone stands to notifications, as far as an app can read it. */
 data class Phone(
@@ -98,6 +103,7 @@ data class Phone(
     val shakes: Boolean = true,
     val locked: Boolean = true, // may be seen on the locked screen
     val rings: Boolean = true, // a call may light up the screen
+    val froze: Boolean = false, // it has held Glassenger still for long, although it should stay
 )
 
 /** UNSURE is what the maker keeps to itself, LOOKED the same after the person has been there. */
@@ -108,6 +114,8 @@ object Setup {
         when (step) {
             Step.ALLOWED -> read(phone.on && phone.allowed)
             Step.STAYING -> read(phone.stays)
+            // It can't be read, but it shows.
+            Step.POWER -> if (phone.maker.power.isEmpty()) null else if (phone.froze) Mark.MISSING else unread(step, looked)
             // Who has looked at it and left it as it is wants it so.
             Step.SEEN -> if (off(phone).isNotEmpty()) (if (step in looked) Mark.LOOKED else Mark.MISSING) else if (phone.maker.switches.isEmpty()) Mark.DONE else unread(step, looked)
             Step.AUTOSTART -> if (phone.maker.autostart.isEmpty()) null else unread(step, looked)
@@ -130,6 +138,18 @@ object Setup {
         val missing = steps.count { it.second == Mark.MISSING }
         return if (missing > 0) "$missing missing" else if (next(steps) != null) "Check" else "All set"
     }
+}
+
+/** For how long the app was not allowed to run, in milliseconds, and what follows from it. */
+object Standstill {
+    /** How often the phone is woken to look at the connection. Android does not allow it more often in Doze. */
+    const val EVERY = 9 * 60_000L
+
+    /** Whether the connection should be begun anew. Between two of the alarms ([alarm]) a sleeping phone runs nothing at all, and the connection survives that. */
+    fun breaks(gap: Long, alarm: Boolean): Boolean = gap > if (alarm) 2 * EVERY else 150_000L
+
+    /** Whether not even the alarms came through: then it is not Android's sleep, but the maker holds the app still. */
+    fun froze(gap: Long): Boolean = gap > 30 * 60_000L
 }
 
 // ---- Sound ----

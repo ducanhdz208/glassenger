@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.0.3 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 2.0.5 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,20 @@ repository. Without this key no installed Glassenger can be updated, so keep a b
 | Doubled pictures dropped, Glassenger page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 2.0.5
+
+Kotlin tests, and the two scripts in Chromium against pages that stand in for Facebook's. **Not tried with the real Facebook.**
+
+- **The camera of a call stayed off for the other one after it was turned off and on** (reported by the owner). `call_page.js` said that the camera was on as soon as one's own ran, so a press that the page had missed was never made up for.
+  In a call the page's button decides now (`films`), and where the page won't turn it on, the camera goes off here too. The log then says "the page did not turn the camera on".
+- `call_video.js` opened the camera at the same moment as the page did. Where a phone gives it only once, the page's turn failed every time; elsewhere the second one stayed open after the camera was turned off. Now the page comes first, and
+  `again` only helps where it has not opened one 0.4 s later.
+- `misses` in `trycall` loses the first press that should turn the camera on again.
+- **No messages at night** (the owner's log of 2.0.4, vivo, Android 17): "held still 9 times, longest 22027s". From 06:17 to 12:24 nothing of Glassenger ran, not even its alarms, although the service stood and Android's own battery
+  exemption was given. vivo has a switch beside that, Battery → Background power consumption, and it was off. It is a step of the setup now (`Step.POWER`), marked as missing once the phone has held Glassenger still for half an hour.
+  The pages that it opens (`Maker.power`) were not seen on the phone. The alarm is an exact one where Android allows that, and one that comes late begins the connection anew (`Standstill`). Whether an exact alarm gets through with the switch off is not known.
+- **Faster**: the browser connects to Facebook while the login is still being unlocked (`greet`), where the phone's WebView can. The page is also opened beforehand in the chat of somebody who called, and at once after a call that nobody took (`HeadStart.rang`).
 
 ## New in 2.0.1
 

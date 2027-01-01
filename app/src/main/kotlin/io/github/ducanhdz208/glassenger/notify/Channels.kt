@@ -107,7 +107,7 @@ object Channels {
             Maker.of(Build.MANUFACTURER, Build.BRAND), on, system.areNotificationsEnabled() && importance > NotificationManager.IMPORTANCE_NONE, Stay.mayStay(context),
             pops = importance >= NotificationManager.IMPORTANCE_HIGH, sounds = loud && (channel == null || channel.sound != null), shakes = loud && channel?.shouldVibrate() != false,
             locked = channel?.lockscreenVisibility != Notification.VISIBILITY_SECRET && runCatching { Settings.Secure.getInt(context.contentResolver, "lock_screen_show_notifications", 1) }.getOrDefault(1) != 0,
-            rings = Build.VERSION.SDK_INT < 34 || system.canUseFullScreenIntent(),
+            rings = Build.VERSION.SDK_INT < 34 || system.canUseFullScreenIntent(), froze = Stay.froze,
         )
     }
 }

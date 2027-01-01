@@ -11,7 +11,7 @@ package io.github.ducanhdz208.glassenger.call
  * A ring that names its room (see [listenForTries]) has a page for that too, which lets in at once: with `shut` it has no button, with `stuck` nothing comes of
  * pressing it, and with `selfish` it goes in by itself, before anybody has answered.
  * A video call has the camera of the phone and somebody made up who moves. The log says how many pictures of each went through, and `blinks` turns the camera off
- * while the page is out of sight.
+ * while the page is out of sight, and `misses` loses the first press that should turn it on again.
  */
 object Stand {
     fun page(ways: String, incoming: Boolean, chat: Boolean, video: Boolean = false): String {
@@ -54,7 +54,7 @@ function ring() {
     setTimeout(function () {
       place.innerHTML = '<div role=button aria-label="End call" id=bye>End</div><div role=button aria-label="Mute mic" id=mute>Mute</div><div role=button id=see>Camera</div>';
       name();
-      see.onclick = function () { turn(!eye); };
+      see.onclick = function () { if (!eye && has('misses') && !missed) { missed = true; return console.log('stand: the camera button missed a press'); } turn(!eye); };
       document.getElementById('tune').play();
       bye.onclick = function () { console.log('stand: ended by Glassenger'); over('Call ended'); };
       mute.onclick = function () {
@@ -69,7 +69,7 @@ function ring() {
     }, has('slow') ? 12000 : 700);
   }, function (e) { console.log('stand: no microphone ' + e.name); go.removeAttribute('aria-disabled'); });
 }
-var a, b, eye = null, seen = null, sent = 0, got = 0;
+var a, b, missed = false, eye = null, seen = null, sent = 0, got = 0;
 function name() { see.setAttribute('aria-label', eye ? 'Turn off camera' : 'Turn on camera'); }
 function turn(on) {
   console.log('stand: camera ' + (on ? 'on' : 'off'));

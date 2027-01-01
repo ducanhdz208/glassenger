@@ -230,6 +230,7 @@ class Ringer(private val app: GlassengerApp) {
     private fun over() {
         val was = ringing ?: return
         silence()
+        app.headStart.rang(was, missed = true)
         app.sendBroadcast(CallActivity.over(app, was.peer))
         hangUp()
     }
@@ -246,6 +247,7 @@ class Ringer(private val app: GlassengerApp) {
 
     /** A call screen began a call. It holds the line itself, whether it answered or called somebody else. */
     internal fun answered(incoming: Boolean) {
+        if (incoming) ringing?.let { app.headStart.rang(it, missed = false) }
         silence(answered = incoming)
         hangUp()
         app.headStart.end()
