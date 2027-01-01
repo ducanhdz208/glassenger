@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.1.1 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 2.1.2 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,14 @@ repository. Without this key no installed Glassenger can be updated, so keep a b
 | Doubled pictures dropped, Glassenger page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 2.1.2
+
+The demo app on an emulator: a photo and a video from the sheet, and the way back. **Not tried on a real phone.**
+
+- **Photos and videos in "Media, files, and links" did not open** (reported by the owner). Since 2.0.1 the page about a chat is drawn in `InfoOverlay`, outside of what provides `LocalGallery` in `Root.kt`, so a tap called the default, which does nothing.
+  **Whatever is drawn beside the pages in `Root.kt` has to be given its locals itself**: their defaults are silent.
+- **Pictures in the README** (`docs/preview`, asked for by the owner): taken from the demo app, mostly in the light look. Its people have English names and cartoon faces now (`MakeFaces.kt`). `scripts/release.sh` lets WebP files through there.
 
 ## New in 2.1.1
 

@@ -20,7 +20,7 @@ T=$(mktemp -d); trap 'rm -rf $T' EXIT
 
 # Only text goes into the repository, apart from these. A key, a database or an app that lies around by mistake stops here.
 git add -A
-ODD=$(git diff --cached --numstat --diff-filter=AM | awk -F'\t' '$1 == "-" { print $3 }' | grep -vE '^(app/src/main/res/|gradle/wrapper/gradle-wrapper\.jar$)' || true)
+ODD=$(git diff --cached --numstat --diff-filter=AM | awk -F'\t' '$1 == "-" { print $3 }' | grep -vE '^(app/src/main/res/|docs/preview/[a-z-]+\.webp$|gradle/wrapper/gradle-wrapper\.jar$)' || true)
 [ -z "$ODD" ] || stop "Not text: $ODD"
 # git grep answers 1 when it finds nothing. Everything else is a find, or a mistake in the words. What scripts/licenses.sh collects is left
 # out: there stand the names and addresses of those who made the modules, which have to stay.

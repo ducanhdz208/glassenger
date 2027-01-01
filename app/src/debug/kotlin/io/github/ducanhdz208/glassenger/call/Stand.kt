@@ -26,7 +26,7 @@ object Stand {
     }
 
     /** Messenger's own page of a chat, from which [call] opens in a window. */
-    private fun chat(call: String, late: Boolean, shy: Boolean) = if (shy) "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><button aria-label='Continue'>c</button><button aria-label='Mai Phạm'>m</button><button aria-label='Search chats'>s</button><script>console.log('stand: the chat has no button');localStorage.known='1'</script>" else "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><div role=button aria-label='Start a voice call' id=dial>c</div>" +
+    private fun chat(call: String, late: Boolean, shy: Boolean) = if (shy) "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><button aria-label='Continue'>c</button><button aria-label='Mia Parker'>m</button><button aria-label='Search chats'>s</button><script>console.log('stand: the chat has no button');localStorage.known='1'</script>" else "<!DOCTYPE html><html lang=en><link rel=icon href='data:,'><body><div role=button aria-label='Start a voice call' id=dial>c</div>" +
         "<div role=button aria-label='Start a video call' id=film>v</div><button>Audio call</button><script>console.log('stand: the chat is there');var call=atob('${java.util.Base64.getEncoder().encodeToString(call.toByteArray())}');" +
         "setTimeout(function(){[dial,film].forEach(function(b){b.__reactFiber={};b.onclick=function(){console.log('stand: the chat calls');var w=window.open('');w.document.write(call);w.document.close()}})},${if (late) 4_000 else 300})</script>"
 
@@ -144,7 +144,7 @@ function ready() {
     shut.onclick = function () { console.log('stand: question gone'); box.remove(); };
   }
   var shy = has('shy') && localStorage.known !== '1';
-  if (has('moans') && (shy || has('deaf'))) go.addEventListener('click', function () { console.error('ErrorUtils caught an error: Could not find thread for Mai Pham 100012345678901 in ZenonCallsManager, code 1357'); });
+  if (has('moans') && (shy || has('deaf'))) go.addEventListener('click', function () { console.error('ErrorUtils caught an error: Could not find thread for Mia Pham 100012345678901 in ZenonCallsManager, code 1357'); });
   if (!has('deaf') && !shy) go.addEventListener('click', function (e) {
     console.log('stand: click, real: ' + e.isTrusted);
     if (go.getAttribute('aria-disabled') || has('finger') && !e.isTrusted || has('question') && document.querySelector('[role=dialog]')) return;

@@ -28,7 +28,7 @@ class MadeFurther(private val account: String) : Further {
     }.take(limit)
 
     override suspend fun reactors(chat: String, message: String): List<Reactor> = listOf(
-        Reactor("11", "Main Account", emoji = "❤️", me = true), Reactor(chat(2), "Linh Trần", emoji = "❤️"), Reactor(chat(8), "Kiên Đỗ", emoji = "😆"), Reactor(chat(0), "Mai Phạm", emoji = "❤️‍🔥"),
+        Reactor("11", "Main Account", emoji = "❤️", me = true), Reactor(chat(2), "Lily Turner", emoji = "❤️"), Reactor(chat(8), "Kevin Dunn", emoji = "😆"), Reactor(chat(0), "Mia Parker", emoji = "❤️‍🔥"),
     )
 
     override suspend fun openOnce(chat: String, message: String): Fetched {

@@ -300,6 +300,7 @@ private fun Pages(account: String) {
     }
     // Above everything that flies: an orb on its way into the chat must not be seen on this page.
     val about = remember { mutableStateOf(open) }.apply { if (open != null) value = open }.value
+    CompositionLocalProvider(LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey) {
     InfoOverlay(
         chat = about?.let(::chatOf),
         shown = info && open != null,
@@ -318,6 +319,7 @@ private fun Pages(account: String) {
         },
         onUnlock = unlock,
     )
+    }
     CompositionLocalProvider(LocalUnder provides behind) {
     held?.let { one ->
         key(one) {
@@ -354,8 +356,6 @@ private fun InfoOverlay(
     onOpenChat: (Chat) -> Unit,
     onUnlock: () -> Unit,
 ) {
-    val showGallery = LocalGallery.current
-    val hiddenPhotoKey = LocalOpenPhotoKey.current
     var mounted by remember { mutableStateOf(false) }
     val kept = remember { mutableStateOf(chat) }.apply { if (chat != null) value = chat }.value
     LaunchedEffect(shown, chat?.id) {
@@ -382,7 +382,7 @@ private fun InfoOverlay(
     DressedTheme(rememberDress(kept, gently = shown), whole = false) {
         val page = rememberLayerBackdrop()
         val sheets = lingering(sheet != null || naming != null)
-        CompositionLocalProvider(LocalHero provides hero, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey) {
+        CompositionLocalProvider(LocalHero provides hero) {
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = (hero.share * 1.5f).coerceAtMost(1f) }.then(if (sheets) Modifier.layerBackdrop(page) else Modifier)) {
                 InfoPage(kept, shown, onLeave, onSheet, onOpenChat, onNaming)
             }
@@ -404,7 +404,7 @@ private fun InfoOverlay(
             onLeave, rememberCardBackdrop(ground),
             Modifier.statusBarsPadding().padding(start = 12.dp, top = 6.dp).graphicsLayer { alpha = (hero.share * 5f).coerceAtMost(1f) }.semantics { contentDescription = "Back" }, height = 52.dp, padding = 15.dp,
         ) { Icon(Icons.Back, null) }
-        CompositionLocalProvider(LocalUnder provides page, LocalGallery provides showGallery, LocalOpenPhotoKey provides hiddenPhotoKey, LocalUnlock provides onUnlock) {
+        CompositionLocalProvider(LocalUnder provides page, LocalUnlock provides onUnlock) {
             InfoSheets(kept, shown, sheet, onSheet, onLeave, onNaming, onOpenChat)
             Naming(kept, naming.takeIf { shown }) { onNaming(null) }
         }

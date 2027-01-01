@@ -4,6 +4,20 @@ A native Android app for your Facebook Messenger chats. The chat list is laid ou
 is made of liquid glass.
 Android 13 or newer, 64-bit ARM.
 
+<p align="center">
+  <img src="docs/preview/chats-light.webp" width="19%" alt="Chats">
+  <img src="docs/preview/chat.webp" width="19%" alt="An encrypted chat with a theme">
+  <img src="docs/preview/group.webp" width="19%" alt="A group with photos, a poll and a pinned message">
+  <img src="docs/preview/info.webp" width="19%" alt="The page about a chat">
+  <img src="docs/preview/chats-dark.webp" width="19%" alt="Chats in the dark look">
+</p>
+<p align="center">
+  <img src="docs/preview/landscape.webp" width="48%" alt="Chats in landscape">
+  <img src="docs/preview/landscape-chat.webp" width="48%" alt="A chat in landscape">
+</p>
+
+The people and messages in these pictures are invented.
+
 Glassenger is not made by Meta, and Meta does not support apps like it: an account may be locked until its owner passes a check.
 
 ## How it works

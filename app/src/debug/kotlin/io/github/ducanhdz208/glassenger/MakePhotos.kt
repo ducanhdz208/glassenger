@@ -68,7 +68,7 @@ fun toTouch(chat: Chat, views: List<String>): List<Message> {
     return listOf(
         say(90, false, view = 0), say(89, true, view = 1), say(80, false, view = 2, reactions = listOf(Reaction("😆", who = who))), say(79, true, view = 0), say(78, false, view = 1, secret = true),
         say(60, false, "ok"), say(59, true, "yes"), say(50, false, "🎉🎉"), say(40, true, "already liked", reactions = listOf(Reaction("❤️", who = who))),
-        say(30, false, "this one has both", reactions = listOf(Reaction("😆", 2, who = "Linh, Kiên"), Reaction("👍", who = "Mai"))),
+        say(30, false, "this one has both", reactions = listOf(Reaction("😆", 2, who = "Lily, Kevin"), Reaction("👍", who = "Mia"))),
         say(20, true, "a reaction to this comes late"), say(19, false, "a reaction to this is refused"),
         say(10, true, "and this is a longer line of one's own, so that there is something to tap at the far left"),
     )

@@ -98,19 +98,20 @@ private class Pretend(
 ) : Messenger, Further by further {
     private val now = System.currentTimeMillis()
     private val minute = 60_000L
+    private val faces = MakeFaces(context)
 
     override val loggedIn = MutableStateFlow<Boolean?>(true)
-    override val me = MutableStateFlow(if (account.isEmpty()) Me("11", "Main Account", page) else Me("29", "Second Account"))
+    override val me = MutableStateFlow(if (account.isEmpty()) Me("11", "Main Account", faces.of("Main")) else Me("29", "Second Account"))
     override val link = MutableStateFlow(Link(Link.ONLINE, encrypted = true, history = Link.LOCKED))
     override val chats = MutableStateFlow<List<Chat>?>(null)
     private val said = MutableStateFlow<Map<String, List<Message>>>(emptyMap())
 
     init {
         val names = listOf(
-            "Mai Phạm" to "wait look at this 😂", "CS study group" to "who has the notes from Friday", "Linh Trần" to "here!", "Dad" to "Call me when you are home",
-            "Tuấn Lê" to "ok", "Weekend trip" to "I booked the bus", "Hà Vũ" to "thank you so much", "An Nguyễn" to "see you there", "Kiên Đỗ" to "haha no way",
-            "Ngọc" to "good night", "Badminton" to "court 3 at six", "Phúc Hoàng" to "sent you the file", "Trang Bùi" to "sure", "Grandma" to "❤️",
-            "Minh Đặng" to "next week then", "Old class" to "ten years already", "Yến" to "yes", "Bảo" to "👍", "Dentist" to "Your appointment is confirmed", "Sơn" to "later",
+            "Mia Parker" to "wait look at this 😂", "CS study group" to "who has the notes from Friday", "Lily Turner" to "here!", "Dad" to "Call me when you are home",
+            "Tom Lewis" to "ok", "Weekend trip" to "I booked the bus", "Hannah Ward" to "thank you so much", "Anna Newman" to "see you there", "Kevin Dunn" to "haha no way",
+            "Nora" to "good night", "Badminton" to "court 3 at six", "Felix Howard" to "sent you the file", "Tina Brooks" to "sure", "Grandma" to "❤️",
+            "Max Dawson" to "next week then", "Old class" to "ten years already", "Yvonne" to "yes", "Ben" to "👍", "Dentist" to "Your appointment is confirmed", "Sam" to "later",
         ).let { all -> if (account.isEmpty()) all else all.reversed().take(7) }
         val groups = listOf("CS study group", "Weekend trip", "Badminton", "Old class")
         val list = names.mapIndexed { index, (name, words) ->
@@ -119,17 +120,18 @@ private class Pretend(
                 close = if (index in listOf(3, 6, 8, 2, 4, 9)) 30.0 - index else 1.0,
                 encrypted = index % 3 != 1, group = name in groups, mine = index % 4 == 2, mark = listOf("seen", "delivered", "sent", "failed").getOrElse(index / 4) { "seen" }.takeIf { index % 4 == 2 }.orEmpty(),
                 timer = if (index == 3) 86_400 else 0, muted = index in listOf(5, 10), pinned = index == 0,
-                sender = if (name in groups) "Linh" else "",
+                sender = if (name in groups) "Lily" else "",
                 themeColor = if (index == 2) 0xFFE8A33D else 0, // as if somebody had chosen it in Messenger, and nobody could tell more about it
                 theme = when (index) { 0 -> "9001"; 1 -> "9003"; 2 -> "9999"; 4 -> "9011"; 5 -> "9012"; 6 -> "9002"; 8 -> "9090"; else -> "" },
                 seen = when (index) { 0 -> now + 10 * minute; 2 -> now - 12 * minute; 1, 4 -> now + 10 * minute; 6 -> now - 180 * minute; else -> 0 },
                 // Dead addresses, as Facebook gives them: the spare one, or the faces, have to step in.
-                picture = if (index in listOf(2, 3, 5)) "http://127.0.0.1:9/dead" else "", spare = if (index == 2) page else "",
-                faces = if (index == 5) listOf(page, page) else emptyList(),
+                picture = if (index in listOf(2, 3, 5)) "http://127.0.0.1:9/dead" else if (name in groups) "" else faces.of(name), spare = if (index in listOf(2, 3)) faces.of(name) else "",
+                faces = if (name in groups && name != "Old class") listOf(faces.of("Lily"), faces.of("Tom")) else emptyList(),
             )
         }
         chats.value = MakeTalk.chats(list)
         said.value = MakeTalk.said(list.associate { it.id to (if (it.group) group(it) else pair(it)) }, list, page)
+            .mapValues { (_, all) -> all.map { if (it.mine || it.face.isNotEmpty() || it.sender.isEmpty()) it else it.copy(face = faces.of(it.sender)) } }
         if (account.isEmpty()) listen()
     }
 
@@ -148,35 +150,35 @@ private class Pretend(
             say(204, false, "Missed voice call", Message.CALL), say(204, false, "Ten quiet places to study\nexample.com", Message.LINK).copy(link = "https://example.com/places"),
             Message("${chat.id}-s", who, chat.id, "", false, chat.activity - 204 * minute, Message.PHOTO, url = "glassenger:s", width = 540, height = 900), say(203, true, "😂😂"),
             say(150, false, "where is that?").copy(about = "story", thumb = page, link = "https://example.com/story"), say(149, true, "😍").copy(about = "story"),
-            say(149, false, "Quiet Library\n12 Example Street, Hanoi", Message.PLACE).copy(link = "https://www.google.com/maps/search/?api=1&query=21.028500,105.854200"),
+            say(149, false, "Quiet Library\n12 Example Street", Message.PLACE).copy(link = "https://www.google.com/maps/search/?api=1&query=21.028500,105.854200"),
             say(149, false, "Example Person\n+1 (555) 010-0199", Message.CONTACT).copy(link = "tel:+15550100199"), say(149, false, "or write to someone@example.com, or call 0555 010 199").copy(edited = true),
             say(148, true, "no way", Message.TEXT).copy(forwarded = true), say(148, true, "👍").copy(big = 3),
             say(148, false, "good luck!").copy(about = "note", quote = "exam week 😭"), say(147, true, "you can do it").copy(about = "note", quote = "one more page"),
-        ) + (if (chat.name == "Tuấn Lê") toTouch(chat, views) else emptyList()) + say(0, false, chat.snippet)
+        ) + (if (chat.name == "Tom Lewis") toTouch(chat, views) else emptyList()) + say(0, false, chat.snippet)
     }
 
     private fun group(chat: Chat): List<Message> {
         val lines = listOf(
-            "Linh" to "morning everybody", "Tuấn" to "too early", "Tuấn" to "=)))", "Me" to "it is eleven", "Linh" to "exam room is B204", "Linh" to "bring your card",
-            "Kiên" to "thanks!", "Me" to "what is on it?", "Me" to "I only know that chapter three is hard and that we need the formulas from the last sheet",
+            "Lily" to "morning everybody", "Tom" to "too early", "Tom" to "=)))", "Me" to "it is eleven", "Lily" to "exam room is B204", "Lily" to "bring your card",
+            "Kevin" to "thanks!", "Me" to "what is on it?", "Me" to "I only know that chapter three is hard and that we need the formulas from the last sheet",
         )
         return lines.mapIndexed { index, (who, text) -> Message("${chat.id}-$index", who, "$who!", "", who == "Me", chat.activity - (90 - index * 7) * minute, text = text) } +
-            Message("${chat.id}-i", "Linh", "Linh!", "", false, chat.activity - 88 * minute, Message.INFO, "Linh named the group ${chat.name}") +
-            Message("${chat.id}-p", "Tuấn", "Tuấn!", "", false, chat.activity - 8 * minute, Message.PHOTO, url = page, width = 540, height = 900) +
-            Message("${chat.id}-rp", "Mai", "Mai!", "", false, chat.activity - 7 * minute - 30_000, text = "wait look at this", replyId = "${chat.id}-p", replySender = "Tuấn", replyText = Message.PHOTO, replyUrl = page, replyKind = Message.PHOTO) +
-            Message("${chat.id}-q", "Tuấn", "Tuấn!", "", false, chat.activity - 7 * minute, text = "question 3", reactions = listOf(Reaction("😆", 2, who = "Linh, Kiên"), Reaction("❤️", who = "Mai"))) +
+            Message("${chat.id}-i", "Lily", "Lily!", "", false, chat.activity - 88 * minute, Message.INFO, "Lily named the group ${chat.name}") +
+            Message("${chat.id}-p", "Tom", "Tom!", "", false, chat.activity - 8 * minute, Message.PHOTO, url = page, width = 540, height = 900) +
+            Message("${chat.id}-rp", "Mia", "Mia!", "", false, chat.activity - 7 * minute - 30_000, text = "wait look at this", replyId = "${chat.id}-p", replySender = "Tom", replyText = Message.PHOTO, replyUrl = page, replyKind = Message.PHOTO) +
+            Message("${chat.id}-q", "Tom", "Tom!", "", false, chat.activity - 7 * minute, text = "question 3", reactions = listOf(Reaction("😆", 2, who = "Lily, Kevin"), Reaction("❤️", who = "Mia"))) +
             // Looked at once, one still unopened, and somebody who is named twice over.
-            Message("${chat.id}-once", "Mai", "Mai!", "", false, chat.activity - 6 * minute - 50_000, Message.PHOTO, once = Message.ONCE_NEW) +
+            Message("${chat.id}-once", "Mia", "Mia!", "", false, chat.activity - 6 * minute - 50_000, Message.PHOTO, once = Message.ONCE_NEW) +
             Message("${chat.id}-seen", "Me", "me", "", true, chat.activity - 6 * minute - 40_000, Message.VIDEO, once = Message.ONCE_SEEN) +
-            Message("${chat.id}-shot", "Mai", "Mai!", "", false, chat.activity - 6 * minute - 30_000, Message.INFO, "Mai took a screenshot") +
-            Message("${chat.id}-named", "Linh", "Linh!", "", false, chat.activity - 6 * minute - 20_000, text = "@Mai Phạm and @Me, ask @everyone", named = true,
-                mentions = listOf(Mention("11", "Mai Phạm"), Mention("me", "Me"), Mention("0", "everyone", everyone = true))) +
-            (0 until 5).map { Message("${chat.id}-album#$it".removeSuffix("#0"), "Kiên", "Kiên!", "", false, chat.activity - 6 * minute, Message.PHOTO, url = views[it % views.size], width = if (it % 2 == 0) 900 else 540, height = if (it % 2 == 0) 600 else 900) } +
-            Message("${chat.id}-poll", "Linh", "Linh!", "", false, chat.activity - 5 * minute, Message.POLL, "Where do we meet?", poll = "70", ballot = Ballot(listOf(
-                Option("1", "The library", 2, who = listOf("Linh", "Kiên"), faces = listOf(page, "")), Option("2", "The café around the corner, the one with the green door", 1, who = listOf("Tuấn"), faces = listOf("")), Option("3", "At mine"),
+            Message("${chat.id}-shot", "Mia", "Mia!", "", false, chat.activity - 6 * minute - 30_000, Message.INFO, "Mia took a screenshot") +
+            Message("${chat.id}-named", "Lily", "Lily!", "", false, chat.activity - 6 * minute - 20_000, text = "@Mia Parker and @Me, ask @everyone", named = true,
+                mentions = listOf(Mention("11", "Mia Parker"), Mention("me", "Me"), Mention("0", "everyone", everyone = true))) +
+            (0 until 5).map { Message("${chat.id}-album#$it".removeSuffix("#0"), "Kevin", "Kevin!", "", false, chat.activity - 6 * minute, Message.PHOTO, url = views[it % views.size], width = if (it % 2 == 0) 900 else 540, height = if (it % 2 == 0) 600 else 900) } +
+            Message("${chat.id}-poll", "Lily", "Lily!", "", false, chat.activity - 5 * minute, Message.POLL, "Where do we meet?", poll = "70", ballot = Ballot(listOf(
+                Option("1", "The library", 2, who = listOf("Lily", "Kevin"), faces = listOf(faces.of("Lily"), faces.of("Kevin"))), Option("2", "The café around the corner, the one with the green door", 1, who = listOf("Tom"), faces = listOf(faces.of("Tom"))), Option("3", "At mine"),
             ))) +
             films(chat) +
-            Message("${chat.id}-l", "Kiên", "Kiên!", "", false, chat.activity, text = chat.snippet)
+            Message("${chat.id}-l", "Kevin", "Kevin!", "", false, chat.activity, text = chat.snippet)
     }
 
     /** Videos that somebody has put into the files folder: film-1.mp4, film-2.mp4 and so on. */
@@ -187,16 +189,16 @@ private class Pretend(
             val still = asked.getFrameAtTime(0) ?: return@mapNotNull null
             val picture = File(context.cacheDir, "film-$number.jpg").also { file -> file.outputStream().use { still.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
             val length = asked.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
-            Message("${chat.id}-film$number", "Linh", "Linh!", "", false, chat.activity - 4 * minute + number, Message.VIDEO, url = "file://${picture.path}", width = still.width, height = still.height, duration = length, mime = "video/mp4", name = film.name)
+            Message("${chat.id}-film$number", "Lily", "Lily!", "", false, chat.activity - 4 * minute + number, Message.VIDEO, url = "file://${picture.path}", width = still.width, height = still.height, duration = length, mime = "video/mp4", name = film.name)
         }
     }
 
     override val friends = MutableStateFlow(
-        listOf(Friend("11", "Main Account", page, me = true, usual = "PUBLIC")) + listOf(
+        listOf(Friend("11", "Main Account", faces.of("Main"), me = true, usual = "PUBLIC")) + listOf(
             Triple(0, "exam week 😭", 40), Triple(4, "who wants to play badminton tonight?", 200), Triple(6, "🎵 Rainy day", 3),
         ).map { (index, note, minutes) -> Friend("${100200300L + index * 7717L}", note = note, noteAt = now - minutes * minute, answers = index != 6) } +
-            listOf("Long", "Thảo Vân", "Quân", "Hải Yến", "Bách", "Diệp").mapIndexed { index, name ->
-                Friend("${900 + index}", name, seen = if (index < 3) now - (index * 9 + 4) * minute else 0, note = if (index == 1) "coffee?" else "", noteAt = now - 9 * minute)
+            listOf("Logan", "Thea Vaughn", "Quinn", "Hailey York", "Brian", "Daisy").mapIndexed { index, name ->
+                Friend("${900 + index}", name, faces.of(name), seen = if (index < 3) now - (index * 9 + 4) * minute else 0, note = if (index == 1) "coffee?" else "", noteAt = now - 9 * minute)
             },
     )
 
@@ -226,7 +228,7 @@ private class Pretend(
         val list = all[chat].orEmpty()
         val last = list.lastOrNull()?.ts ?: 0
         if (chats.value.orEmpty().any { it.id == chat && it.group }) {
-            listOf(Reader("Linh!", "Linh", page, last, last), Reader("Mai!", "Mai", "", last, last), Reader("Kiên!", "Kiên", "", last, last), Reader("Tuấn!", "Tuấn", "", list.lastOrNull { it.from == "Tuấn!" }?.ts ?: 0, last))
+            listOf(Reader("Lily!", "Lily", faces.of("Lily"), last, last), Reader("Mia!", "Mia", faces.of("Mia"), last, last), Reader("Kevin!", "Kevin", faces.of("Kevin"), last, last), Reader("Tom!", "Tom", faces.of("Tom"), list.lastOrNull { it.from == "Tom!" }?.ts ?: 0, last))
         } else {
             // What was said a moment ago has arrived and is not read yet.
             val read = list.lastOrNull { !it.mine || System.currentTimeMillis() - it.ts > 20_000 }?.ts ?: 0
@@ -238,7 +240,7 @@ private class Pretend(
     override val typists = MutableStateFlow(
         mapOf(
             "${100200300L + 3 * 7717L}" to listOf(Typist("${100200300L + 3 * 7717L}", "Dad", "")),
-            "${100200300L + 5 * 7717L}" to listOf(Typist("Linh!", "Linh", page, recording = true), Typist("Mai!", "Mai", "", recording = true)),
+            "${100200300L + 5 * 7717L}" to listOf(Typist("Lily!", "Lily", faces.of("Lily"), recording = true), Typist("Mia!", "Mia", faces.of("Mia"), recording = true)),
         ),
     )
 
@@ -259,7 +261,7 @@ private class Pretend(
 
     private fun hear(index: Int, text: String, named: Boolean = false): Message {
         val chat = chats.value.orEmpty().first { it.id == "${100200300L + index * 7717L}" }
-        val message = Message("in-${System.nanoTime()}", if (chat.group) "Kiên" else chat.short, if (chat.group) "Kiên!" else chat.id, if (index == 3) page else "", false, System.currentTimeMillis(), text = text, named = named)
+        val message = Message("in-${System.nanoTime()}", if (chat.group) "Kevin" else chat.short, if (chat.group) "Kevin!" else chat.id, faces.of(if (chat.group) "Kevin" else chat.short), false, System.currentTimeMillis(), text = text, named = named)
         said.update { it + (chat.id to it[chat.id].orEmpty() + message) }
         chats.update { list -> list?.map { if (it.id == chat.id) it.copy(snippet = text, mine = false, activity = message.ts, unread = true) else it }?.sortedWith(compareBy({ !it.pinned }, { -it.activity })) }
         return message
@@ -302,8 +304,8 @@ private class Pretend(
             delay(4_000)
             val mai = "${100200300L}"
             val own = said.value[mai].orEmpty().last { it.mine }
-            said.update { all -> all + (mai to all[mai].orEmpty().map { if (it.id == own.id) it.copy(reactions = listOf(Reaction("❤️", who = "Mai"))) else it }) }
-            loved.update { it + Reacted(mai, own.id, mai, "Mai", "", "❤️", own.text, System.currentTimeMillis()) }
+            said.update { all -> all + (mai to all[mai].orEmpty().map { if (it.id == own.id) it.copy(reactions = listOf(Reaction("❤️", who = "Mia"))) else it }) }
+            loved.update { it + Reacted(mai, own.id, mai, "Mia", "", "❤️", own.text, System.currentTimeMillis()) }
             chats.update { list -> list?.map { if (it.id == mai) it.copy(close = it.close + 0.01) else it } }
             delay(4_000)
             hear(10, "somebody forgot the rackets") // muted, so nobody hears of it
@@ -571,15 +573,15 @@ private class Pretend(
 
     private fun idOf(name: String, otherwise: String) = chats.value.orEmpty().firstOrNull { it.name == name }?.id ?: otherwise
 
-    private val nicks = MutableStateFlow(mapOf(idOf("Linh Trần", "21") to "Linh", idOf("Tuấn Lê", "22") to "Captain"))
+    private val nicks = MutableStateFlow(mapOf(idOf("Lily Turner", "21") to "Lily", idOf("Tom Lewis", "22") to "Captain"))
 
     /** Who is in which group. In one there is nobody who manages it, and in one it is somebody else. */
     private val crowds = MutableStateFlow(
         chats.value.orEmpty().filter { it.group }.associate { chat ->
             chat.id to listOf(
-                Member(me.value.id, me.value.name, me = true, admin = chat.name == "CS study group" || chat.name == "Old class"), Member(idOf("Linh Trần", "21"), "Linh Trần", admin = chat.name != "Badminton"),
-                Member(idOf("Tuấn Lê", "22"), "Tuấn Lê"), Member(idOf("Kiên Đỗ", "23"), "Kiên Đỗ"),
-            )
+                Member(me.value.id, me.value.name, me = true, admin = chat.name == "CS study group" || chat.name == "Old class"), Member(idOf("Lily Turner", "21"), "Lily Turner", admin = chat.name != "Badminton"),
+                Member(idOf("Tom Lewis", "22"), "Tom Lewis"), Member(idOf("Kevin Dunn", "23"), "Kevin Dunn"),
+            ).map { it.copy(picture = faces.of(it.name)) }
         },
     )
 
@@ -587,21 +589,21 @@ private class Pretend(
         delay(600)
         if (name == "fail") return "Messenger refused the nickname"
         nicks.update { it + (person to name) }
-        chats.update { list -> list?.map { if (it.id == chat && it.id == person) it.copy(name = name.ifEmpty { "Mai Phạm Thu" }) else it } }
+        chats.update { list -> list?.map { if (it.id == chat && it.id == person) it.copy(name = name.ifEmpty { "Mia Parker Jones" }) else it } }
         return null
     }
 
     override fun info(chat: String): Flow<ChatInfo> = combine(said, nicks, crowds) { all, nick, crowd ->
         // Between two people there is only a list once one has a name for oneself there.
         val inside = crowd[chat] ?: if (me.value.id in nick && !named(chat).group) listOf(Member(me.value.id, me.value.name, me = true)) else emptyList()
-        ChatInfo("Mai Phạm Thu", inside.map { it.copy(nick = nick[it.id].orEmpty()) }, if (named(chat).let { it.group && !it.encrypted }) "https://m.me/j/Example123/" else "")
+        ChatInfo("Mia Parker Jones", inside.map { it.copy(nick = nick[it.id].orEmpty()) }, if (named(chat).let { it.group && !it.encrypted }) "https://m.me/j/Example123/" else "")
     }
 
     /** On Messenger, but in no list of this phone. */
     private val strangers = listOf(
-        "Lan Phương" to "Lives in Hanoi", "Linh Chi" to "Lives in Da Nang", "Mai Anh" to "3 mutual friends", "Minh Quân" to "", "Hoàng Long" to "Studies in Hue", "Tuấn Kiệt" to "12 mutual friends",
-        "An Khánh" to "Lives in Can Tho", "Bảo Ngọc" to "", "Hà My" to "1 mutual friend", "Đức Huy" to "Lives in Hanoi",
-    ).mapIndexed { index, (name, about) -> Found("${800 + index}", name, if (index % 4 == 1) page else "", about) }
+        "Laura Price" to "Lives in London", "Lily Chase" to "Lives in Leeds", "Mia Adams" to "3 mutual friends", "Max Quinn" to "", "Henry Long" to "Studies in York", "Tom Knight" to "12 mutual friends",
+        "Anna Knox" to "Lives in Bath", "Bella Nash" to "", "Hannah Moss" to "1 mutual friend", "Derek Hughes" to "Lives in London",
+    ).mapIndexed { index, (name, about) -> Found("${800 + index}", name, if (index % 4 == 1) faces.of(name) else "", about) }
 
     private fun named(id: String): Chat = chats.value.orEmpty().firstOrNull { it.id == id } ?: strangers.firstOrNull { it.id == id }?.let { Chat(it.id, it.name, it.picture) }
         ?: friends.value.firstOrNull { it.id == id }?.let { Chat(it.id, it.name, it.picture) } ?: crowds.value.values.flatten().firstOrNull { it.id == id }?.let { Chat(it.id, it.name, it.picture) } ?: Chat(id)
@@ -814,7 +816,7 @@ private class Pretend(
         listOf(
             Chat("990001", "Minh Anh", snippet = "Hey, are we in the same CS lab?", activity = now - 45 * minute, unread = true, folder = "requests"),
             Chat("990003", "Study buddies wanted", snippet = "join us on Friday", sender = "Vy", activity = now - 3 * 60 * minute, unread = true, group = true, folder = "requests"),
-            Chat("990004", "Khánh Vũ", snippet = "I think this is yours", activity = now - 26 * 60 * minute, folder = "requests"),
+            Chat("990004", "Kyle Vance", snippet = "I think this is yours", activity = now - 26 * 60 * minute, folder = "requests"),
             Chat("990005", "Prize Team", snippet = "You have won a phone", activity = now - 50 * 60 * minute, folder = "spam"),
             Chat("990006", "Old Neighbour", snippet = "long time", activity = now - 80 * 60 * minute, folder = "restricted"),
             Chat("990002", "Old dorm group", snippet = "keys returned", activity = now - 12 * 60 * minute, group = true, folder = "archived"),

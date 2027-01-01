@@ -9,23 +9,23 @@ object MakeTalk {
     private const val MINUTE = 60_000L
 
     /**
-     * Mai and the study group have something that was not read, with the line above it. "Yến" is blocked, and "Old class" was left.
+     * Mia and the study group have something that was not read, with the line above it. "Yvonne" is blocked, and "Old class" was left.
      */
     fun chats(list: List<Chat>): List<Chat> = list.map {
         when (it.name) {
-            "Mai Phạm" -> it.copy(readTo = it.activity - 150 * MINUTE)
+            "Mia Parker" -> it.copy(readTo = it.activity - 150 * MINUTE)
             "CS study group" -> it.copy(readTo = it.activity - 7 * MINUTE - 15_000)
-            "Yến" -> it.copy(blocked = true)
+            "Yvonne" -> it.copy(blocked = true)
             "Old class" -> it.copy(left = true)
             else -> it
         }
     }
 
-    /** Linh shows how words are dressed, what may be looked at once and what did not get through; the group names people. */
+    /** Lily shows how words are dressed, what may be looked at once and what did not get through; the group names people. */
     fun said(all: Map<String, List<Message>>, chats: List<Chat>, picture: String): Map<String, List<Message>> = all.mapValues { (id, messages) ->
         val chat = chats.firstOrNull { it.id == id } ?: return@mapValues messages
         val extra = when (chat.name) {
-            "Linh Trần" -> dressed(chat, picture)
+            "Lily Turner" -> dressed(chat, picture)
             "CS study group" -> named(chat)
             else -> return@mapValues messages
         }
@@ -51,8 +51,8 @@ object MakeTalk {
 
     private fun named(chat: Chat): List<Message> = listOf(
         Message(
-            "${chat.id}-n", "Linh", "Linh!", "", false, chat.activity - 30_000, text = "@Nguyễn Thị Minh Khai and @Kiên bring your cards, @Kiên you too",
-            mentions = listOf(Mention("201", "Nguyễn Thị Minh Khai"), Mention("23", "Kiên"), Mention("23", "Kiên")),
+            "${chat.id}-n", "Lily", "Lily!", "", false, chat.activity - 30_000, text = "@Charlotte Bennett and @Kevin bring your cards, @Kevin you too",
+            mentions = listOf(Mention("201", "Charlotte Bennett"), Mention("23", "Kevin"), Mention("23", "Kevin")),
         ),
     )
 }
