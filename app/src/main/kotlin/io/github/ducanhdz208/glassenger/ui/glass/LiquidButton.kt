@@ -73,12 +73,7 @@ fun LiquidButton(
                     }
                 },
                 highlight = { Highlight.Default.copy(alpha = if (lit) 0.3f else 0.55f) },
-                shadow = when {
-                    // The light of the button falls on what is around it.
-                    lit && enabled && palette.glows -> ({ Shadow(radius = 26f.dp, color = palette.mark[palette.mark.size / 2].copy(alpha = 0.55f)) })
-                    floats -> ({ Shadow.Default })
-                    else -> null
-                },
+                shadow = if (floats) ({ Shadow.Default }) else null,
                 layerBlock = if (enabled) {
                     {
                         val width = size.width

@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.3.3 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ. Why something is as it is, version by
+As of 2.4.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ. Why something is as it is, version by
 version, stands in `docs/HISTORY.md`: search there for the file or function, don't read all of it.
 
 ## What it is
@@ -165,5 +165,6 @@ Of the UI, learned between 1.5.0 and 2.2.0:
 - Nothing appears suddenly: everything is animated, with springs, following the apple-design-skill (github.com/dickwu/apple-design-skill).
 - What takes time closes at once and reports later.
 - In the Mono theme, blue marks what can be tapped, is on or is new.
+- A look (`Looks.kt`) colours the ground, the cards, the bubbles and the send button. A chat with a colour or theme of its own keeps that. `TintTest` checks that every word can be read in every look.
 - Fixes that are done and tested are committed, pushed and released without asking.
 - The user writes Vietnamese or English; answer briefly in the same language.

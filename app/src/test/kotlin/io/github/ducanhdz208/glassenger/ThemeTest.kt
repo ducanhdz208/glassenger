@@ -32,7 +32,7 @@ class ThemeTest {
     private val plum = MessengerTheme("2", "Plum", light = ThemeSide(own = listOf(0xFF8C3B73)))
     private val lanterns = MessengerTheme("3", "Lanterns", light = ThemeSide(own = listOf(0xFFB3261E), theirs = listOf(0xFF2B1B2E), theirWords = 0xFFFBE9D7, ground = listOf(0xFF140B1C), bar = 0xFF1A0F22))
 
-    private fun around(look: Look = Look.DUSK, dark: Boolean = false) = plainPalette(look, dark)
+    private fun around(look: Look = Look.DEFAULT, dark: Boolean = false) = plainPalette(look, dark)
 
     private fun check(what: String, palette: Palette) {
         val inside = palette.inBubble

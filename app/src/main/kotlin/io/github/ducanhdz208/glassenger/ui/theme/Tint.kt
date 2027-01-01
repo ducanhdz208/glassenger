@@ -12,7 +12,7 @@ import androidx.compose.ui.graphics.luminance
 import io.github.ducanhdz208.glassenger.core.Field
 
 /**
- * The colour of one chat: its orb, the send button and one's own words. White reads well on [from] and [to];
+ * The colour of one chat: its orb, the send button and one's own words. [ink] reads well on [all];
  * [pale] is for words on a dark ground and [deep] for words on a light one. TintTest works out the contrasts.
  */
 @Immutable
@@ -21,6 +21,8 @@ interface Shade {
     val to: Color
     val pale: Color
     val deep: Color
+    val all: List<Color> get() = listOf(from, to)
+    val ink: Color get() = Color.White
 
     /** For words in the colour of the chat. */
     fun voice(dark: Boolean): Color = if (dark) pale else deep
@@ -51,7 +53,10 @@ enum class Tint(override val from: Color, override val to: Color, override val p
 
 /** Any colour that somebody has chosen in Messenger, made as dark and as light as words need it. */
 @Immutable
-data class Mixed(override val from: Color, override val to: Color, override val pale: Color, override val deep: Color) : Shade {
+data class Mixed(override val all: List<Color>, override val pale: Color, override val deep: Color, override val ink: Color = Color.White) : Shade {
+    override val from get() = all.first()
+    override val to get() = all.last()
+
     companion object {
         /** What Messenger shows where nobody has chosen anything. Those chats keep the colours of the look. */
         private val usual = setOf(0x0084FF, 0x0A7CFF, 0x0078FF, 0x0088FF, 0x0099FF)
@@ -64,8 +69,11 @@ data class Mixed(override val from: Color, override val to: Color, override val 
 
         fun of(color: Color, other: Color? = null): Mixed {
             val from = towards(color, Color.Black, Color.White)
-            return Mixed(from, if (other == null) lerp(from, Color.Black, 0.16f) else towards(other, Color.Black, Color.White), towards(color, Color.White, darkest), towards(from, Color.Black, lightest))
+            return Mixed(listOf(from, if (other == null) lerp(from, Color.Black, 0.16f) else towards(other, Color.Black, Color.White)), towards(color, Color.White, darkest), towards(from, Color.Black, lightest))
         }
+
+        /** The colours of a look, whose words are not always white. */
+        fun of(all: List<Color>, ink: Color, pale: Color, deep: Color) = Mixed(all, towards(pale, Color.White, darkest), towards(deep, Color.Black, lightest), ink)
 
         private val darkest = Color(0xFF4A2340) // the lightest and the darkest ground on which such words stand
         private val lightest = Color(0xFFE2E5FA)

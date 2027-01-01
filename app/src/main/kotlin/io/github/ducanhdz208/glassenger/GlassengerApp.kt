@@ -64,7 +64,7 @@ enum class Light { PHONE, LIGHT, DARK }
 
 @Serializable
 data class Settings(
-    val look: Look = Look.DUSK, // only its accent is used
+    val look: Look = Look.DEFAULT,
     val light: Light = Light.PHONE,
     val autoUpdate: Boolean = true,
     val notify: Boolean = false,

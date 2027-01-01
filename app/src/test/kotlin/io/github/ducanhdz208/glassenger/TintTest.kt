@@ -6,8 +6,10 @@ import io.github.ducanhdz208.glassenger.ui.theme.Look
 import io.github.ducanhdz208.glassenger.ui.theme.Mixed
 import io.github.ducanhdz208.glassenger.ui.theme.Tint
 import io.github.ducanhdz208.glassenger.ui.theme.contrast
+import io.github.ducanhdz208.glassenger.ui.theme.dressOf
 import io.github.ducanhdz208.glassenger.ui.theme.plainPalette
 import io.github.ducanhdz208.glassenger.ui.theme.tinted
+import io.github.ducanhdz208.glassenger.ui.theme.wearing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -38,11 +40,30 @@ class TintTest {
     }
 
     @Test
-    fun `the later looks can be read on cards and buttons`() {
-        for (look in listOf(Look.EMBER, Look.HONEY, Look.BLOSSOM, Look.IRIS)) for (dark in listOf(true, false)) plainPalette(look, dark).run {
-            for (ground in listOf(ground, cardSolid)) check("$look dark=$dark what can be tapped", control, ground)
+    fun `every look can be read on cards and buttons`() {
+        for (look in Look.entries) for (dark in listOf(true, false)) plainPalette(look, dark).run {
+            for (ground in listOf(ground, cardSolid)) {
+                check("$look dark=$dark what can be tapped", control, ground)
+                check("$look dark=$dark what is dangerous", danger, ground)
+            }
             for (colour in accent) check("$look dark=$dark button", onAccent, colour)
         }
+    }
+
+    @Test
+    fun `a chat without a colour wears the look`() {
+        for (look in Look.entries) for (dark in listOf(true, false)) {
+            val around = plainPalette(look, dark)
+            val dress = dressOf(null, 0, null, Scene.THEME, around)
+            val palette = around.wearing(dress)
+            assertEquals(look.shade, dress.shade)
+            assertEquals(around.accent, palette.accent)
+            assertEquals(around.bubble, palette.bubble)
+            for (colour in dress.own) check("$look dark=$dark own words", dress.ownInk, colour)
+            for (ground in listOf(palette.ground, palette.bubble)) check("$look dark=$dark marked words", dress.shade.voice(dark), ground)
+            check("$look dark=$dark small print", palette.secondary, palette.bubble)
+        }
+        assertEquals("every look has bubbles of its own", Look.entries.size, Look.entries.map { dressOf(null, 0, null, Scene.THEME, plainPalette(it, false)).own }.toSet().size)
     }
 
     @Test
@@ -60,7 +81,7 @@ class TintTest {
         for (r in steps) for (g in steps) for (b in steps) {
             val shade = Mixed.of(0xFF000000 or (r shl 16 or (g shl 8) or b).toLong()) ?: continue
             for (colour in listOf(shade.from, shade.to)) check("$r $g $b", Color.White, colour)
-            for (scene in Scene.entries) for (dark in listOf(true, false)) check("$r $g $b $scene dark=$dark", shade.voice(dark), plainPalette(Look.DUSK, dark).tinted(shade, scene).bubble)
+            for (look in Look.entries) for (scene in Scene.entries) for (dark in listOf(true, false)) check("$r $g $b $look $scene dark=$dark", shade.voice(dark), plainPalette(look, dark).tinted(shade, scene).bubble)
         }
     }
 

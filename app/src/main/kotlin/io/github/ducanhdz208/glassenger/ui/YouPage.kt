@@ -199,12 +199,12 @@ fun YouPage(scroll: ScrollState, onBlocked: () -> Unit, onLicences: () -> Unit) 
 }
 
 private fun nameOf(look: Look) = when (look) {
+    Look.DEFAULT -> "Default"
     Look.MONO -> "Mono"
     Look.DUSK -> "Dusk"
     Look.SEA -> "Sea"
     Look.AURORA -> "Aurora"
     Look.EMBER -> "Ember"
-    Look.HONEY -> "Honey"
     Look.BLOSSOM -> "Blossom"
     Look.IRIS -> "Iris"
 }

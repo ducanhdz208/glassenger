@@ -54,7 +54,7 @@ import io.github.ducanhdz208.glassenger.ui.glass.PlainBackdrop
 import io.github.ducanhdz208.glassenger.ui.theme.LocalPalette
 import io.github.ducanhdz208.glassenger.ui.theme.Look
 import io.github.ducanhdz208.glassenger.ui.theme.Type
-import io.github.ducanhdz208.glassenger.ui.theme.paletteOf
+import io.github.ducanhdz208.glassenger.ui.theme.plainPalette
 
 @Composable
 fun Text(
@@ -145,7 +145,7 @@ fun TopEdge(backdrop: Backdrop, modifier: Modifier = Modifier, below: Int = 14, 
                 blur(blur.dp.toPx())
                 runtimeShaderEffect("EdgeFade", EDGE_FADE, "content") {
                     setFloatUniform("size", size.width, size.height)
-                    setColorUniform("tint", palette.sky)
+                    setColorUniform("tint", palette.ground)
                     setFloatUniform("full", full)
                     setFloatUniform("share", tint)
                 }
@@ -167,13 +167,13 @@ half4 main(float2 at) {
     return seen * strength;
 }"""
 
-/** The accents of the looks as balls, four in a row. A tap puts one on at once. */
+/** The looks as balls, four in a row. A tap puts one on at once. */
 @Composable
 fun AccentPicker(chosen: Look, names: (Look) -> String, onChoose: (Look) -> Unit, modifier: Modifier = Modifier) {
     val around = LocalPalette.current
     Column(modifier.fillMaxWidth().selectableGroup().padding(horizontal = 10.dp, vertical = 12.dp), Arrangement.spacedBy(4.dp)) {
         for (row in Look.entries.chunked(4)) Row { for (look in row) {
-            val colors = paletteOf(look, around.dark).let { if (look == Look.MONO) it.accent else it.mark }
+            val colors = plainPalette(look, around.dark).let { if (look == Look.MONO) it.accent else it.mark }
             val ring by animateColorAsState(if (look == chosen) around.ink else Color.Transparent, tween(220), label = "ring")
             Column(
                 Modifier.weight(1f).clip(RoundedRectangle(16.dp)).selectable(look == chosen, role = Role.RadioButton) { onChoose(look) }.padding(vertical = 6.dp),

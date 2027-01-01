@@ -325,7 +325,7 @@ private fun StepRow(step: Step, mark: Mark, phone: Phone, next: Boolean, tap: ()
             Box(
                 Modifier.size(28.dp).clip(CircleShape).background(when (now) { Mark.DONE -> palette.control; Mark.LOOKED -> palette.control.copy(alpha = 0.22f); else -> palette.track }), Alignment.Center,
             ) {
-                if (now == Mark.DONE || now == Mark.LOOKED) Icon(Icons.Check, null, size = 16.dp, color = if (now == Mark.DONE) (if (palette.mono && palette.dark) palette.ground else androidx.compose.ui.graphics.Color.White) else palette.control)
+                if (now == Mark.DONE || now == Mark.LOOKED) Icon(Icons.Check, null, size = 16.dp, color = if (now == Mark.DONE) (if (palette.dark) palette.ground else androidx.compose.ui.graphics.Color.White) else palette.control)
                 else Text(if (now == Mark.MISSING) "!" else "?", style = Type.subheadStrong, color = if (next) palette.control else palette.secondary)
             }
         }

@@ -51,8 +51,8 @@ data class Dress(
 
 /**
  * The one place that decides what a chat wears. What somebody has chosen for themself ([tint], [scene]) comes first, then the theme
- * that the chat has in Messenger, then the look of the app: grey in Mono, which has no colours on purpose, and the usual blue in
- * the others. A theme that somebody has chosen in Messenger is shown in Mono too, and the usual blue is no such choice.
+ * that the chat has in Messenger, then the look of the app ([Look.shade]): grey in Mono, which has no colours on purpose, and the
+ * usual blue in Default. A theme that somebody has chosen in Messenger is shown in every look, and the usual blue is no such choice.
  * [color] is the colour of the bubbles as the chat itself names it, for as long as nobody has told how its theme looks.
  */
 fun dressOf(theme: MessengerTheme?, color: Long, tint: Tint?, scene: Scene, around: Palette): Dress {
@@ -60,9 +60,9 @@ fun dressOf(theme: MessengerTheme?, color: Long, tint: Tint?, scene: Scene, arou
     val side = real?.side(around.dark)
     val colored = side.takeIf { tint == null }
     val ground = side.takeIf { scene == Scene.THEME }
-    val shade = tint ?: side?.let(::shadeOf) ?: (if (theme == null) Mixed.of(color) else null) ?: if (around.mono && real == null) Tint.GRAPHITE else Tint.BLUE
+    val shade = tint ?: side?.let(::shadeOf) ?: (if (theme == null) Mixed.of(color) else null) ?: if (around.mono && real != null) Tint.BLUE else around.look.shade
     val night = ground?.night ?: around.dark
-    val plain = plainWear(shade, scene, night)
+    val plain = plainWear(shade, scene, night, plainPalette(around.look, night).bubble)
     val own = colored?.own?.takeIf { it.isNotEmpty() }?.let { speech(it.map(::Color), inkOf(colored.ownWords), Color.White) } ?: (plain.own to plain.ownInk)
     val theirs = ground?.theirs?.takeIf { it.isNotEmpty() }?.let { speech(it.map(::Color), inkOf(ground.theirWords), if (night) Color.White else INK) } ?: (plain.theirs to plain.theirInk)
     return Dress(shade, scene, night, own.first, own.second, theirs.first, theirs.second, colored, real.takeIf { ground != null }, ground)
@@ -71,10 +71,10 @@ fun dressOf(theme: MessengerTheme?, color: Long, tint: Tint?, scene: Scene, arou
 private fun inkOf(argb: Long): Color? = if (argb == 0L) null else Color(argb).copy(alpha = 1f)
 
 /** Without anything from Messenger. */
-fun plainWear(shade: Shade, scene: Scene, night: Boolean): Dress {
+fun plainWear(shade: Shade, scene: Scene, night: Boolean, bubble: Color = plainBubble(night)): Dress {
     // Without a colour, one's own words stand out by light and dark alone.
-    val (own, ink) = if (shade != Tint.GRAPHITE) listOf(shade.from, shade.to) to Color.White else if (night) listOf(Color(0xFFE9E9ED)) to INK else listOf(Color(0xFF1C1C1E)) to Color.White
-    return Dress(shade, scene, night, own, ink, listOf(bubbleOn(scene, night)), if (night) Color.White else INK)
+    val (own, ink) = if (shade != Tint.GRAPHITE) shade.all to shade.ink else if (night) listOf(Color(0xFFE9E9ED)) to INK else listOf(Color(0xFF1C1C1E)) to Color.White
+    return Dress(shade, scene, night, own, ink, listOf(bubbleOn(scene, night, bubble)), if (night) Color.White else INK)
 }
 
 private val INK = Color(0xFF0B0B0C)
@@ -106,23 +106,23 @@ private fun solid(color: Color, words: Color): Color? =
     if (!reads(words, color.copy(alpha = 1f), 4.6f)) null else (0..10).firstNotNullOf { step -> color.copy(alpha = color.alpha + (1f - color.alpha) * step / 10f).takeIf { step == 10 || reads(words, it, 4.6f) } }
 
 /** What others say, on a ground that asks for a colour of its own. */
-private fun bubbleOn(scene: Scene, dark: Boolean): Color = when (scene) {
+private fun bubbleOn(scene: Scene, dark: Boolean, plain: Color): Color = when (scene) {
     Scene.HEARTS -> if (dark) Color(0xFF4A2340) else Color(0xFFFFE1EB)
     Scene.NIGHT -> if (dark) Color(0xFF232849) else Color(0xFFE2E5FA)
-    else -> plainBubble(dark)
+    else -> plain
 }
 
 /** The colours of the app for one chat. */
 fun Palette.wearing(dress: Dress): Palette {
-    val base = if (dress.night == dark) this else plainPalette(Look.MONO, dress.night)
-    val grey = mono && dress.shade == Tint.GRAPHITE
-    val both = if (dress.colored == null) listOf(dress.shade.from, dress.shade.to) else dress.own
+    val base = plainPalette(look, dress.night)
+    val own = dress.colored == null && dress.shade == look.shade
+    val all = if (dress.colored == null) dress.shade.all else dress.own
     val pill = dress.ground?.pill?.takeIf { it != 0L }?.let { speech(listOf(Color(it)), base.secondary, base.ink) }
     return Palette(
-        base.dark, base.ground, base.card, base.ink, base.secondary, base.faint, base.rule, base.fill, base.pressed, base.track,
-        accent = if (grey) base.accent else both, onAccent = if (grey) base.onAccent else if (dress.colored == null) Color.White else dress.ownInk,
-        control = if (grey) base.control else if (dress.colored == null) dress.shade.from else dress.shade.voice(base.dark), mark = if (grey) base.mark else both,
-        danger = base.danger, glass = glassOf(base, dress.ground), glow = emptyList(), mono = mono, bubble = dress.theirs[dress.theirs.size / 2], bubbleInk = dress.theirInk,
+        base.dark, look, base.ground, base.card, base.ink, base.secondary, base.faint, base.rule, base.fill, base.pressed, base.track,
+        accent = if (own) base.accent else all, onAccent = if (own) base.onAccent else if (dress.colored == null) dress.shade.ink else dress.ownInk,
+        control = if (own) base.control else if (dress.colored == null) dress.shade.from else dress.shade.voice(base.dark), mark = if (own) base.mark else all,
+        danger = base.danger, glass = glassOf(base, dress.ground), bubble = dress.theirs[dress.theirs.size / 2], bubbleInk = dress.theirInk,
         pill = pill?.first?.first() ?: dress.theirs.first(), pillInk = pill?.second ?: if (reads(base.secondary, dress.theirs.first())) base.secondary else dress.theirInk,
     )
 }
@@ -136,7 +136,7 @@ private fun glassOf(base: Palette, side: ThemeSide?): Color {
 }
 
 /** The colours of the app with the accent of one chat, for the ground that lies behind it. */
-fun Palette.tinted(tint: Shade, scene: Scene = Scene.PLAIN): Palette = wearing(plainWear(tint, scene, dark))
+fun Palette.tinted(tint: Shade, scene: Scene = Scene.PLAIN): Palette = wearing(plainWear(tint, scene, dark, plainPalette(look, dark).bubble))
 
 val LocalDress = staticCompositionLocalOf { plainWear(Tint.VIOLET, Scene.PLAIN, false) }
 
@@ -144,7 +144,7 @@ val LocalDress = staticCompositionLocalOf { plainWear(Tint.VIOLET, Scene.PLAIN, 
 @Composable
 fun DressedTheme(dress: Dress, whole: Boolean = true, content: @Composable () -> Unit) {
     val around = LocalPalette.current
-    val worn = if (whole || dress.night == around.dark) dress else remember(dress, around) { dress.copy(night = around.dark, theirs = listOf(plainBubble(around.dark)), theirInk = around.ink, ground = null, theme = null) }
+    val worn = if (whole || dress.night == around.dark) dress else remember(dress, around) { dress.copy(night = around.dark, theirs = listOf(plainPalette(around.look, around.dark).bubble), theirInk = around.ink, ground = null, theme = null) }
     CompositionLocalProvider(LocalPalette provides remember(around, worn) { around.wearing(worn) }, LocalTint provides worn.shade, LocalDress provides worn, content = content)
 }
 

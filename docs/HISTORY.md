@@ -4,6 +4,16 @@ Newest first, moved here from `HANDOFF.md`. Nobody has to read this from top to 
 (`grep -n 'Root.kt' docs/HISTORY.md`) or a version (`grep -n '^## ' docs/HISTORY.md`). Each section says what had been tried when it was
 written. What holds today stands in `HANDOFF.md`.
 
+## New in 2.4.0
+
+Asked for by the owner: the looks changed little more than the switches. Kotlin and Go tests, and the demo app on an emulator in every look, by day and by night. **Not tried on a real phone.**
+
+- **A look now colours the whole app**: the ground, the cards, the bubbles of others, and in chats without a colour of their own also one's own bubbles and the send button, which were the same blue in all looks but Mono (`Look.shade`, `dressOf`). Grounds are one plain colour: the owner did not want the gradient ones of the first versions.
+- **Default** is new: a plain ground and the blue of Messenger, as it was before. New installs begin with it; whoever had Dusk, which was the one to begin with until now, keeps Dusk.
+- **Honey** is gone, at the owner's word. Whoever had it gets Default (`coerceInputValues` in `JsonStore`).
+- All looks but Mono are made by `tinged` from a hue and an accent. Words give way until they can be read on every ground (`towards`). The lights behind a page (`glow`), unused for long, are gone.
+- A page that is dressed takes its colours from the look anew (`wearing`) instead of from whatever was dressed before.
+
 ## New in 2.3.3
 
 Kotlin and Go tests, and the demo app on an emulator, filmed five times slower than usual.
