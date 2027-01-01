@@ -234,11 +234,11 @@ fun NotePages(page: NotePage?, chats: List<Chat>, onShow: (NotePage?) -> Unit, o
 
 /** A sheet above everything, with the rest in the dark. */
 @Composable
-fun SheetOver(shown: Boolean, onClose: () -> Unit, back: Boolean = true, behind: Backdrop? = LocalUnder.current, stretches: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun SheetOver(shown: Boolean, onClose: () -> Unit, back: Boolean = true, behind: Backdrop? = LocalUnder.current, stretches: Boolean = false, dims: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     // Made anew each time it opens: the page below may have been there later, and the latest one gets the step back.
     if (back && shown) BackHandler(onBack = onClose)
     AnimatedVisibility(shown, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (behind == null) 0.5f else 0.38f)).clickable(null, null, onClickLabel = "Close", onClick = onClose))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (!dims) 0f else if (behind == null) 0.5f else 0.38f)).clickable(null, null, onClickLabel = "Close", onClick = onClose))
     }
     AnimatedVisibility(shown, enter = slideInVertically(spring(0.86f, 420f)) { it }, exit = slideOutVertically(spring(1f, 600f)) { it }) {
         Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { if (stretches) TallSheet(onClose, behind, content) else Sheet(onClose, behind, content) }

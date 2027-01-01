@@ -178,6 +178,7 @@ var laterColumns = []struct{ table, column, kind string }{
 	{"glassenger_chats", "theme", "INTEGER NOT NULL DEFAULT 0"},          // see themes.go
 	{"glassenger_chats", "theme_by", "INTEGER NOT NULL DEFAULT 0"},       // who told it
 	{"glassenger_chats", "theme_asked", "INTEGER NOT NULL DEFAULT 0"},    // when Facebook was asked for it
+	{"glassenger_chats", "theme_at", "INTEGER NOT NULL DEFAULT 0"},       // when it was told, or chosen
 	{"glassenger_messages", "duration", "INTEGER NOT NULL DEFAULT 0"},    // of a voice message or a video, and what follows of files as well: see details.go
 	{"glassenger_messages", "size", "INTEGER NOT NULL DEFAULT 0"},
 	{"glassenger_messages", "mime", "TEXT NOT NULL DEFAULT ''"},
@@ -326,6 +327,7 @@ type message struct {
 	secret    *onceKey              // opens what may be looked at one time
 	seenBy    []int64               // who has looked at it, as far as the backup tells
 	screen    int                   // a picture of the screen was taken (1) or a film of it (2)
+	theme     *themeChosen          // somebody chose another one for the chat, see rethemed.go
 	more      []message             // the other pictures or contacts of an encrypted message, or the card below its words
 	aside                           // the note or story that it answers
 	marks
@@ -510,6 +512,11 @@ func (s *archive) putAll(list []message, kind table.ThreadType) (stored int, err
 func (s *archive) putInto(tx *sql.Tx, m message, kind table.ThreadType) error {
 	if err := ensureChat(tx, m.Chat, kind); err != nil {
 		return err
+	}
+	if m.theme != nil {
+		if err := wearArchived(tx, m); err != nil {
+			return err
+		}
 	}
 	return put(tx, s.self.Load(), m)
 }

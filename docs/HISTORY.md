@@ -4,6 +4,17 @@ Newest first, moved here from `HANDOFF.md`. Nobody has to read this from top to 
 (`grep -n 'Root.kt' docs/HISTORY.md`) or a version (`grep -n '^## ' docs/HISTORY.md`). Each section says what had been tried when it was
 written. What holds today stands in `HANDOFF.md`.
 
+## New in 2.3.0
+
+The themes of a chat, which the owner reported as broken. Go and Kotlin tests, and the demo app on an emulator. **Not tried with the real Facebook**: whether it names the new theme of an encrypted chat when it is asked, and what its backup entries look like, is only known from the definitions in the libraries.
+
+- **A theme that somebody else chose did not arrive.** Once a chat had told its theme, `LookAtTheme` never asked again. Now it asks each time the chat is opened, when something happens in it and when one comes back to the app, once a minute at most (`themeLook`).
+  While a choice made here is on its way nobody asks, or the old theme would come back (`choosing`).
+- **"Mai changed the theme to Plum"** (`rethemed.go`). In normal chats Facebook says it. In encrypted ones it stands in the backup as a `MiTransportAdminMessage`, which was thrown away. Until that is there, Glassenger writes "The theme was changed to Plum" itself (ID `theme:here:`), and the line with the name takes its place.
+  The backup also gives a chat its theme, if nothing later is known (`theme_at`).
+- **Holding the ground of a chat opens its themes** (`ThemeSheet`), and the chat above the sheet tries on what is tapped (`LocalTrying`). Nobody else sees that before "Use this theme". The page about the chat has its small preview as before.
+- In the log: "A chat has another theme now, as Messenger told".
+
 ## New in 2.2.0
 
 Three bugs reported by the owner, and what a search through the whole code found beside them. Kotlin and Go tests, and the demo app on an emulator. **Not tried on a real phone or with the real Facebook.**

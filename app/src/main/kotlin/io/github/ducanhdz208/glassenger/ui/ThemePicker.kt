@@ -35,8 +35,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +67,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.kyant.shapes.RoundedRectangle
+import io.github.ducanhdz208.glassenger.GlassengerApp
 import io.github.ducanhdz208.glassenger.core.Chat
 import io.github.ducanhdz208.glassenger.core.ChatLook
 import io.github.ducanhdz208.glassenger.core.MessengerTheme
@@ -86,6 +89,33 @@ import kotlinx.coroutines.launch
 @Composable
 fun ThemePicker(chat: Chat) {
     val app = LocalContext.current.glassenger
+    val worn = wornBy(chat)
+    var chosen by remember { mutableStateOf<MessengerTheme?>(null) }
+    Offers(worn, worn) { chosen = it }
+    val look = lookOf(chat.id)
+    Closer(chosen, chosen?.id == worn && !look.own, { chosen = null }) { theme ->
+        chosen = null
+        app.scope.launch(Dispatchers.Main) { choose(app, chat, theme, worn) }
+    }
+}
+
+/** The number of the theme that a chat has, where the usual one goes by a single one. */
+@Composable
+private fun wornBy(chat: Chat): String {
+    val themes by LocalContext.current.glassenger.messenger.themes.collectAsStateWithLifecycle()
+    return chat.theme.ifEmpty { MessengerTheme.USUAL }.let { if (themes[it]?.usual == true) MessengerTheme.USUAL else it }
+}
+
+private suspend fun choose(app: GlassengerApp, chat: Chat, theme: MessengerTheme, worn: String) {
+    // What somebody has set up for themself would hide it.
+    app.looks.change(app.looks.key(app.accounts.seat.value.key, chat.id)) { it.copy(tint = null, scene = Scene.THEME) }
+    if (theme.id != worn) app.messenger.setTheme(chat.id, theme.id)?.let { Toast.makeText(app, it, Toast.LENGTH_SHORT).show() }
+}
+
+/** The themes that can be chosen, or that they are on their way, or what went wrong. [inOneRow] is for where there is little room. */
+@Composable
+private fun Offers(worn: String, marked: String, inOneRow: Boolean = false, onTap: (MessengerTheme) -> Unit) {
+    val app = LocalContext.current.glassenger
     val palette = LocalPalette.current
     val themes by app.messenger.themes.collectAsStateWithLifecycle()
     var problem by remember { mutableStateOf<String?>(null) }
@@ -98,12 +128,11 @@ fun ThemePicker(chat: Chat) {
         problem = app.messenger.lookForThemes()
         answered = true
     }
-    val worn = chat.theme.ifEmpty { MessengerTheme.USUAL }.let { if (themes[it]?.usual == true) MessengerTheme.USUAL else it }
     val before = remember { worn } // the one that the chat had when the page was opened stands first, and does not run away under the finger
     val groups = remember(themes, before) {
-        themes.values.filter { it.offered || it.id == before }.sortedBy { it.id != before }.partition { it.pictured }.toList().filter { it.isNotEmpty() }
+        themes.values.filter { it.offered || it.id == before }.sortedBy { it.id != before }.partition { it.pictured }.toList()
+            .let { (pictured, plain) -> if (inOneRow) listOf((pictured + plain).sortedBy { it.id != before }) else listOf(pictured, plain) }.filter { it.isNotEmpty() }
     }
-    var chosen by remember { mutableStateOf<MessengerTheme?>(null) }
     // More than the one that the chat wears, or all that there is: Messenger may offer no more than that one.
     val some = groups.any { it.size > 1 } || answered && problem == null && groups.isNotEmpty()
     Crossfade(if (some) READY else if (problem != null || answered) FAILED else WAITING, animationSpec = tween(320), label = "themes") { state ->
@@ -112,7 +141,7 @@ fun ThemePicker(chat: Chat) {
                 for (group in groups) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (groups.size > 1) Text(if (group[0].pictured) "With a picture" else "Colors and gradients", Modifier.padding(horizontal = 34.dp), Type.footnote, palette.secondary)
                     LazyRow(Modifier.selectableGroup(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(group, { it.id }) { theme -> Tile(theme, theme.id == worn) { chosen = theme } }
+                        items(group, { it.id }) { theme -> Tile(theme, theme.id == marked) { onTap(theme) } }
                     }
                 }
             }
@@ -125,12 +154,46 @@ fun ThemePicker(chat: Chat) {
             else -> Waiting()
         }
     }
+}
+
+/** Comes up when the ground of a chat is held. What is tapped is tried on by the chat above it, and only the button gives it to everybody. */
+@Composable
+fun ThemeSheet(chat: Chat, shown: Boolean, onClose: () -> Unit) {
+    val app = LocalContext.current.glassenger
+    val palette = LocalPalette.current
+    val worn = wornBy(chat)
     val look = lookOf(chat.id)
-    Closer(chosen, chosen?.id == worn && !look.own, { chosen = null }) { theme ->
-        chosen = null
-        // What somebody has set up for themself would hide it.
-        app.looks.change(app.looks.key(app.accounts.seat.value.key, chat.id)) { it.copy(tint = null, scene = Scene.THEME) }
-        if (theme.id != worn) app.scope.launch(Dispatchers.Main) { app.messenger.setTheme(chat.id, theme.id)?.let { Toast.makeText(app, it, Toast.LENGTH_SHORT).show() } }
+    val trying = LocalTrying.current
+    var using by remember { mutableStateOf(false) }
+    // However the sheet goes, nothing stays tried on that was not chosen.
+    LaunchedEffect(shown) { if (!shown && !using) trying.value = null }
+    DisposableEffect(Unit) { onDispose { if (!using) trying.value = null } }
+    SheetOver(shown, onClose, dims = false) {
+        val tried = trying.value
+        val already = (tried?.id ?: worn) == worn && !look.own
+        Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+            Text("Theme", style = Type.headline)
+            Offers(worn, tried?.id ?: worn, inOneRow = true) { trying.value = it }
+            Text(
+                if (tried == null) "Tap a theme to try it on." else if (already) "This chat has it now." else "Only you see it so far. Everybody in this chat will, in Messenger too.",
+                Modifier.padding(horizontal = 22.dp), Type.footnote, palette.secondary, align = TextAlign.Center,
+            )
+            AnimatedVisibility(tried != null && !already, enter = expandVertically(spring(0.9f, 480f)) + fadeIn(), exit = shrinkVertically(spring(1f, 600f)) + fadeOut()) {
+                key(palette) { // its glass keeps the colours that it was made with
+                    LiquidButton({
+                        if (tried != null && !using) {
+                            using = true
+                            onClose()
+                            app.scope.launch(Dispatchers.Main) {
+                                // The chat keeps it on until it has it, or until Messenger has refused.
+                                choose(app, chat, tried, worn)
+                                trying.value = null
+                            }
+                        }
+                    }, rememberCardBackdrop(palette.sheet), Modifier.semantics {}, height = 48.dp, floats = false, lit = true) { Text("Use this theme", style = Type.subheadStrong, color = palette.onAccent) }
+                }
+            }
+        }
     }
 }
 
@@ -177,7 +240,7 @@ private fun Tile(theme: MessengerTheme, on: Boolean, tap: () -> Unit) {
 /** A chat in a theme, drawn in one go: there may be a hundred of them. [line] is how high a bubble is. */
 @Composable
 private fun SmallChat(theme: MessengerTheme, modifier: Modifier, line: Dp) {
-    val palette = LocalPalette.current
+    val palette = LocalAround.current ?: LocalPalette.current // what is tried on may be light where the next one would be dark
     val dress: Dress = remember(theme, palette) { dressOf(theme, 0, null, Scene.THEME, palette) }
     val ground = dress.ground?.ground.orEmpty().map(::Color).ifEmpty { listOf(if (dress.night) Color.Black else Color.White) }
     Box(modifier.background(Brush.verticalGradient(ground.twice()))) {

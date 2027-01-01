@@ -155,8 +155,8 @@ func TestEveryChatHasItsOwnTheme(t *testing.T) {
 	wears("told by the encrypted chat", "200", "7001")
 	e.take(row(mai, 7003, table.ONE_TO_ONE))
 	wears("the old chat has nothing to say any more", "200", "7001")
-	if q := e.themeQuestion(mai); q != nil {
-		t.Error("asked although it is known")
+	if q := e.themeQuestion(mai); q == nil {
+		t.Error("somebody may have chosen another one since")
 	}
 	e.take(&table.LSTable{LSUpdateThreadTheme: []*table.LSUpdateThreadTheme{{ThreadKey: 555, Unknown1: 7002}}})
 	wears("changed under its key", "200", "7002")

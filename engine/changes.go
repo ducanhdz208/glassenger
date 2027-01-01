@@ -26,9 +26,9 @@ var errNotTheirs = errors.New("the message is from somebody else")
 
 // reserved tells whether an ID is of a form that only Facebook and Glassenger give out. The ID of an encrypted message is a number that its
 // sender chooses. With one of these forms it could take the place of a message of the normal chat (mid.), of one on its way (local:), of a
-// call (call:), of a note about a key (key:), or of what belongs to another message (#).
+// call (call:), of a note about a key (key:) or a theme (theme:), or of what belongs to another message (#).
 func reserved(id string) bool {
-	return strings.HasPrefix(id, "mid.") || strings.HasPrefix(id, "local:") || strings.HasPrefix(id, "call:") || strings.HasPrefix(id, "key:") || strings.Contains(id, "#")
+	return strings.HasPrefix(id, "mid.") || strings.HasPrefix(id, "local:") || strings.HasPrefix(id, "call:") || strings.HasPrefix(id, "key:") || strings.HasPrefix(id, themeLine) || strings.Contains(id, "#")
 }
 
 // takeBack obeys the author of a message who does not want it to be read any more.

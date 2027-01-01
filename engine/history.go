@@ -299,6 +299,9 @@ func fromArchive(old *securehistory.DecryptedMessage, chat int64) (message, bool
 		return message{}, false
 	}
 	about := old.Message.Message.GetMetadata()
+	if chosen := themeArchived(old.Message.Message); chosen != nil && about.GetMessageID() != "" {
+		return message{Chat: chat, ID: themeLine + about.GetMessageID(), Sender: number(about.GetSenderID()), TS: old.Message.TimestampMS, Kind: kindInfo, Past: true, theme: chosen}, true
+	}
 	content := openArchived(old.Message.Message)
 	if content == nil || about.GetMessageID() == "" {
 		return message{}, false

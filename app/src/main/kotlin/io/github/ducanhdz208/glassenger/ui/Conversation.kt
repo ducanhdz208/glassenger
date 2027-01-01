@@ -29,6 +29,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -140,6 +141,7 @@ import io.github.ducanhdz208.glassenger.core.Mentions
 import io.github.ducanhdz208.glassenger.core.Message
 import io.github.ducanhdz208.glassenger.core.Picked
 import io.github.ducanhdz208.glassenger.core.Reader
+import io.github.ducanhdz208.glassenger.core.Scene
 import io.github.ducanhdz208.glassenger.core.Seek
 import io.github.ducanhdz208.glassenger.core.Shut
 import io.github.ducanhdz208.glassenger.core.Talk
@@ -267,6 +269,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
     val shut = Talk.shut(chat).takeUnless { accepted && (it == Shut.REQUEST || it == Shut.SPAM) }
     val mayWrite = shut == null
     var choosing by rememberSaveable { mutableStateOf(false) } // stickers and GIFs
+    var dressing by remember { mutableStateOf(false) } // the themes
     var allPins by remember { mutableStateOf(false) }
     var aboutMessage by remember { mutableStateOf<Message?>(null) } // whose times and readers are shown
     var reactionsOf by remember { mutableStateOf<Message?>(null) } // who reacted
@@ -287,7 +290,8 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
     LaunchedEffect(hearts, messages) { hearts.chat = messages.orEmpty() }
     val rewriting = remember { TextFieldState() } // apart from the draft, which would otherwise go out as a new message
     val composerFocus = remember { FocusRequester() }
-    val look = lookOf(chat.id)
+    val own = lookOf(chat.id)
+    val look = if (LocalTrying.current.value != null) own.copy(tint = null, scene = Scene.THEME) else own
     val busy = LocalDress.current.busy
     // A bubble has no clock above its header, which is as far from its upper edge there as from those at its sides.
     val lower = if (onBack == null) 6.dp else 0.dp
@@ -578,7 +582,17 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
     CompositionLocalProvider(LocalReactors provides showReactors, LocalMention provides mentionTap, LocalPhotoEditing provides photoEditing, LocalBusy provides busy, LocalHearts provides hearts, LocalPage provides rememberFromWindow(page)) { Box(Modifier.fillMaxSize().pointerInput(Unit) {}.onSizeChanged { panel.full = (it.height - status.getTop(density) - with(density) { 8.dp.toPx() }).coerceAtLeast(1f) }) {
         val navDp = with(density) { bars.getBottom(this).toDp() }
         val topRoomExtra = if (keyboardSettled) with(density) { (lastKeyboard - bars.getBottom(this)).coerceAtLeast(0).toDp() } else 0.dp
-        Box(Modifier.fillMaxSize().layerBackdrop(page), Alignment.TopCenter) {
+        // What is not a message is the ground of the chat, and holding that leads to its themes, as in Messenger.
+        val held = if (!mayWrite) Modifier else Modifier.pointerInput(Unit) {
+            detectTapGestures(onLongPress = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (panel.open) panel.close()
+                keyboard?.hide()
+                focus.clearFocus()
+                dressing = true
+            })
+        }
+        Box(Modifier.fillMaxSize().layerBackdrop(page).then(held), Alignment.TopCenter) {
             ChatGround(look)
             LazyColumn(
                 Modifier.widthIn(max = 640.dp).fillMaxSize().offset { IntOffset(0, -extraLift()) }, list,
@@ -827,6 +841,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
             sentHere = true
             app.scope.launch(Dispatchers.Main) { how(chat.id, one, replyId)?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
         }
+        DeferredSheet(dressing) { show -> ThemeSheet(chat, show) { dressing = false } }
         DeferredSheet(choosing) { show -> StickerSheet(show, { choosing = false }, { give(it, stickerSender(context)) }, { give(it, messenger::sendGif) }) }
         }
         ViewOnce(chat, lookingAt) { lookingAt = null }

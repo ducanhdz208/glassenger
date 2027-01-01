@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.2.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ. Why something is as it is, version by
+As of 2.3.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ. Why something is as it is, version by
 version, stands in `docs/HISTORY.md`: search there for the file or function, don't read all of it.
 
 ## What it is
@@ -26,7 +26,7 @@ Files in the engine: `store.go` tables, one-time repairs (`askAgain`) · `apply.
 `kinds.go`, `shares.go`, `details.go`, `marks.go`, `incoming.go` what a message is · `send.go`, `outgoing.go`, `pictures.go` sending · `ahead.go` uploads
 beside each other, pictures fetched ahead · `media.go`, `detour.go`, `files.go`, `redirect.go` fetching media, and where the login may go · `viewonce.go` ·
 `mentions.go` · `history.go` encrypted backup with PIN · `lines.go` keeping both connections alive, catching up · `unread.go` · `pace.go` times for the log ·
-`groups.go`, `invite.go`, `communities.go`, `people.go` · `manage.go`, `requests.go`, `search.go`, `typing.go` · `polls.go`, `pins.go`, `stickers.go`,
+`themes.go`, `rethemed.go` themes and who changed them · `groups.go`, `invite.go`, `communities.go`, `people.go` · `manage.go`, `requests.go`, `search.go`, `typing.go` · `polls.go`, `pins.go`, `stickers.go`,
 `more.go` · `here.go` who is active · `notes.go`, `answer.go` · `readers.go`, `react.go` · `calls.go` ringing · `room.go` the room of a call ·
 `native_login.go` Messenger's own sign-in · `close.go` who one talks to most · `space.go` · `census.go` counts for the log.
 
@@ -83,8 +83,10 @@ change, so that this file stays short enough to read whole.
 The last five rows were confirmed by the owner on 1 January 2027, with 2.2.0 as the newest version.
 
 **Not confirmed.** The owner said of these "not tested or doesn't work", without saying which is which. Ask before building on one: polls and pins ·
-disappearing messages · themes of a chat · the camera button, which opens the phone's camera app · groups (making, name, picture, people) · writing to
+disappearing messages · the camera button, which opens the phone's camera app · groups (making, name, picture, people) · writing to
 somebody new · archiving, blocking, leaving, message requests · app lock · messages at night on a vivo phone (2.0.5).
+
+**Mended in 2.3.0, not confirmed yet**: themes that others choose, the line about it in the chat, trying a theme on by holding the ground of the chat.
 
 Smaller things of 1.10.0 to 2.2.0 that were not asked about have only met tests and the demo. When the owner confirms something, move it up.
 
@@ -111,6 +113,7 @@ What to look for:
 | "Could not go on where", "The encrypted line" | the connections |
 | "held still … times, longest …" | the phone froze the app (2.0.5) |
 | "screen: … pictures too late" | stutter (1.6.2) |
+| "A chat has another theme now" | Messenger told that somebody chose another theme (2.3.0) |
 
 ## Things that cost time once
 

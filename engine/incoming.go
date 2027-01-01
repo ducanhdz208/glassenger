@@ -201,6 +201,9 @@ func (e *Engine) complete(m *message) {
 		m.Kind, m.Link, m.Media = kindText, "", nil
 	}
 	e.name(m)
+	if m.theme != nil {
+		e.nameTheme(m)
+	}
 	self := e.store.self.Load()
 	switch m.screen {
 	case 1:

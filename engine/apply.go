@@ -10,7 +10,7 @@ import (
 )
 
 // apply writes one table of news from Facebook into the store and tells which chats changed, and whether anything at all was written.
-func (s *archive) apply(news *table.LSTable) (changed map[int64]bool, gone []place, written bool, err error) {
+func (s *archive) apply(news *table.LSTable) (changed map[int64]bool, gone []place, themed []rethemed, written bool, err error) {
 	changed = make(map[int64]bool)
 	var before, after int64
 	err = s.write(func(tx *sql.Tx) error {
@@ -32,10 +32,10 @@ func (s *archive) apply(news *table.LSTable) (changed map[int64]bool, gone []pla
 		if a.err == nil {
 			a.err = tx.QueryRow(`SELECT total_changes()`).Scan(&after)
 		}
-		gone = a.gone
+		gone, themed = a.gone, a.themed
 		return a.err
 	})
-	return changed, gone, after != before, err
+	return changed, gone, themed, after != before, err
 }
 
 type applier struct {
@@ -43,6 +43,7 @@ type applier struct {
 	self    int64
 	changed map[int64]bool
 	gone    []place // messages that were taken back
+	themed  []rethemed
 	err     error
 }
 
@@ -133,7 +134,7 @@ func (a *applier) thread(t thread) {
 		a.run(`UPDATE glassenger_chats SET open_id = ?, picture = CASE WHEN picture = '' THEN ? ELSE picture END,
 			theme_color = CASE WHEN ? <> 0 THEN ? ELSE theme_color END WHERE id = ?`, t.key, picture, t.themeColor, t.themeColor, id)
 		if t.theme != 0 {
-			a.wear(id, t.theme, toldByOldOne)
+			a.wear(id, t.theme, toldByOldOne, false)
 		}
 		return
 	}
@@ -154,7 +155,7 @@ func (a *applier) thread(t thread) {
 			read_to = max(read_to, excluded.read_to), told_to = max(told_to, excluded.told_to), news = max(news, excluded.news)`,
 		id, t.key, int64(t.kind), t.name, picture, detour, t.snippet, t.activity, readTo, t.folder, t.muted, t.emoji, t.parent, t.themeColor, max(t.readTo, 0), news, t.mutedCalls, t.asks)
 	if t.theme != 0 || t.whole && !t.kind.IsWhatsApp() {
-		a.wear(id, t.theme, toldByItself)
+		a.wear(id, t.theme, toldByItself, false)
 	}
 }
 

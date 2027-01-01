@@ -571,7 +571,10 @@ private class Pretend(
         fun wear(id: String) = chats.update { list -> list?.map { if (it.id == chat) it.copy(theme = id) else it } }
         wear(theme)
         delay(1_400)
-        if (themes.value[theme]?.name != "Refused") return null
+        if (themes.value[theme]?.name != "Refused") {
+            happened(chat, "You changed the theme to ${themes.value[theme]?.name}")
+            return null
+        }
         wear(before)
         return "Messenger refused the theme"
     }

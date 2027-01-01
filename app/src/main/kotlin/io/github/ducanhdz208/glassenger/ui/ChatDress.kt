@@ -1,13 +1,19 @@
 package io.github.ducanhdz208.glassenger.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.ducanhdz208.glassenger.core.Chat
 import io.github.ducanhdz208.glassenger.core.Link
 import io.github.ducanhdz208.glassenger.core.MessengerTheme
@@ -17,9 +23,16 @@ import io.github.ducanhdz208.glassenger.ui.parts.Clock
 import io.github.ducanhdz208.glassenger.ui.parts.LocalRepaint
 import io.github.ducanhdz208.glassenger.ui.theme.DressedTheme
 import io.github.ducanhdz208.glassenger.ui.theme.LocalPalette
+import io.github.ducanhdz208.glassenger.ui.theme.Palette
 import io.github.ducanhdz208.glassenger.ui.theme.Tint
 import io.github.ducanhdz208.glassenger.ui.theme.dressOf
 import kotlinx.coroutines.delay
+
+/** A theme that is tried on in the open chat. Only this phone shows it, until it is chosen. */
+val LocalTrying = staticCompositionLocalOf<MutableState<MessengerTheme?>> { mutableStateOf(null) }
+
+/** The colours of the app around a chat, whatever the chat wears. Null where nothing is dressed. */
+val LocalAround = staticCompositionLocalOf<Palette?> { null }
 
 /** Everything that a dress is made of. */
 private data class Wear(val theme: MessengerTheme?, val color: Long, val tint: Tint?, val scene: Scene)
@@ -39,17 +52,21 @@ fun themeOf(chat: Chat): MessengerTheme? {
 fun ChatDress(chat: Chat, covered: Boolean, content: @Composable () -> Unit) {
     val messenger = LocalContext.current.glassenger.messenger
     val link by messenger.link.collectAsStateWithLifecycle()
-    LaunchedEffect(chat.id, chat.theme, link.state) {
-        if (link.state == Link.ONLINE) {
+    val owner = LocalLifecycleOwner.current
+    // The others may choose another theme at any time, and that is not always pushed: so it is looked up with whatever happens in the
+    // chat, and when somebody comes back to it. The engine sees to it that Facebook is not asked too often.
+    LaunchedEffect(chat.id, chat.theme, chat.activity, link.state) {
+        if (link.state == Link.ONLINE) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             delay(300)
             messenger.lookAtTheme(chat.id)
         }
     }
-    val dress = rememberDress(chat, gently = !covered)
+    val trying = remember(chat.id) { mutableStateOf<MessengerTheme?>(null) }
+    val dress = rememberDress(chat, gently = !covered, trying.value)
     // A theme can be dark although the app is not. The clock has to be read on it all the same.
     val dark = LocalPalette.current.dark
     Clock(if (covered) dark else dress.night)
-    DressedTheme(dress, content = content)
+    CompositionLocalProvider(LocalTrying provides trying, LocalAround provides LocalPalette.current) { DressedTheme(dress, content = content) }
 }
 
 /** So long after a chat was opened it is still on its way in. */
@@ -60,9 +77,9 @@ private const val SETTLES = 700L
  * starts from would be of a chat that is still sliding in.
  */
 @Composable
-fun rememberDress(chat: Chat, gently: Boolean) = run {
+fun rememberDress(chat: Chat, gently: Boolean, trying: MessengerTheme? = null) = run {
     val look = lookOf(chat.id)
-    val now = Wear(themeOf(chat), chat.themeColor, look.tint, look.scene)
+    val now = if (trying != null) Wear(trying, 0, null, Scene.THEME) else Wear(themeOf(chat), chat.themeColor, look.tint, look.scene)
     var shown by remember(chat.id) { mutableStateOf(now) }
     var still by remember(chat.id) { mutableStateOf(false) }
     LaunchedEffect(chat.id) {

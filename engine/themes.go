@@ -42,6 +42,7 @@ const (
 	classicTheme = 196241301102133 // the blue that every chat begins with
 
 	themesEvery = day         // the list
+	themeLook   = 60000       // what a chat wears, while somebody goes in and out of it
 	themeAgain  = 7 * day     // a single one that Facebook did not tell
 	themeResign = 6 * 3600000 // a single one whose picture has another address by now
 )
@@ -284,16 +285,22 @@ func (s *archive) themes() ([]Theme, error) {
 	return list, rows.Err()
 }
 
-// wear notes the theme of a chat, unless somebody who knows better has told another one.
-func (a *applier) wear(chat, theme, by int64) {
-	a.run(`UPDATE glassenger_chats SET theme = ?1, theme_by = ?2 WHERE id = ?3 AND theme_by <= ?2`, theme, by, chat)
+// wear notes the theme of a chat, unless somebody who knows better has told another one. chosen says that somebody has just done that.
+// Otherwise a theme that differs is only news where the chat itself had told one before.
+func (a *applier) wear(chat, theme, by int64, chosen bool) {
+	var before, told int64
+	if a.err == nil && by == toldByItself && a.tx.QueryRow(`SELECT theme, theme_by FROM glassenger_chats WHERE id = ?`, chat).Scan(&before, &told) == nil &&
+		!sameTheme(before, theme) && (chosen || told == toldByItself) {
+		a.themed = append(a.themed, rethemed{chat, theme})
+	}
+	a.run(`UPDATE glassenger_chats SET theme = ?1, theme_by = ?2, theme_at = CASE WHEN ?2 = 2 THEN ?4 ELSE theme_at END WHERE id = ?3 AND theme_by <= ?2`, theme, by, chat, time.Now().UnixMilli())
 }
 
 // themes reads who has just changed what. Encrypted chats are named by the key that they have in Facebook's own list, see chat.
 func (a *applier) themes(news *table.LSTable) {
 	for _, t := range news.LSUpdateThreadTheme { // somebody has just chosen it: the chat, the theme and its colour
 		id := a.chat(t.ThreadKey)
-		a.wear(id, t.Unknown1, toldByItself)
+		a.wear(id, t.Unknown1, toldByItself, true)
 		a.run(`UPDATE glassenger_chats SET theme_color = ? WHERE id = ?`, t.Unknown2&0xFFFFFFFF, id)
 	}
 	for _, l := range news.LSCreateOpenToE2EEThreadLink {
@@ -447,13 +454,14 @@ func (e *Engine) LookAtTheme(chat string) {
 		return
 	}
 	// Facebook often names a chat without describing it, above all an encrypted one. Its page asks for the description when somebody
-	// opens the chat, and so does Glassenger, once a day at most.
+	// opens the chat, and so does Glassenger, each time: the others may have chosen another theme, and that is not always pushed.
 	now := time.Now().UnixMilli()
-	if task := e.themeQuestion(id); task != nil && now-asked > themesEvery {
+	if task := e.themeQuestion(id); task != nil && now-asked > themeLook && !e.choosing(id) {
+		before := theme
 		_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET theme_asked = ? WHERE id = ?`, now, id)
 		if news, err := client.ExecuteTasks(ctx, task); err != nil {
 			e.log.Err(err).Msg("Could not ask what theme a chat has")
-		} else {
+		} else if read() == nil && theme == before && !e.choosing(id) { // or the answer may be older than what was chosen here meanwhile
 			e.take(news)
 		}
 		if read() != nil {
@@ -465,11 +473,18 @@ func (e *Engine) LookAtTheme(chat string) {
 	}
 }
 
-// themeQuestion asks for the description of a chat whose theme was not told by itself. It is nil where there is nothing to ask.
+// choosing tells whether a theme that was chosen here is still on its way.
+func (e *Engine) choosing(chat int64) bool {
+	e.themes.lock.Lock()
+	defer e.themes.lock.Unlock()
+	return e.themes.changes[chat] != nil
+}
+
+// themeQuestion asks for the description of a chat, with its theme. It is nil where there is nothing to ask.
 func (e *Engine) themeQuestion(chat int64) *socket.CreateThreadTask {
 	var kind table.ThreadType
 	var key, old, by int64
-	if e.store.db.QueryRow(`SELECT type, fb_key, open_id, theme_by FROM glassenger_chats WHERE id = ?`, chat).Scan(&kind, &key, &old, &by) != nil || by >= toldByItself {
+	if e.store.db.QueryRow(`SELECT type, fb_key, open_id, theme_by FROM glassenger_chats WHERE id = ?`, chat).Scan(&kind, &key, &old, &by) != nil {
 		return nil
 	}
 	switch {
@@ -544,6 +559,7 @@ func (e *Engine) SetTheme(chat, theme string) error {
 	}
 	settle(true)
 	e.take(answer)
+	e.sayTheme(id, wanted, e.store.self.Load())
 	return nil
 }
 
@@ -579,6 +595,9 @@ func (e *Engine) tryOn(chat, theme int64) (settle func(agreed bool), err error) 
 		defer e.themes.lock.Unlock()
 		if agreed {
 			change.theme, change.by = theme, toldByItself
+			e.writing.Lock()
+			_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET theme_at = ? WHERE id = ?`, time.Now().UnixMilli(), chat)
+			e.writing.Unlock()
 		} else if err := put(change.theme, change.by, ` AND theme = ?4`, theme); err != nil {
 			e.log.Err(err).Msg("Could not take back a theme")
 		}

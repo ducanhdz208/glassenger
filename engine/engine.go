@@ -399,7 +399,7 @@ func (e *Engine) handle(ctx context.Context, client *messagix.Client, event any)
 // take stores a table and spreads the word. It gives back the chats in which something changed.
 func (e *Engine) take(news *table.LSTable) map[int64]bool {
 	e.writing.Lock()
-	changed, gone, written, err := e.store.apply(news)
+	changed, gone, themed, written, err := e.store.apply(news)
 	e.writing.Unlock()
 	if err != nil {
 		e.log.Err(err).Msg("Could not store news")
@@ -413,6 +413,7 @@ func (e *Engine) take(news *table.LSTable) map[int64]bool {
 		e.listener.Changed("messages", strconv.FormatInt(chat, 10))
 	}
 	e.listener.Changed("chats", "")
+	e.themeNews(themed)
 	e.knock()
 	// If the currently open chat bumped its activity (e.g. sent from another device) without delivering the message body yet, catch up automatically.
 	e.lock.Lock()
