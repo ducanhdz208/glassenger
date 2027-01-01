@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.0.7 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 2.1.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,16 @@ repository. Without this key no installed Glassenger can be updated, so keep a b
 | Doubled pictures dropped, Glassenger page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 2.1.0
+
+Kotlin and Go tests, and the demo app on an emulator, upright and on its side, filmed. **Not tried on a real phone.**
+
+- **After the phone was turned on its side, a pull at the top made the whole list fly down out of the picture and back** (reported by the owner). The first row there was `Trouble`, which has no height while all is well. Above such a row a `LazyColumn`
+  believes that it can go on up: it took every pull for itself (`consumed` = all of it, `canScrollBackward` true), moved nothing, and `animateItem` played the way that it thought it had gone. Now a row of 1 dp comes first
+  (`edge` in `ChatsPage.kt`), as `SearchPage.kt` has it. **Never let the first row of a list be one that can be empty.**
+- **The photo viewer**: saving has moved to the top right, across from the way out, what stands in the round buttons is larger (`SIGN` in
+  `Viewer.kt`), and their ground is a lighter grey (`CHROME`), since they could hardly be seen on black.
 
 ## New in 2.0.7
 

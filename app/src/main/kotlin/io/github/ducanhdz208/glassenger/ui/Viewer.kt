@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
@@ -490,6 +491,16 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
 
         if (there) {
             // As far from the one side as from the other, also where the camera takes a piece of only one: the middle has to be the middle.
+            suspend fun loaded(): String? {
+                if (current.chat.isEmpty()) return current.address // of this phone, and in no chat yet
+                val found = app.messenger.file(current.chat, message.id)
+                if (found.path != null) return "file://${found.path}"
+                val small = if (current.film) null else current.address.ifEmpty { app.messenger.media(current.chat, message.id)?.let { "file://$it" } }
+                return small?.ifEmpty { null } ?: null.also { Toast.makeText(app, "Could not load it. Try again.", Toast.LENGTH_SHORT).show() }
+            }
+            val mime = message.mime.ifBlank { if (current.film) "video/mp4" else "image/jpeg" }
+            val name = if (current.film) message.name else ""
+            val what = if (current.film) "video" else "photo"
             val side = 16.dp + WindowInsets.safeDrawing.asPaddingValues().run { maxOf(calculateLeftPadding(LayoutDirection.Ltr), calculateRightPadding(LayoutDirection.Ltr)) }
             Box(
                 Modifier.fillMaxWidth().edge(-18f)
@@ -497,9 +508,14 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                     .padding(start = side, end = side, top = 8.dp, bottom = 22.dp),
             ) {
-                Chrome(close, photo, "Close", chrome) { Icon(Icons.Cross, null, size = 18.dp, color = Color.White) }
+                Chrome(close, photo, "Close", chrome) { Icon(Icons.Cross, null, size = SIGN, color = Color.White) }
+                // Saving goes on when the viewer is closed. What is to be shared is of no use any more then.
+                Chrome(
+                    { touches++; app.scope.launch(Dispatchers.Main) { loaded()?.let { saveMediaToDevice(app, it, mime, name, chosen = current.chat.isEmpty()) } } },
+                    photo, "Save $what", chrome, Modifier.align(Alignment.TopEnd),
+                ) { Icon(Icons.Save, null, size = SIGN, color = Color.White) }
                 // In the middle of the screen, whatever stands beside it.
-                Title(current.message, pager.currentPage, items.size, photo, Modifier.align(Alignment.Center).padding(horizontal = 56.dp))
+                Title(current.message, pager.currentPage, items.size, photo, Modifier.align(Alignment.Center).padding(horizontal = 58.dp))
             }
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().edge(26f)
@@ -520,27 +536,12 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
                     busy = it
                     touches++
                 }
-                suspend fun loaded(): String? {
-                    if (current.chat.isEmpty()) return current.address // of this phone, and in no chat yet
-                    val found = app.messenger.file(current.chat, message.id)
-                    if (found.path != null) return "file://${found.path}"
-                    val small = if (current.film) null else current.address.ifEmpty { app.messenger.media(current.chat, message.id)?.let { "file://$it" } }
-                    return small?.ifEmpty { null } ?: null.also { Toast.makeText(app, "Could not load it. Try again.", Toast.LENGTH_SHORT).show() }
-                }
-                val mime = message.mime.ifBlank { if (current.film) "video/mp4" else "image/jpeg" }
-                val name = if (current.film) message.name else ""
-                val what = if (current.film) "video" else "photo"
                 val share: @Composable () -> Unit = {
-                    Chrome({ touches++; scope.launch { loaded()?.let { shareMedia(context, it, mime, name, chosen = current.chat.isEmpty()) } } }, photo, "Share $what", chrome) { Icon(Icons.ShareOut, null, size = 19.dp, color = Color.White) }
+                    Chrome({ touches++; scope.launch { loaded()?.let { shareMedia(context, it, mime, name, chosen = current.chat.isEmpty()) } } }, photo, "Share $what", chrome) { Icon(Icons.ShareOut, null, size = SIGN, color = Color.White) }
                 }
-                // Saving goes on when the viewer is closed. What is to be shared is of no use any more then.
-                val save: @Composable () -> Unit = {
-                    Chrome({ touches++; app.scope.launch(Dispatchers.Main) { loaded()?.let { saveMediaToDevice(app, it, mime, name, chosen = current.chat.isEmpty()) } } }, photo, "Save $what", chrome) { Icon(Icons.Save, null, size = 19.dp, color = Color.White) }
-                }
-                if (deeds == null || current.chat.isEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                if (deeds == null || current.chat.isEmpty()) {
+                    if (items.size > 1) Strip(items, pager, scrubbing, chrome, Modifier.widthIn(max = 560.dp).fillMaxWidth()) { touches++ }
                     share()
-                    if (items.size > 1) Strip(items, pager, scrubbing, chrome, Modifier.weight(1f)) { touches++ } else Spacer(Modifier.weight(1f))
-                    save()
                 } else {
                     var kept by remember(message.id) { mutableStateOf<String?>(null) } // of one that the chat has not loaded
                     val mine = if (deeds.message(message.id) == null) kept ?: deeds.chosen(message) else deeds.chosen(message)
@@ -554,13 +555,16 @@ private fun WholeGallery(gallery: Gallery, motion: GalleryMotion) {
                         }
                     }
                     Row(Modifier.widthIn(max = 440.dp).fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        if (may) Chrome({ close(); deeds.reply(message) }, photo, "Reply", chrome) { Icon(Icons.Reply, null, size = 19.dp, color = Color.White) }
+                        if (may) Chrome({ close(); deeds.reply(message) }, photo, "Reply", chrome) { Icon(Icons.Reply, null, size = SIGN, color = Color.White) }
                         if (may) Chrome({ touches++; choosing = !choosing }, photo, "React", chrome) {
-                            if (mine.isEmpty()) Icon(Icons.Smile, null, size = 19.dp, color = Color.White) else Text(colorEmoji(mine), style = Type.body.copy(fontSize = 15.sp, lineHeight = 18.sp), maxLines = 1)
+                            if (mine.isEmpty()) Icon(Icons.Smile, null, size = SIGN, color = Color.White) else {
+                                // As large as the signs beside it whatever size letters have, and with the room it asks for, or it would end as three dots.
+                                val (high, line) = with(LocalDensity.current) { 21.dp.toSp() to 25.dp.toSp() }
+                                Text(colorEmoji(mine), Modifier.wrapContentSize(unbounded = true), Type.body.copy(fontSize = high, lineHeight = line), maxLines = 1)
+                            }
                         }
-                        if (may) Chrome({ close(); deeds.forward(message) }, photo, "Forward", chrome) { Icon(Icons.Share, null, size = 19.dp, color = Color.White) }
+                        if (may) Chrome({ close(); deeds.forward(message) }, photo, "Forward", chrome) { Icon(Icons.Share, null, size = SIGN, color = Color.White) }
                         share()
-                        save()
                     }
                 }
             }
@@ -588,12 +592,15 @@ private fun QuickReactions(mine: String, onPick: (String) -> Unit) {
     }
 }
 
-/** Dark in every look, since it lies on a photo or on black. */
-private val CHROME = Color(0x66141416)
+/** The same in every look, since it lies on a photo or on black: light enough to stand out from black, dark enough for white signs on a white photo. */
+private val CHROME = Color(0xCC55555C)
+
+/** What stands in the round buttons. */
+private val SIGN = 25.dp
 
 @Composable
-private fun Chrome(onClick: () -> Unit, photo: Backdrop, label: String, enabled: Boolean, icon: @Composable () -> Unit) =
-    LiquidButton(onClick, photo, Modifier.semantics { contentDescription = label }, enabled, height = 46.dp, padding = 14.dp, surfaceColor = CHROME) { Box(Modifier.size(18.dp), Alignment.Center) { icon() } }
+private fun Chrome(onClick: () -> Unit, photo: Backdrop, label: String, enabled: Boolean, modifier: Modifier = Modifier, icon: @Composable () -> Unit) =
+    LiquidButton(onClick, photo, modifier.semantics { contentDescription = label }, enabled, height = 48.dp, padding = 11.dp, surfaceColor = CHROME) { Box(Modifier.size(26.dp), Alignment.Center) { icon() } }
 
 /** Who sent it and when, and which one of how many it is. */
 @Composable

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -142,7 +143,9 @@ fun ChatsPage(chats: List<Chat>?, list: LazyListState, landscape: Boolean, onSho
         }
     }
     val entries: LazyListScope.() -> Unit = {
-        if (!landscape) item("title") { Header(link.state, onNew) }
+        // Something has to be first that is never empty: above a row without any height the list thinks that it can go on up, takes the whole
+        // pull for itself, and its rows fly out of the picture.
+        if (landscape) item("edge") { Spacer(Modifier.height(1.dp)) } else item("title") { Header(link.state, onNew) }
         item("trouble") { Trouble(Modifier.animateItem().padding(horizontal = 16.dp).padding(top = 14.dp)) }
         if (!landscape && !chats.isNullOrEmpty()) item("people") { PeopleTray(chats, now, people, false, onOpen = onOpen) }
         if (link.history == Link.LOCKED && account !in settings.pinLater) item("locked") {
