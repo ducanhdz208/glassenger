@@ -649,7 +649,7 @@ fun Conversation(chat: Chat, onInfo: () -> Unit, onBack: (() -> Unit)?) {
                 onClearReply = { replying = null },
                 onCancelEdit = { editing = null },
                 onPhotos = openPhotos,
-                onCamera = { cameraOpen = true },
+                onCameraFallback = { cameraOpen = true },
                 onStickers = {
                     if (panel.open) panel.close()
                     keyboard?.hide()

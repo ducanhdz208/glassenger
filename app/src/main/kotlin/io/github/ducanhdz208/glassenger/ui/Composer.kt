@@ -4,14 +4,20 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.result.contract.ActivityResultContracts.CaptureVideo
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.content.FileProvider
+import java.io.File
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.activity.result.contract.ActivityResultContracts.TakePicture
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.animateContentSize
@@ -126,7 +132,7 @@ internal fun Composer(
     onClearReply: () -> Unit,
     onCancelEdit: () -> Unit,
     onPhotos: () -> Unit,
-    onCamera: () -> Unit,
+    onCameraFallback: () -> Unit,
     onStickers: () -> Unit,
     onMedia: (Uri) -> Unit,
     onWriting: (Boolean) -> Unit,
@@ -158,19 +164,46 @@ internal fun Composer(
     }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    // Glassenger's own camera, see CameraSheet. It films when its button is held.
-    fun openCamera() {
-        if (pictures.size >= MOST_PICTURES) {
+    // The camera app of the phone takes photos, and films when the button is held. Kept over Glassenger being ended while that app is in front.
+    var cameraFile by rememberSaveable(chat.id) { mutableStateOf<String?>(null) }
+    /** What the camera app has left, or nothing where somebody went back. */
+    fun fromCamera(ok: Boolean): File? {
+        val file = cameraFile?.let { File(cameraFolder(context), it) }
+        cameraFile = null
+        if (ok && file != null && file.length() > 0L) return file
+        file?.delete()
+        return null
+    }
+    val takePhoto = rememberLauncherForActivityResult(TakePicture()) { ok ->
+        fromCamera(ok)?.let { if (pictures.size < MOST_PICTURES) pictures += Uri.fromFile(it) else it.delete() }
+    }
+    val takeFilm = rememberLauncherForActivityResult(CaptureVideo()) { ok ->
+        fromCamera(ok)?.let { onMedia(FileProvider.getUriForFile(context, "${context.packageName}.files", it)) }
+    }
+    fun openCamera(film: Boolean) {
+        if (cameraFile != null) return
+        if (!film && pictures.size >= MOST_PICTURES) {
             Toast.makeText(context, "You can attach up to $MOST_PICTURES photos", Toast.LENGTH_SHORT).show()
             return
         }
         if (panel.open) panel.close()
         keyboard?.hide()
         focus.clearFocus()
-        onCamera()
+        runCatching {
+            val file = File(cameraFolder(context), "syscam-${System.nanoTime()}.${if (film) "mp4" else "jpg"}")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+            cameraFile = file.name
+            if (film) takeFilm.launch(uri) else takePhoto.launch(uri)
+        }.onFailure {
+            cameraFile = null
+            onCameraFallback() // no camera app on this phone
+        }
     }
     val askCamera = rememberLauncherForActivityResult(RequestPermission()) { granted ->
-        if (granted) openCamera() else Toast.makeText(context, "Camera permission is needed to take a photo", Toast.LENGTH_SHORT).show()
+        if (granted) openCamera(film = false) else Toast.makeText(context, "Camera permission is needed to take a photo", Toast.LENGTH_SHORT).show()
+    }
+    val askFilm = rememberLauncherForActivityResult(RequestPermission()) { granted ->
+        if (granted) openCamera(film = true) else Toast.makeText(context, "Camera permission is needed to film", Toast.LENGTH_SHORT).show()
     }
     val askMic = rememberLauncherForActivityResult(RequestPermission()) { granted ->
         if (granted) record() else Toast.makeText(context, "Microphone permission is needed to record voice", Toast.LENGTH_SHORT).show()
@@ -327,11 +360,15 @@ internal fun Composer(
                             AnimatedVisibility(draft.text.isEmpty(), enter = expandHorizontally(spring(1f, 700f)) + fadeIn(), exit = shrinkHorizontally(spring(1f, 700f)) + fadeOut(tween(100))) {
                                 Box(
                                     Modifier.padding(end = 2.dp).size(38.dp, 54.dp)
-                                        .clickable(null, null, role = Role.Button) {
-                                            if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera()
+                                        .combinedClickable(null, null, role = Role.Button, onLongClickLabel = "Film", onLongClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera(film = true)
+                                            else askFilm.launch(Manifest.permission.CAMERA)
+                                        }) {
+                                            if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openCamera(film = false)
                                             else askCamera.launch(Manifest.permission.CAMERA)
                                         }
-                                        .semantics { contentDescription = "Camera" },
+                                        .semantics { contentDescription = "Take photo" },
                                     Alignment.Center,
                                 ) { Icon(Icons.Camera, null, size = 24.dp, color = LocalPalette.current.control) }
                             }

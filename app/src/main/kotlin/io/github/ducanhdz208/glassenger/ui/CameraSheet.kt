@@ -147,8 +147,9 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * Glassenger's own camera over the whole screen: a tap takes a photo and holding films, with the lenses of the phone, a timer, a light for the front
- * camera, and what was taken can be changed before it goes out. The camera app of the phone is one button away, and steps in where this one fails.
+ * Glassenger's own camera over the whole screen, only for phones without a camera app: the button of a chat opens that app (see Composer).
+ * A tap takes a photo and holding films, with the lenses of the phone, a timer, a light for the front camera, and what was taken can be changed
+ * before it goes out.
  */
 @Composable
 fun CameraSheet(
