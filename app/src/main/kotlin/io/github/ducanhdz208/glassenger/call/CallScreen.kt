@@ -274,6 +274,7 @@ private fun Status(state: CallState, style: TextStyle = Type.body) {
         state.rings -> if (state.callee.video) "Video call" else "Voice call"
         state.since > 0 -> null
         state.now.phase == CallPage.Phase.CALLING -> "Ringing…"
+        state.now.offline -> "Waiting for a connection…"
         else -> if (long) "Still connecting…" else "Calling…"
     }
     Crossfade(words, Modifier.padding(top = 4.dp), tween(240), "status") {

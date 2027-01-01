@@ -20,7 +20,10 @@ class MadeFurther(private val account: String) : Further {
 
     override val knocks = MutableStateFlow(if (account.isEmpty()) 3 else 0)
 
-    override suspend fun calls(limit: Int): List<Called> = if (account.isNotEmpty()) emptyList() else List(24) { index ->
+    private var lost = emptyList<Called>()
+    override suspend fun callFailed(chat: String, video: Boolean, at: Long) { lost = listOf(Called("call:failed/$at", chat, at, video, mine = true, failed = true)) + lost }
+
+    override suspend fun calls(limit: Int): List<Called> = if (account.isNotEmpty()) emptyList() else lost + List(24) { index ->
         Called("call-$index", chat(listOf(0, 3, 2, 0, 7, 4)[index % 6]), now - (index * index * 9L + 4) * 60_000, video = index % 3 == 0, mine = index % 4 == 1, missed = index % 5 == 2, length = if (index % 5 == 2) 0 else 41_000L * (index + 1))
     }.take(limit)
 

@@ -5,6 +5,9 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -83,6 +86,11 @@ class CallBrowser private constructor(
     private var failed: String? = null
     private var ring: String? = null // what was heard
     private var handed = false // the page that rings has it
+    private var came = false // the page itself is there, and not only what leads to it
+    private var sent = 0L // when it was asked for last
+    private var offline = false // it is waited for, and the person knows
+    private var patience: Patience? = null // since somebody has called
+    private var hearing: (() -> Unit)? = null // ends listening for a network
     private var refused = false // Facebook answered with a no
     private var reopened = false
     private var waits = false // before it is opened again
@@ -188,7 +196,11 @@ class CallBrowser private constructor(
         answered = true
         since = SystemClock.elapsedRealtime()
         tapped = since
-        opener = opener(clears = !incoming, again = !reopened, seen = ready)
+        opener = opener(clears = !incoming, again = !reopened || !incoming && !came, seen = ready)
+        if (!incoming) {
+            patience = Patience(since)
+            if (!came) hearNetwork()
+        }
         if (since - opened > 100) note("${if (incoming) "answered" else "called"}, the page began ${seconds(opened)} before" + if (ready > 0) " and is ready" else "")
         asking.forEach(::give)
         asking.clear()
@@ -275,6 +287,7 @@ class CallBrowser private constructor(
 
     /** The page may still have to say so to the other side, but starts nothing any more. */
     override fun stop() {
+        deafToNetwork()
         main.removeCallbacks(look)
         val was = phase
         phase = CallPage.Phase.ENDED
@@ -313,6 +326,7 @@ class CallBrowser private constructor(
         if (closed) return
         closed = true
         onOver = null
+        deafToNetwork()
         main.removeCallbacksAndMessages(null)
         asking.forEach { runCatching { it.deny() } }
         asking.clear()
@@ -339,6 +353,7 @@ class CallBrowser private constructor(
         note("$why, while ${phase.name.lowercase()}, on ${at(call ?: rang)}" + if (said == why) "" else ", after a refusal")
         if (phase == CallPage.Phase.OPENING) note(CallPage.tells(sight))
         failed = said
+        deafToNetwork()
         if (phase == CallPage.Phase.OPENING) remember(false)
         main.removeCallbacks(look)
         if (declined != null) settle() else onOver?.invoke(said)
@@ -411,6 +426,8 @@ class CallBrowser private constructor(
         if (begun || !fed || !seeded || closed || phase == CallPage.Phase.ENDED || straight && hold == null && !answered) return
         begun = true
         val page = stand?.invoke(false) ?: if (straight && room != null) CallPage.joins(peer, video, room, nonce = nonce) else CallPage.begins(peer, video, nonce = nonce)
+        came = false
+        sent = SystemClock.elapsedRealtime()
         call?.loadDataWithBaseURL(CallPage.HOME, page, "text/html", "utf-8", null)
     }
 
@@ -512,25 +529,74 @@ class CallBrowser private constructor(
         reopened = true
         waits = true
         note("$why, so the page is opened again")
-        main.postDelayed({
-            waits = false
-            if (closed || failed != null || phase != CallPage.Phase.OPENING) return@postDelayed
-            opener = opener(clears = !incoming || call != null)
-            sight = CallPage.Sight()
-            ready = 0
-            vanished = 0
-            val window = call
-            if (window == null) rang?.let(::ringAgain) else if (chat) window.reload() else {
-                if (broken) {
-                    (window.parent as? ViewGroup)?.removeView(window)
-                    window.destroy()
-                    call = window().also(::put)
-                }
-                begun = false
-                begin()
-            }
-        }, after)
+        main.postDelayed(reopens, after)
         return true
+    }
+
+    private val reopens = Runnable { reopen() }
+
+    private fun reopen() {
+        waits = false
+        if (closed || failed != null || phase != CallPage.Phase.OPENING) return
+        opener = opener(clears = !incoming || call != null, again = patience != null && !came)
+        sight = CallPage.Sight()
+        ready = 0
+        vanished = 0
+        val window = call
+        if (window == null) rang?.let(::ringAgain) else if (chat) window.reload() else {
+            if (broken) {
+                (window.parent as? ViewGroup)?.removeView(window)
+                window.destroy()
+                call = window().also(::put)
+            }
+            begun = false
+            begin()
+        }
+    }
+
+    /**
+     * Not even the page came, for want of a network. Nobody can have been rung, so for a call of one's own it is opened again until it comes, or until
+     * that has taken too long.
+     */
+    private fun holdOut(why: String): Boolean {
+        if (incoming || !answered || came || waits || closed || failed != null || !opener.mayReopen(false, refused, phase)) return false
+        val pause = patience?.next(SystemClock.elapsedRealtime()) ?: return false
+        note("$why, so the page is opened again in $pause ms${waited()}")
+        waits = true
+        if (hearing == null) hearNetwork() // the browser may have said that the page opens before it said that it does not
+        if (!offline) {
+            offline = true
+            onRead(CallPage.Reading(phase, offline = true))
+        }
+        main.postDelayed(reopens, pause)
+        return true
+    }
+
+    /** Hears of a network that comes back or takes the place of another: what was asked for before may never be answered. */
+    private fun hearNetwork() {
+        val phone = context.getSystemService(ConnectivityManager::class.java) ?: return
+        fun leads(about: NetworkCapabilities?) = about?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val air = Air(phone.activeNetwork?.takeIf { leads(phone.getNetworkCapabilities(it)) }?.networkHandle)
+        val ear = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, about: NetworkCapabilities) { if (air.changes(network.networkHandle, leads(about))) networkCame() }
+            override fun onLost(network: Network) { air.changes(network.networkHandle, false) }
+        }
+        if (runCatching { phone.registerDefaultNetworkCallback(ear, main) }.isSuccess) hearing = { runCatching { phone.unregisterNetworkCallback(ear) } }
+    }
+
+    private fun deafToNetwork() {
+        hearing?.invoke()
+        hearing = null
+    }
+
+    private fun networkCame() {
+        if (came || closed || failed != null || !opener.mayReopen(false, refused, phase)) return
+        // What is on its way since a moment ago has the new network already, or its login is not even there.
+        if (!waits && (sent == 0L || SystemClock.elapsedRealtime() - sent < FRESH)) return
+        note("there is a network again, so the page is opened at once${waited()}")
+        main.removeCallbacks(reopens)
+        waits = true
+        main.post(reopens)
     }
 
     /**
@@ -590,7 +656,13 @@ class CallBrowser private constructor(
     }
 
     /** Opens the page of the chat. */
-    private fun ringAgain(window: WebView) = if (stand != null) window.loadDataWithBaseURL(CallPage.HOME, stand(true), "text/html", "utf-8", null) else window.loadUrl(CallPage.rings(peer))
+    private fun ringAgain(window: WebView) {
+        if (!incoming) came = false
+        sent = SystemClock.elapsedRealtime()
+        open(window)
+    }
+
+    private fun open(window: WebView) = if (stand != null) window.loadDataWithBaseURL(CallPage.HOME, stand(true), "text/html", "utf-8", null) else window.loadUrl(CallPage.rings(peer))
 
     /** [opens] is whether it may open the page of a call in a window of its own. */
     private fun window(opens: Boolean = chat) = Sleepless(context).apply {
@@ -696,6 +768,10 @@ class CallBrowser private constructor(
             if (view === call) watch(view)
             if (view === call && !begun) return
             val path = url?.let(Uri::parse)?.path.orEmpty()
+            if (isFront(view) && !waits && (stand != null || path.length > 1)) { // the page that leads to it stands at the bare address
+                came = true
+                deafToNetwork()
+            }
             note("${if (view === call) (if (straight) "the room" else "the call's page") else if (view === rang) "the page that rings" else "the page that listens"} opens ${at(view)}")
             if (view === call && incoming && !straight && path.startsWith("/groupcall")) runCatching { note(CallPage.address(url.orEmpty(), room)) }
             if (isFront(view) && (path.startsWith("/login") || path.startsWith("/checkpoint") || path.startsWith("/two_"))) fail(CallPage.CHECK)
@@ -715,9 +791,10 @@ class CallBrowser private constructor(
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame || !isFront(view)) return
-            note("the page did not come, error ${error.errorCode}")
+            note("the page did not come, error ${error.errorCode} ${CallPage.fault(error.description?.toString())}")
             if (turn("the room does not open", counts = false)) return
-            if (!waits && !again("the network failed", BREATH)) fail("No connection")
+            came = false
+            if (!waits && !holdOut("the network failed") && !again("the network failed", BREATH)) fail(NOTHING)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -836,7 +913,7 @@ class CallBrowser private constructor(
         if (window === call) {
             if (phase == CallPage.Phase.OPENING && (now.phase == CallPage.Phase.CALLING || now.phase == CallPage.Phase.TALKING)) remember(dials)
             phase = now.phase
-            onRead(now)
+            onRead(if (offline && !came) now.copy(offline = true) else now)
             if (straight && phase == CallPage.Phase.TALKING) arrived()
             if (now.sight.tune && !sung && !incoming) {
                 sung = true
@@ -882,6 +959,10 @@ class CallBrowser private constructor(
         when (move) {
             Opener.Move.WAIT -> return
             Opener.Move.AGAIN, Opener.Move.GIVE_UP -> {
+                if (!incoming && !came && !waits && answered) {
+                    if (!holdOut("nothing comes")) fail(NOTHING)
+                    return
+                }
                 if (declined == null && !(move == Opener.Move.AGAIN && again("the button does not come")) && !dial() && !comeBack()) fail(if (window === call) opener.why(sight) else CallPage.FAILED)
                 return
             }
@@ -958,6 +1039,8 @@ class CallBrowser private constructor(
         private const val PARTING = 300L // for the page to hear that it is to be quiet
         private const val OPENING = 150_000L // Opener gives up long before
         private const val SEEDING = 6_000L // only for a page that never says it is there. The first one after a while can take seconds.
+        private const val NOTHING = "No connection"
+        private const val FRESH = 1_000L
         private const val BREATH = 1_500L // for a phone that changes its network
         private val TELLING = longArrayOf(5_000, 14_000)
         private const val DECLINING = 25_000L

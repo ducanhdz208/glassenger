@@ -10,6 +10,8 @@ import (
 
 	waTypes "go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
+
+	"go.mau.fi/mautrix-meta/pkg/messagix/table"
 )
 
 func TestACallRingsOnceAndIsWrittenDown(t *testing.T) {
@@ -114,5 +116,39 @@ func TestARingTellsItsRoom(t *testing.T) {
 	heard := e.listener.(*quiet).heard
 	if !slices.Contains(heard, fmt.Sprintf("ring video200 %d 2\n123 %s", now.UnixMilli(), servers)) || !slices.Contains(heard, fmt.Sprintf("ring mine200 %d 1", now.UnixMilli())) {
 		t.Error(heard)
+	}
+}
+
+func TestACallThatNeverGotOutIsWrittenDownHere(t *testing.T) {
+	e := open(t)
+	jid := func(id string) waTypes.JID { return waTypes.JID{User: id, Server: waTypes.MessengerServer} }
+	now := time.Now()
+	list := func() (all []Called) {
+		all, err := e.store.calls(50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if e.CallFailed("200", false, now.UnixMilli()) == nil || len(list()) != 0 {
+		t.Error("nothing is known of that chat, and none is made up")
+	}
+	// The next try gets through, and Messenger sends its card for that one.
+	e.takeCall(&events.FBCallEvent{ID: "2", ParentID: "1", Chat: jid("200"), Actor: jid("100"), Timestamp: now.Add(30 * time.Second), CallType: "voice", EventType: "ended", Duration: 5 * time.Second})
+	if err := e.CallFailed("200", true, now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	all := list()
+	if len(all) != 2 || !all[1].Failed || !all[1].Mine || !all[1].Video || all[1].Missed || all[1].TS != now.UnixMilli() || all[0].Failed {
+		t.Errorf("%+v", all)
+	}
+	if err := e.store.putMessage(message{Chat: mai, ID: "card", Sender: me, TS: now.UnixMilli() + 2, Kind: kindCall, Text: "Video call"}, table.ENCRYPTED_OVER_WA_ONE_TO_ONE); err != nil {
+		t.Fatal(err)
+	}
+	if all = list(); len(all) != 2 || !all[1].Failed {
+		t.Errorf("the card belongs to the call that got through: %+v", all)
+	}
+	if said := messages(t, e, mai); len(said) != 3 || !slices.ContainsFunc(said, func(m Message) bool { return m.Text == "Video call\nCould not connect" && m.Mine }) {
+		t.Errorf("%+v", said)
 	}
 }

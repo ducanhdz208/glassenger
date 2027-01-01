@@ -16,6 +16,7 @@ object CallBook {
 
     fun what(call: Called): String = when {
         lost(call) -> if (call.video) "Missed video call" else "Missed voice call"
+        call.failed -> if (call.video) "Video call, not connected" else "Voice call, not connected"
         call.missed -> if (call.video) "Video call, no answer" else "Voice call, no answer"
         call.mine -> if (call.video) "Outgoing video call" else "Outgoing voice call"
         else -> if (call.video) "Incoming video call" else "Incoming voice call"

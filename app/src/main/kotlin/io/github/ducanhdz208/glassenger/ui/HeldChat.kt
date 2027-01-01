@@ -1,6 +1,18 @@
 package io.github.ducanhdz208.glassenger.ui
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalWindowInfo
 import io.github.ducanhdz208.glassenger.call.CallActivity
 import io.github.ducanhdz208.glassenger.call.callElsewhere
@@ -100,18 +112,17 @@ fun HeldChat(held: Held, lift: Lift, onOpen: (Chat) -> Unit, onGone: () -> Unit)
     val ground = if (palette.dark) palette.cardSolid else palette.ground
     val card = remember { RoundedRectangle(26.dp) }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = rise.value.coerceIn(0f, 1f) }.background(Color.Black.copy(alpha = if (palette.dark) 0.62f else 0.38f)).clickable(null, null, onClickLabel = "Close") { leave() })
+        Box(Modifier.fillMaxSize().around(held.place, card, if (palette.dark) 0.62f else 0.38f, rise::value) { if (leaving) (held.now().top - held.place.top) * (1f - rise.value.coerceIn(0f, 1f)) else 0f }.clickable(null, null, onClickLabel = "Close") { leave() })
         Box(
             Modifier.offset { IntOffset(held.place.left.roundToInt(), held.place.top.roundToInt()) }.width(with(density) { held.place.width.toDp() })
                 // The card under it comes and goes with it. What is only there or not would flash in the end.
                 .graphicsLayer {
                     val there = rise.value.coerceIn(0f, 1f)
-                    val size = 1f + 0.025f * rise.value
+                    val size = grown(rise.value)
                     scaleX = size
                     scaleY = size
                     alpha = if (lift.up) 1f else 0f
                     if (leaving) translationY = (held.now().top - held.place.top) * (1f - there)
-                    shadowElevation = 14.dp.toPx() * there
                     shape = card
                     clip = true
                 }.drawBehind { drawRect(ground, alpha = rise.value.coerceIn(0f, 1f)) }.clickable(role = Role.Button) { leave(); onOpen(chat) }.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -173,6 +184,37 @@ fun HeldChat(held: Held, lift: Lift, onOpen: (Chat) -> Unit, onGone: () -> Unit)
         }
     }
 }
+
+/**
+ * The dark around the card that lies at [place], [deep] once it is all the way up, and the shadow of the card, which is [moved] on its way back. Both
+ * leave out the card itself. Its ground comes and goes, and whatever lay below it would be seen through it: on a light page that is a flash.
+ */
+private fun Modifier.around(place: Rect, shape: Shape, deep: Float, rise: () -> Float, moved: () -> Float): Modifier = drawWithCache {
+    val outline = shape.createOutline(place.size, layoutDirection, this)
+    val card = Path()
+    val moves = Matrix()
+    val soft = Paint(Paint.ANTI_ALIAS_FLAG).apply { maskFilter = BlurMaskFilter(16.dp.toPx(), BlurMaskFilter.Blur.NORMAL) }
+    val falls = 6.dp.toPx()
+    onDrawBehind {
+        val there = rise().coerceIn(0f, 1f)
+        val size = grown(rise())
+        moves.reset()
+        moves.translate(place.center.x, place.center.y + moved())
+        moves.scale(size, size)
+        moves.translate(-place.width / 2, -place.height / 2)
+        card.reset()
+        card.addOutline(outline)
+        card.transform(moves)
+        clipPath(card, ClipOp.Difference) {
+            drawRect(Color.Black, alpha = deep * there)
+            soft.alpha = (0.3f * there * 255).roundToInt()
+            translate(top = falls) { drawContext.canvas.nativeCanvas.drawPath(card.asAndroidPath(), soft) }
+        }
+    }
+}
+
+/** How big the card is for what it has risen. */
+private fun grown(rise: Float) = 1f + 0.025f * rise
 
 /** One of the few things that can be done with somebody or something: a symbol, and below what it is called. */
 @Composable

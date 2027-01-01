@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 /** One call of those that were made or came in. [length] is in thousandths of a second, 0 for one that nobody answered. */
 @Immutable
 @Serializable
-data class Called(val id: String, val chat: String, val ts: Long = 0, val video: Boolean = false, val mine: Boolean = false, val missed: Boolean = false, val length: Long = 0)
+data class Called(val id: String, val chat: String, val ts: Long = 0, val video: Boolean = false, val mine: Boolean = false, val missed: Boolean = false, val failed: Boolean = false, val length: Long = 0)
 
 /** Who put which emoji on a message. */
 @Immutable
@@ -37,6 +37,8 @@ interface Further {
 
     /** The calls of all chats, the latest first. */
     suspend fun calls(limit: Int): List<Called> = emptyList()
+    /** A call to [chat] at [at] got nowhere, so that nobody else tells of it. */
+    suspend fun callFailed(chat: String, video: Boolean, at: Long) = Unit
     suspend fun reactors(chat: String, message: String): List<Reactor> = emptyList()
 
     /** Opens what may be looked at once, see [Message.once]. The file is there until [closeOnce], and can't be had a second time. */

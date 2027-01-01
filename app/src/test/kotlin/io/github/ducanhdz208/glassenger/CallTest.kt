@@ -314,6 +314,13 @@ class CallTest {
     }
 
     @Test
+    fun `the card of a call does not belong to one that never got out`() {
+        val failed = Message("call:failed/1000", ts = 1_000, mine = true, kind = Message.CALL, text = "Voice call\nCould not connect")
+        val card = Message("card", ts = 9_000, mine = true, kind = Message.CALL, text = "Voice call")
+        assertEquals(listOf(failed, card), Talk.once(listOf(failed, card)))
+    }
+
+    @Test
     fun `who answered whom`() {
         assertEquals("You replied to Mai", Talk.replied(Message("1", mine = true, replySender = "Mai"), "Mai"))
         assertEquals("Mai replied to you", Talk.replied(Message("1", sender = "Mai Phạm", replySender = "you"), "Mai"))

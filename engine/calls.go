@@ -21,6 +21,10 @@ const longestRing = 50 * time.Second // what is older has long stopped ringing
 // calledID begins the ID of what the connection itself writes down about a call. Messenger also sends a card, under an ID of its own.
 const calledID = "call:"
 
+// failedID begins that of a call from here of which Facebook never heard. No card belongs to it.
+const failedID = calledID + "failed/"
+const notOut = "Could not connect"
+
 // callsByTime finds the calls among all that was said, for the list of them.
 const callsByTime = `CREATE INDEX IF NOT EXISTS glassenger_calls ON glassenger_messages (ts) WHERE kind = '` + kindCall + `';`
 
@@ -210,6 +214,26 @@ func (e *Engine) noteGroupCall(chat, caller int64, call string, video bool, at t
 	return true
 }
 
+// CallFailed writes down that somebody was called at that time by the clock of the phone, and that it got nowhere. Facebook tells only of the calls
+// that it hears of.
+func (e *Engine) CallFailed(chat string, video bool, at int64) error {
+	id := number(chat)
+	var kind int64
+	if err := e.store.db.QueryRow(`SELECT type FROM glassenger_chats WHERE id = ?`, id).Scan(&kind); err != nil {
+		return err
+	}
+	at += e.clock().Milliseconds() // everything else in the chat goes by Facebook's
+	e.writing.Lock()
+	err := e.store.putForGood(message{Chat: id, ID: failedID + strconv.FormatInt(at, 10), Sender: e.store.self.Load(), TS: at, Kind: kindCall, Text: callName(video, false) + "\n" + notOut}, table.ThreadType(kind))
+	e.writing.Unlock()
+	if err != nil {
+		return err
+	}
+	e.listener.Changed("messages", chat)
+	e.listener.Changed("chats", "")
+	return nil
+}
+
 // ---- The list of all calls ----
 
 // Called is one call of those that were made or came in.
@@ -220,6 +244,7 @@ type Called struct {
 	Video  bool   `json:"video,omitempty"`
 	Mine   bool   `json:"mine,omitempty"`
 	Missed bool   `json:"missed,omitempty"` // nobody took it
+	Failed bool   `json:"failed,omitempty"` // it never got out of this phone
 	Length int64  `json:"length,omitempty"` // in thousandths of a second, 0 where nobody answered or nobody has told
 }
 
@@ -257,6 +282,7 @@ func (s *archive) calls(limit int) ([]Called, error) {
 		// A card says it in the language of the account.
 		one.Video = strings.Contains(first, "video")
 		one.Missed = strings.Contains(first, "missed") || strings.Contains(first, "nhỡ") || rest == "No answer"
+		one.Failed = strings.HasPrefix(one.ID, failedID)
 		one.Length = lengthIn(rest)
 		all = append(all, one)
 	}
@@ -268,7 +294,7 @@ func (s *archive) calls(limit int) ([]Called, error) {
 	const around = 2 * 60 * 1000
 	twice := make(map[int]bool)
 	for _, told := range all {
-		if !strings.HasPrefix(told.ID, calledID) {
+		if !strings.HasPrefix(told.ID, calledID) || told.Failed {
 			continue
 		}
 		card := -1

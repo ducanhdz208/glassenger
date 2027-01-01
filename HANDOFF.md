@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.1.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 2.1.1 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -70,6 +70,18 @@ repository. Without this key no installed Glassenger can be updated, so keep a b
 | Doubled pictures dropped, Glassenger page by closeness, step back, avatar while pulling (0.12.0) | tests and demo |
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
+
+## New in 2.1.1
+
+Kotlin and Go tests, and the demo app on an emulator whose network was blocked, switched off and brought back. **Not tried with a real call.**
+
+- **A call made while the phone had no network was lost** (the owner's log of 2.1.0). Nothing came for 15 s, the page was opened again once, failed at once, and the network was back two seconds later. As long as not even the page of the call has come
+  (`came` in `CallBrowser.kt`), nobody can have been rung, so it is now opened again for a minute (`holdOut`, `Patience`), and at once when Android has a network that leads to the internet again (`hearNetwork`, `Air`). The screen says
+  "Waiting for a connection…". The browser sometimes says that a page opens (`onPageStarted`) right before it says that it did not come, so `came` is taken back there. The log has the browser's own name for the error.
+- **Such a call was in no list**: all calls were written down from what Facebook tells, and it had never heard of this one. Now the phone does it (`CallPage.neverLeft`, `CallFailed` in `calls.go`), under IDs that begin with `call:failed/`. Messenger's card
+  of a call is never taken for theirs (`calls`, `Talk.once`).
+- **A chat that was held flashed grey in the light look when it was let go** (reported by the owner). Its ground fades, and the dark and the shadow below were seen through it; for an elevation near 0 Android even fills the shadow.
+  Both leave out the card now (`around` in `HeldChat.kt`). **No `shadowElevation` under something that one can see through.**
 
 ## New in 2.1.0
 

@@ -253,6 +253,12 @@ class Ringer(private val app: GlassengerApp) {
         app.headStart.end()
     }
 
+    /** Facebook tells of every call that it hears of. Of this one only the phone knows. */
+    internal fun failed(call: Intent) {
+        val callee = Callee.from(call) ?: return
+        app.scope.launch { app.accounts.messenger(callee.account).callFailed(callee.peer, callee.video, call.getLongExtra("at", System.currentTimeMillis())) }
+    }
+
     internal fun declined() {
         val was = ringing ?: return
         silence()
@@ -311,6 +317,7 @@ class CallReceiver : BroadcastReceiver() {
         HUSH -> context.glassenger.ringer.hush()
         ASK -> context.glassenger.ringer.asked(intent.getStringExtra("peer").orEmpty())
         LAPSED -> context.glassenger.ringer.lapsed(intent.getStringExtra("peer").orEmpty())
+        FAILED -> context.glassenger.ringer.failed(intent)
         DONE -> CallProcess.done(context, intent.getIntExtra("process", 0))
         NOTE -> context.glassenger.note("Call: " + intent.getStringExtra("words").orEmpty())
         else -> Unit
@@ -323,6 +330,7 @@ class CallReceiver : BroadcastReceiver() {
         private const val ASK = "ask"
         private const val REFUSED = "refused"
         private const val LAPSED = "lapsed"
+        private const val FAILED = "failed"
         private const val DONE = "done"
         private const val NOTE = "note"
 
@@ -336,6 +344,9 @@ class CallReceiver : BroadcastReceiver() {
         fun ask(context: Context, peer: String) = tell(context, ASK) { putExtra("peer", peer) }
         fun refused(context: Context, ring: String) = tell(context, REFUSED) { putExtra("ring", ring) }
         fun lapsed(context: Context, peer: String) = tell(context, LAPSED) { putExtra("peer", peer) }
+
+        /** A call of one's own, begun at [at], never got as far as Facebook. */
+        fun failed(context: Context, callee: Callee, at: Long) = tell(context, FAILED) { callee.into(this).putExtra("at", at) }
 
         /** The process of calls has nothing left to do. */
         fun done(context: Context) = tell(context, DONE) { putExtra("process", Process.myPid()) }

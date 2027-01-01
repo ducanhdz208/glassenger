@@ -478,6 +478,7 @@ class CallActivity : ComponentActivity() {
     private fun over(why: String, barred: Boolean = false, brief: Boolean = false, wait: Long = READ) {
         val was = state ?: return
         if (was.over != null) return
+        if (CallPage.neverLeft(was.incoming, line?.reached == true, why, was.now.offline)) CallReceiver.failed(this, was.callee, was.asked.takeIf { it > 0 } ?: System.currentTimeMillis())
         // Whatever the reason: a page left to itself might still ring somebody. It says goodbye out of sight.
         line?.let {
             line = null

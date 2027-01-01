@@ -66,11 +66,14 @@ object CallPage {
         val says: List<String> = emptyList(), val others: List<String> = emptyList(), val tune: Boolean = false,
     )
 
-    /** What the page shows. [known] is whether it said anything, [end] whether it has the button to hang up, and [on] whether a connection stands. [shape] is how wide the picture is for its height. */
+    /**
+     * What the page shows. [known] is whether it said anything, [end] whether it has the button to hang up, and [on] whether a connection stands. [shape] is how wide the picture is for its height, and
+     * [offline] whether the page has not come yet for want of a network.
+     */
     data class Reading(
         val phase: Phase, val start: Boolean = false, val login: Boolean = false, val muted: Boolean = false, val reason: String? = null, val rings: Boolean = false,
         val camera: Boolean = false, val cameraReady: Boolean = false, val theirs: Boolean = false, val mine: Boolean = false, val sight: Sight = Sight(),
-        val known: Boolean = false, val end: Boolean = false, val on: Boolean = false, val shape: Float = 0f,
+        val known: Boolean = false, val end: Boolean = false, val on: Boolean = false, val shape: Float = 0f, val offline: Boolean = false,
     ) {
         /** Whether the other one is shown the camera. In a call that is what the page's button says: one's own picture can run here while they see nothing. */
         val films get() = if ((end || on) && cameraReady) camera else camera || mine
@@ -379,6 +382,9 @@ object CallPage {
     /** Asks for that sound. Until it is there the answer is nothing. */
     const val TUNE = "window.glassengerPage?glassengerPage.tune():''"
 
+    /** What the browser calls a page that did not come. Only its own names for that, which hold no address. */
+    fun fault(said: String?): String = said?.removePrefix("net::")?.takeIf { it.length < 50 && it.startsWith("ERR_") && it.all { c -> c in 'A'..'Z' || c == '_' } } ?: "of no known name"
+
     /** What kind of mistake the page complains of, or null when it is of no known kind. */
     fun mishap(message: String): String? {
         INVARIANT.find(message)?.let { return "invariant ${it.groupValues[1]}" }
@@ -414,6 +420,13 @@ object CallPage {
     }
 
     private const val PATIENT = 40_000L
+
+    /**
+     * Whether nobody but this phone knows of a call that is over: Facebook, which tells of all others, never heard of it. [reached] is whether it may
+     * have, and [offline] whether the call still waited for a network. One that was taken back right away is not worth a line.
+     */
+    fun neverLeft(incoming: Boolean, reached: Boolean, why: String, offline: Boolean): Boolean =
+        !incoming && !reached && why != DEAF && why != SHUT && (why != OVER || offline)
 
     /** Whether the person is offered to call once more. Not when nothing went wrong, not after a no from Facebook or when it wants something first, and not where it would only fail again. */
     fun mayRepeat(incoming: Boolean, why: String): Boolean = !incoming && why !in listOf(OVER, DECLINED, CHECK, REFUSED, SHUT)

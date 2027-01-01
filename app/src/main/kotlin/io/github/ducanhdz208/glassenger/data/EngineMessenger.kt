@@ -632,6 +632,10 @@ class EngineMessenger(private val context: Context, private val scope: Coroutine
         runCatching { json.decodeFromString<List<Called>>(engine.await().calls(limit.toLong())) }.getOrDefault(emptyList())
     }
 
+    override suspend fun callFailed(chat: String, video: Boolean, at: Long) {
+        withContext(Dispatchers.IO) { runCatching { engine.await().callFailed(chat, video, at) }.onFailure { context.glassenger.note("Call: it could not be written down, ${it.javaClass.simpleName}") } }
+    }
+
     override suspend fun invite(chat: String): Invite = withContext(slow) {
         runCatching { json.decodeFromString<Invite>(engine.await().invite(chat)) }.getOrElse { Invite(problem = it.message ?: "That did not work") }
     }

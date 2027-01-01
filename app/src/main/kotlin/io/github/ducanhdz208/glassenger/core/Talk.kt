@@ -44,6 +44,7 @@ object Talk {
     private const val HOUR = 60 * MINUTE
 
     private const val CALLED = "call:" // how the engine names what the connection says about a call
+    private const val FAILED = "call:failed/" // and a call of which nobody else ever heard, so that no card belongs to it
 
     /** Whether the phone tells the time with AM and PM. Set by the app, which alone knows the settings. */
     @Volatile var hours12 = false
@@ -117,7 +118,7 @@ object Talk {
      * as a message, somewhere between its beginning and a while after its end.
      */
     fun once(messages: List<Message>): List<Message> {
-        val told = messages.filter { it.kind == Message.CALL && it.id.startsWith(CALLED) }
+        val told = messages.filter { it.kind == Message.CALL && it.id.startsWith(CALLED) && !it.id.startsWith(FAILED) }
         if (told.isEmpty()) return messages
         val cards = messages.filter { it.kind == Message.CALL && !it.id.startsWith(CALLED) }.toMutableList()
         val twice = HashSet<String>()

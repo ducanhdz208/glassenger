@@ -126,6 +126,7 @@ class ListsTest {
         assertEquals("Missed voice call", CallBook.what(calls[2]))
         assertEquals("Video call, no answer", CallBook.what(Called("d", "1", video = true, mine = true, missed = true)))
         assertFalse(CallBook.lost(Called("d", "1", mine = true, missed = true)))
+        assertEquals("Voice call, not connected", CallBook.what(Called("e", "1", mine = true, failed = true)))
         assertEquals("Incoming video call", CallBook.what(Called("e", "1", video = true)))
     }
 
