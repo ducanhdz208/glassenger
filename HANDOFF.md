@@ -64,7 +64,7 @@ change, so that this file stays short enough to read whole.
 
 ## What works
 
-"Real" means seen on the owner's phone with a real account. Everything else has only met tests, the demo and a page that stands in for Facebook's.
+"Real" means used on the owner's phone with a real account.
 
 | Real | Remarks |
 |---|---|
@@ -74,11 +74,19 @@ change, so that this file stays short enough to read whole.
 | Self-update | |
 | Notifications with a foreground service | vivo also needs Battery → Background power consumption (2.0.5) |
 | Calls, voice and video, with one person in an encrypted chat | not everybody could be called at once (1.5.2) |
+| Answering a call, the small window of a video call, camera off and on again, a call begun without a network | whether answering goes through the room (1.8.0) only the log tells |
+| Replies, mentions, reactions, editing, unsending, forwarding | |
+| Stickers, GIFs, signs for sent, delivered and read, receipts off, search for messages | |
+| Sending photos (several at once), videos, files and voice messages, photo editor, shared media | |
+| Sharing into the app, bubbles, answering and posting notes, landscape | |
 
-Only tests and the demo, as far as is written down: polls, stickers, GIFs, pins, disappearing messages, receipts, albums, search, shared media, photo editor,
-app lock, sharing into the app, bubbles (1.6.0) · reactions, replies, mentions, editing, unsending, forwarding, themes · groups and new chats (1.5.0) ·
-uploading photos, videos, voice and files, and the faster way of it (1.9.0) · answering through the room (1.8.0) · the small window of a video
-call (1.5.5) · everything in 1.10.0 and 2.0.5 to 2.2.0. When the owner confirms something, move it up.
+The last five rows were confirmed by the owner on 1 January 2027, with 2.2.0 as the newest version.
+
+**Not confirmed.** The owner said of these "not tested or doesn't work", without saying which is which. Ask before building on one: polls and pins ·
+disappearing messages · themes of a chat · the camera button, which opens the phone's camera app · groups (making, name, picture, people) · writing to
+somebody new · archiving, blocking, leaving, message requests · app lock · messages at night on a vivo phone (2.0.5).
+
+Smaller things of 1.10.0 to 2.2.0 that were not asked about have only met tests and the demo. When the owner confirms something, move it up.
 
 ## Not there yet
 
@@ -92,8 +100,8 @@ call (1.5.5) · everything in 1.10.0 and 2.0.5 to 2.2.0. When the owner confirms
 - The library can't do these for Messenger, so they are not offered: new encrypted groups, joining a group by link, sending view-once pictures, timers in
   encrypted groups.
 
-**First thing to do**: ask the owner for the technical log (You → Copy technical log) from a phone with 2.2.0, and how answering a call, sending photos and
-videos, and the camera of a call went there. What to look for:
+**First thing to do**: ask the owner which of the things under "Not confirmed" fail and how, and for the technical log (You → Copy technical log).
+What to look for:
 
 | In the log | Tells |
 |---|---|
