@@ -618,6 +618,21 @@ class CallTest {
     }
 
     @Test
+    fun `a page that begins with the camera off is made to follow`() {
+        val off = CallPage.read("""{"end":true,"on":true,"camera":false,"cameraReady":true,"video":{"mine":true}}""", Phase.TALKING)
+        val call = CallState(Callee("1", "10", "20", "Mai", "", video = true), now = CallPage.Reading(Phase.OPENING, mine = true))
+        val asks = call.asks(off, camera = true, at = 10_000)!!
+        assertTrue("one's own picture is shown, so the button says so too", call.copy(now = off, film = asks).filmed)
+        assertEquals("it may still turn it on by itself", Step.WAIT, asks.next(off.films, off.switches, 10_500))
+        assertEquals(Step.PRESS, asks.next(off.films, off.switches, 11_100))
+        val early = Wish(true, 1_000, Wish.CAMERA)
+        assertEquals("the time counts from when the page has its switch", asks, call.copy(film = early).asks(off, camera = true, at = 10_000))
+        assertEquals("but never anew while it is asked", early, call.copy(now = off, film = early).asks(off, camera = true, at = 10_000))
+        assertEquals("the camera is meant to be off", null, call.asks(off, camera = false, at = 10_000))
+        assertEquals("the page agrees", null, call.asks(off.copy(camera = true), camera = true, at = 10_000))
+    }
+
+    @Test
     fun `a switch never flickers back, and a press that got lost is made up for`() {
         val off = Wish(true, 1_000, Wish.MICROPHONE)
         assertEquals("the page is behind", Step.WAIT, off.next(shows = false, there = true, 1_300))

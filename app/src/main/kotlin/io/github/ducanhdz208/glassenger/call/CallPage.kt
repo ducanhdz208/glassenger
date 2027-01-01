@@ -75,8 +75,11 @@ object CallPage {
         val camera: Boolean = false, val cameraReady: Boolean = false, val theirs: Boolean = false, val mine: Boolean = false, val sight: Sight = Sight(),
         val known: Boolean = false, val end: Boolean = false, val on: Boolean = false, val shape: Float = 0f, val offline: Boolean = false,
     ) {
+        /** Whether the call has begun and its page has the switch of the camera. */
+        val switches get() = (end || on) && cameraReady
+
         /** Whether the other one is shown the camera. In a call that is what the page's button says: one's own picture can run here while they see nothing. */
-        val films get() = if ((end || on) && cameraReady) camera else camera || mine
+        val films get() = if (switches) camera else camera || mine
     }
 
     private val random = SecureRandom()

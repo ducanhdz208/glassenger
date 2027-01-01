@@ -319,7 +319,7 @@ private fun After(state: CallState, act: (CallDeed) -> Unit) {
     }
 }
 
-/** The buttons of a running call, side by side on the colours of the person. Without words: everybody knows these. */
+/** The buttons of a running call, side by side on the colours of the person. Without words: everybody knows these. White is on, dark is off, for all of them. */
 @Composable
 private fun Controls(state: CallState, act: (CallDeed) -> Unit, place: () -> Unit) {
     val on = Color.White
@@ -331,8 +331,8 @@ private fun Controls(state: CallState, act: (CallDeed) -> Unit, place: () -> Uni
         val canToggleCamera = filmed || state.now.cameraReady || state.now.phase == CallPage.Phase.TALKING || state.now.phase == CallPage.Phase.CALLING
         Dot(if (filmed) Icons.Video else Icons.VideoOff, if (filmed) "Turn the camera off" else "Turn the camera on", if (filmed) on else off, if (filmed) Color.Black else on, canToggleCamera) { act(CallDeed.CAMERA) }
         val muted = state.silent
-        Dot(if (muted) Icons.MicOff else Icons.Mic, if (state.held) "Muted during a phone call" else if (muted) "Unmute" else "Mute", if (muted) on else off, if (muted) Color.Black else on, !state.held) { act(CallDeed.MUTE) }
-        val loud = state.place == CallAudio.Place.SPEAKER
+        Dot(if (muted) Icons.MicOff else Icons.Mic, if (state.held) "Muted during a phone call" else if (muted) "Unmute" else "Mute", if (muted) off else on, if (muted) on else Color.Black, !state.held) { act(CallDeed.MUTE) }
+        val loud = state.place != null && state.place != CallAudio.Place.PHONE // not only at the ear
         Dot(icon(state.place), "Heard on: ${state.place?.label ?: "Phone"}", if (loud) on else off, if (loud) Color.Black else on, state.places.size > 1, tap = place)
         Dot(Icons.HangUp, "End", END, on) { act(CallDeed.END) }
     }

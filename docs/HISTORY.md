@@ -4,6 +4,16 @@ Newest first, moved here from `HANDOFF.md`. Nobody has to read this from top to 
 (`grep -n 'Root.kt' docs/HISTORY.md`) or a version (`grep -n '^## ' docs/HISTORY.md`). Each section says what had been tried when it was
 written. What holds today stands in `HANDOFF.md`.
 
+## New in 2.4.1
+
+Reported by the owner. Kotlin tests, and the demo app on an emulator against the page that stands in for Facebook's. **Not tried with the real Facebook.**
+
+- **A video call began with one's own picture on the screen and the camera's button at off.** Since 2.0.5 the button goes by the page's, but nothing asked the page to agree at the beginning: one that begins with its camera off stayed so,
+  while the picture of the camera that Glassenger had opened was shown. Now the page has to follow whenever the camera is meant to be on and its button says off (`CallState.asks`): it gets a second to do so by itself, then it is pressed, up to three times,
+  and if it won't, the camera goes off here too. The button is on from the first moment of a video call.
+- **White is on, dark is off, for all three buttons of a call.** The microphone was the other way round. Where it is heard is white for everything but the phone's own ear piece.
+- `dark` in `trycall` begins with the camera's button at off.
+
 ## New in 2.4.0
 
 Asked for by the owner: the looks changed little more than the switches. Kotlin and Go tests, and the demo app on an emulator in every look, by day and by night. **Not tried on a real phone.**

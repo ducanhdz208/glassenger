@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.4.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ. Why something is as it is, version by
+As of 2.4.1 (2 January 2027). Read this first, then `README.md`. The code is the truth where the two differ. Why something is as it is, version by
 version, stands in `docs/HISTORY.md`: search there for the file or function, don't read all of it.
 
 ## What it is
@@ -47,7 +47,7 @@ somebody calls after six seconds (with `video` in it: a video call), `realcall` 
 ## Trying things in the demo
 
 Empty files in the app's `files` folder, beside `real`, `ring` and `realcall` above: `trycall` plays calls with the page that stands in (words in it: `lost`,
-`misses`, `shut`, `stuck`, `selfish`), `hush` keeps the made-up people quiet, `say` with `9 some words` lets chat 9 speak (also "3 typing"; it has to be there
+`misses`, `dark`, `shut`, `stuck`, `selfish`), `hush` keeps the made-up people quiet, `say` with `9 some words` lets chat 9 speak (also "3 typing"; it has to be there
 before the app starts). Measure speed only after the app ran once and `cmd package compile -m speed-profile`.
 
 ## Release
@@ -87,6 +87,8 @@ disappearing messages · the camera button, which opens the phone's camera app �
 somebody new · archiving, blocking, leaving, message requests · app lock · messages at night on a vivo phone (2.0.5).
 
 **Mended in 2.3.0, not confirmed yet**: themes that others choose, the line about it in the chat, trying a theme on by holding the ground of the chat.
+
+**Mended in 2.4.1, not confirmed yet**: a video call begins with the camera's button and one's own picture saying the same.
 
 Smaller things of 1.10.0 to 2.2.0 that were not asked about have only met tests and the demo. When the owner confirms something, move it up.
 

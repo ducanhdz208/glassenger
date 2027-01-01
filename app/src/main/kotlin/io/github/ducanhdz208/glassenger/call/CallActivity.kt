@@ -71,6 +71,13 @@ data class CallState(
     val filmed get() = film?.on ?: now.films
     val silent get() = mute?.on ?: muted
 
+    /**
+     * What is asked of the page's camera once it says [next]. [camera] is whether it is meant to be on. A page may begin with it off, or turn it off by itself,
+     * while one's own picture is shown here: then it has to follow. It gets a second to do so without a press.
+     */
+    fun asks(next: CallPage.Reading, camera: Boolean, at: Long): Wish? =
+        if (camera && next.switches && !next.films && (film == null || !now.switches)) Wish(true, at - Wish.CAMERA + 1_000, Wish.CAMERA, presses = 0) else film
+
     /** Whether the call goes on in a small window when somebody leaves its screen: where there is something to see, or will be in a moment. */
     val floats get() = over == null && !rings && (now.theirs || now.mine || callee.video && since == 0L)
 
@@ -304,6 +311,7 @@ class CallActivity : ComponentActivity() {
         // The page first: the other one waits for it.
         camera = callee.video && has(Manifest.permission.CAMERA)
         line.camera(camera)
+        if (camera) state = state?.copy(film = Wish(true, SystemClock.elapsedRealtime(), Wish.CAMERA)) // its button is on from the beginning, as the picture comes in a moment
         line.tune { sounds?.learn(it) }
         line.show(stage, ::read) { over(it) }
         if (state?.over != null) return // it had failed already
@@ -359,7 +367,7 @@ class CallActivity : ComponentActivity() {
             now = now.copy(sight = CallPage.Sight()), // nothing for the screen, which would only be drawn anew for it
             muted = now.muted, rung = if (was.rung == 0L && now.phase == CallPage.Phase.CALLING) SystemClock.elapsedRealtime() else was.rung,
             mute = was.mute?.follow(now.muted, talks) { line?.tap(if (it) CallPage.Tap.MUTE else CallPage.Tap.UNMUTE) },
-            film = was.film?.follow(now.films, talks && now.cameraReady) { line?.tap(if (it) CallPage.Tap.CAMERA_ON else CallPage.Tap.CAMERA_OFF) },
+            film = was.asks(now, camera, SystemClock.elapsedRealtime())?.follow(now.films, now.switches) { line?.tap(if (it) CallPage.Tap.CAMERA_ON else CallPage.Tap.CAMERA_OFF) },
         )
         if (now.phase == CallPage.Phase.TALKING && was.since == 0L) {
             next = next.copy(since = System.currentTimeMillis())

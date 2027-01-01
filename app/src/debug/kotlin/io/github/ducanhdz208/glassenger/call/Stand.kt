@@ -11,7 +11,7 @@ package io.github.ducanhdz208.glassenger.call
  * A ring that names its room (see [listenForTries]) has a page for that too, which lets in at once: with `shut` it has no button, with `stuck` nothing comes of
  * pressing it, and with `selfish` it goes in by itself, before anybody has answered.
  * A video call has the camera of the phone and somebody made up who moves. The log says how many pictures of each went through, and `blinks` turns the camera off
- * while the page is out of sight, and `misses` loses the first press that should turn it on again.
+ * while the page is out of sight, `misses` loses the first press that should turn it on again, and `dark` begins with its button at off although it has the camera.
  */
 object Stand {
     fun page(ways: String, incoming: Boolean, chat: Boolean, video: Boolean = false): String {
@@ -50,7 +50,7 @@ function ring() {
   if (has('room') && has('stuck')) return place.innerHTML = '<div role=button aria-label="End call">End</div>';
   go.setAttribute('aria-disabled', 'true');
   navigator.mediaDevices.getUserMedia({audio: true, video: film}).then(function (mic) {
-    eye = mic.getVideoTracks()[0] || null;
+    eye = !has('dark') && mic.getVideoTracks()[0] || null;
     setTimeout(function () {
       place.innerHTML = '<div role=button aria-label="End call" id=bye>End</div><div role=button aria-label="Mute mic" id=mute>Mute</div><div role=button id=see>Camera</div>';
       name();
