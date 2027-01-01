@@ -4,6 +4,14 @@ Newest first, moved here from `HANDOFF.md`. Nobody has to read this from top to 
 (`grep -n 'Root.kt' docs/HISTORY.md`) or a version (`grep -n '^## ' docs/HISTORY.md`). Each section says what had been tried when it was
 written. What holds today stands in `HANDOFF.md`.
 
+## New in 2.3.2
+
+Kotlin and Go tests, and the demo app on an emulator, filmed five times slower than usual.
+
+- **The green dot stayed behind when one went back from a chat.** In the list only the orb flew (`flies`), and the dot waited in its row below it until the orb had landed. Now `LiveOrb` flies as a whole there too, as it did in the header. It has no `modifier` for the orb alone any more.
+- On the way in the orb jumped to its small size at once and the dot came off it: both follow the size of the flight now (`LiveOrb`, `HereDot`).
+- "12m" flies along as well, and fades in on the way back, because the orb in the header has none (`Ago`).
+
 ## New in 2.3.1
 
 Go tests and a run of the demo app. **Not tried with the real Facebook.**

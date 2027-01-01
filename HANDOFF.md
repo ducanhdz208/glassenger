@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.3.1 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ. Why something is as it is, version by
+As of 2.3.2 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ. Why something is as it is, version by
 version, stands in `docs/HISTORY.md`: search there for the file or function, don't read all of it.
 
 ## What it is
