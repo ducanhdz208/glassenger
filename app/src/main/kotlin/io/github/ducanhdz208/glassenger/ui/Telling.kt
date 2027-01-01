@@ -73,6 +73,7 @@ import io.github.ducanhdz208.glassenger.core.Tell
 import io.github.ducanhdz208.glassenger.notify.Bubbles
 import io.github.ducanhdz208.glassenger.notify.Channels
 import io.github.ducanhdz208.glassenger.notify.Pages
+import io.github.ducanhdz208.glassenger.notify.Stay
 import io.github.ducanhdz208.glassenger.glassenger
 import io.github.ducanhdz208.glassenger.ui.glass.LiquidButton
 import io.github.ducanhdz208.glassenger.ui.glass.LiquidToggle
@@ -258,6 +259,7 @@ private fun ColumnScope.Steps(onClose: () -> Unit) {
     fun go(step: Step) {
         if (step == Step.ALLOWED && !(phone.on && phone.allowed)) return ask()
         app.settings.update { it.copy(tell = it.tell.copy(looked = it.tell.looked + step)) }
+        if (step == Step.POWER) Stay.froze = false // it shows again if that did not help
         Pages.open(context, step, phone)
     }
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -343,6 +345,8 @@ private fun saysOf(step: Step, mark: Mark, phone: Phone): Pair<String, String> {
     return when (step) {
         Step.ALLOWED -> if (mark == Mark.DONE) "Notifications are on" to "Glassenger may show new messages." else "Turn on notifications" to "Android asks once whether Glassenger may show them."
         Step.STAYING -> "Stay connected" to if (mark == Mark.DONE) "Glassenger keeps its connection while the phone sleeps." else "No server can wake Glassenger, so Android has to let it stay awake."
+        Step.POWER -> "Background power use" to if (mark == Mark.MISSING) "$maker held Glassenger still for a long time, so messages came late. In Battery → Background power consumption, allow it for Glassenger."
+        else "In Battery → Background power consumption, allow it for Glassenger, or messages wait until you open it. $hidden"
         Step.SEEN -> when {
             off.isNotEmpty() -> "Banner, sound and lock screen" to "Android has ${list(off)} switched off for messages."
             mark == Mark.DONE -> "Banner, sound and lock screen" to "Messages pop up, sound, vibrate and show on the locked screen."

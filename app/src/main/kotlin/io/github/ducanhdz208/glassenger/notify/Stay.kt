@@ -1,5 +1,6 @@
 package io.github.ducanhdz208.glassenger.notify
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
@@ -23,10 +24,12 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import androidx.core.app.ServiceCompat
 import io.github.ducanhdz208.glassenger.MainActivity
+import io.github.ducanhdz208.glassenger.GlassengerApp
 import io.github.ducanhdz208.glassenger.R
 import io.github.ducanhdz208.glassenger.core.Link
 import io.github.ducanhdz208.glassenger.core.Message
 import io.github.ducanhdz208.glassenger.core.Messenger
+import io.github.ducanhdz208.glassenger.core.Standstill
 import io.github.ducanhdz208.glassenger.glassenger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -49,7 +52,6 @@ class Stay : Service() {
 
     private var watching: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    private var looked = SystemClock.elapsedRealtime()
     private var words = "Waiting for messages"
     private val waking = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = look()
@@ -78,6 +80,7 @@ class Stay : Service() {
         registerNetworkWatch()
         Alarm.next(this)
         if (watching == null) {
+            looked = SystemClock.elapsedRealtime()
             begun++
             watching = glassenger.scope.launch {
                 launch { tick() }
@@ -140,20 +143,9 @@ class Stay : Service() {
         }
     }
 
-    /**
-     * The engine finds out by itself within half a minute that a connection is dead, as long as it is allowed to run. So only a long
-     * standstill is a reason to begin a new one: a phone in a pocket stops for a moment all the time, and the connection survives that.
-     */
-    @Synchronized
     private fun look() {
-        val now = SystemClock.elapsedRealtime()
-        val frozen = now - looked > 150_000
-        if (frozen) {
-            still++
-            longest = maxOf(longest, (now - looked) / 1000)
-        }
-        looked = now
-        if (glassenger.accounts.staying) glassenger.accounts.keepAlive(afterFreeze = frozen)
+        val broken = wakes(glassenger)
+        if (glassenger.accounts.staying) glassenger.accounts.keepAlive(afterFreeze = broken)
     }
 
     override fun onDestroy() {
@@ -170,6 +162,30 @@ class Stay : Service() {
         @Volatile private var begun = 0
         @Volatile private var still = 0
         @Volatile private var longest = 0L
+        private var looked = 0L
+
+        /** Whether the phone has held Glassenger still for so long that no message could come, and nobody has looked at its settings since. */
+        @Volatile var froze = false
+
+        /**
+         * Glassenger runs at this moment. Tells whether it stood still for so long that the connection should be begun anew. The engine finds out by
+         * itself within half a minute that one is dead, as long as it is allowed to run: a phone in a pocket stops for a moment all the time.
+         */
+        @Synchronized
+        fun wakes(app: GlassengerApp, alarm: Boolean = false): Boolean {
+            val now = SystemClock.elapsedRealtime()
+            val gap = if (looked == 0L) 0 else now - looked
+            looked = now
+            if (gap > 150_000) {
+                still++
+                longest = maxOf(longest, gap / 1000)
+            }
+            if (Standstill.froze(gap)) {
+                froze = true
+                app.note("The phone held Glassenger still for ${gap / 60_000} minutes, ${if (alarm) "until an alarm came through" else "and no alarm came through"}")
+            }
+            return Standstill.breaks(gap, alarm)
+        }
 
         /** For the technical log. */
         fun report(): String = if (begun == 0) "not staying" else "staying, begun $begun, held still $still times, longest ${longest}s"
@@ -197,17 +213,21 @@ class Alarm : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!context.glassenger.accounts.staying) return
         next(context)
-        context.glassenger.stayUp()
-        context.glassenger.accounts.keepAlive(afterCheck = true)
+        val broken = Stay.wakes(context.glassenger, alarm = true)
+        context.glassenger.stayUp(if (broken) 25_000 else 8_000) // a new connection takes longer than a look at the old one
+        context.glassenger.accounts.keepAlive(afterFreeze = broken, afterCheck = true)
     }
 
     companion object {
-        private const val EVERY = 9 * 60_000L // Android does not allow it more often in Doze
-
         private fun way(context: Context) = PendingIntent.getBroadcast(context, 0, Intent(context, Alarm::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
+        @SuppressLint("MissingPermission", "ScheduleExactAlarm") // not needed by those, and refused to all others
         fun next(context: Context) {
-            runCatching { context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + EVERY, way(context)) }
+            val system = context.getSystemService(AlarmManager::class.java)
+            val at = SystemClock.elapsedRealtime() + Standstill.EVERY
+            // Android allows the exact one to apps that may stay awake. The other one is put off, by some makers for hours.
+            val exact = runCatching { system.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, way(context)) }.isSuccess
+            if (!exact) runCatching { system.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, way(context)) }
         }
 
         fun none(context: Context) = context.getSystemService(AlarmManager::class.java).cancel(way(context))

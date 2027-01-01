@@ -80,6 +80,9 @@ Kotlin tests, and the two scripts in Chromium against pages that stand in for Fa
 - `call_video.js` opened the camera at the same moment as the page did. Where a phone gives it only once, the page's turn failed every time; elsewhere the second one stayed open after the camera was turned off. Now the page comes first, and
   `again` only helps where it has not opened one 0.4 s later.
 - `misses` in `trycall` loses the first press that should turn the camera on again.
+- **No messages at night** (the owner's log of 2.0.4, vivo, Android 17): "held still 9 times, longest 22027s". From 06:17 to 12:24 nothing of Glassenger ran, not even its alarms, although the service stood and Android's own battery
+  exemption was given. vivo has a switch beside that, Battery → Background power consumption, and it was off. It is a step of the setup now (`Step.POWER`), marked as missing once the phone has held Glassenger still for half an hour.
+  The pages that it opens (`Maker.power`) were not seen on the phone. The alarm is an exact one where Android allows that, and one that comes late begins the connection anew (`Standstill`). Whether an exact alarm gets through with the switch off is not known.
 - **Faster**: the browser connects to Facebook while the login is still being unlocked (`greet`), where the phone's WebView can. The page is also opened beforehand in the chat of somebody who called, and at once after a call that nobody took (`HeadStart.rang`).
 
 ## New in 2.0.1

@@ -30,6 +30,7 @@ object Pages {
             // Where Android's own category is wrong, straight to it. The switches of a maker stand on the page of the whole app.
             Step.SEEN -> listOf(app).let { if (Setup.off(phone).isEmpty() && phone.maker.switches.isNotEmpty()) it else listOf(category(name)) + it }
             Step.AUTOSTART -> phone.maker.autostart.map { (owner, page) -> Intent().setComponent(ComponentName(owner, page)) }
+            Step.POWER -> phone.maker.power.map { (owner, page) -> Intent().setComponent(ComponentName(owner, page)) }
             Step.CALLS -> if (Build.VERSION.SDK_INT >= 34) listOf(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, about)) else emptyList()
             Step.POPUPS -> when (phone.maker) {
                 Maker.VIVO -> listOf(
