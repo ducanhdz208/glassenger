@@ -53,12 +53,15 @@ fun ChatDress(chat: Chat, covered: Boolean, content: @Composable () -> Unit) {
     val messenger = LocalContext.current.glassenger.messenger
     val link by messenger.link.collectAsStateWithLifecycle()
     val owner = LocalLifecycleOwner.current
-    // The others may choose another theme at any time, and that is not always pushed: so it is looked up with whatever happens in the
-    // chat, and when somebody comes back to it. The engine sees to it that Facebook is not asked too often.
+    // The others may choose another theme at any time, and that is not always pushed: so it is looked up again and again as long as
+    // the chat is on the screen. The engine stops that for a while when Facebook does not want it.
     LaunchedEffect(chat.id, chat.theme, chat.activity, link.state) {
         if (link.state == Link.ONLINE) owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             delay(300)
-            messenger.lookAtTheme(chat.id)
+            while (true) {
+                messenger.lookAtTheme(chat.id)
+                delay(THEME_AGAIN)
+            }
         }
     }
     val trying = remember(chat.id) { mutableStateOf<MessengerTheme?>(null) }
@@ -68,6 +71,9 @@ fun ChatDress(chat: Chat, covered: Boolean, content: @Composable () -> Unit) {
     Clock(if (covered) dark else dress.night)
     CompositionLocalProvider(LocalTrying provides trying, LocalAround provides LocalPalette.current) { DressedTheme(dress, content = content) }
 }
+
+/** So often an open chat is asked for its theme, see `themeLook` in themes.go. */
+private const val THEME_AGAIN = 30_000L
 
 /** So long after a chat was opened it is still on its way in. */
 private const val SETTLES = 700L

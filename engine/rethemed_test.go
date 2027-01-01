@@ -126,3 +126,35 @@ func TestChoosingAThemeIsToldAsOnesOwn(t *testing.T) {
 		t.Error("nobody else may write such a line")
 	}
 }
+
+func TestAnOpenChatIsAskedForItsThemeUntilFacebookRefuses(t *testing.T) {
+	e := open(t)
+	e.take(people())
+	e.take(inbox(&table.LSDeleteThenInsertThread{ThreadKey: mai, ThreadType: table.ONE_TO_ONE, FolderName: "inbox", LastActivityTimestampMs: 50, ThemeFbid: 7001}))
+	asked, say := answering(e)
+	look := func(later bool) {
+		if later {
+			_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET theme_asked = theme_asked - 30000`)
+		}
+		e.LookAtTheme("200")
+	}
+	say.LSDeleteThenInsertThread = []*table.LSDeleteThenInsertThread{{ThreadKey: mai, ThreadType: table.ONE_TO_ONE, FolderName: "inbox", LastActivityTimestampMs: 50, ThemeFbid: 7003}}
+	look(false)
+	if len(*asked) != 1 || shown(t, e)["200"].Theme != "7003" {
+		t.Error("what the others chose meanwhile", *asked)
+	}
+	look(false)
+	if len(*asked) != 1 {
+		t.Error("not twice at once")
+	}
+	look(true)
+	if len(*asked) != 2 {
+		t.Error("but again after a while")
+	}
+	say.LSHandleFailedTask = []*table.LSHandleFailedTask{{Message: "no"}}
+	look(true)
+	look(true)
+	if len(*asked) != 3 {
+		t.Error("asked on after a refusal", len(*asked))
+	}
+}

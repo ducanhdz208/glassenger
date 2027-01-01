@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.3.0 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ. Why something is as it is, version by
+As of 2.3.1 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ. Why something is as it is, version by
 version, stands in `docs/HISTORY.md`: search there for the file or function, don't read all of it.
 
 ## What it is
@@ -114,6 +114,7 @@ What to look for:
 | "held still … times, longest …" | the phone froze the app (2.0.5) |
 | "screen: … pictures too late" | stutter (1.6.2) |
 | "A chat has another theme now" | Messenger told that somebody chose another theme (2.3.0) |
+| "refused to tell what theme a chat has" | asking every 30 seconds is too much for Facebook: raise `THEME_AGAIN` (2.3.1) |
 
 ## Things that cost time once
 

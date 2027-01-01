@@ -42,7 +42,8 @@ const (
 	classicTheme = 196241301102133 // the blue that every chat begins with
 
 	themesEvery = day         // the list
-	themeLook   = 60000       // what a chat wears, while somebody goes in and out of it
+	themeLook   = 20000       // what a chat wears; the app asks every 30 seconds while the chat is on the screen
+	themeRest   = time.Hour   // after Facebook refused to tell that
 	themeAgain  = 7 * day     // a single one that Facebook did not tell
 	themeResign = 6 * 3600000 // a single one whose picture has another address by now
 )
@@ -323,6 +324,7 @@ type themeDesk struct {
 
 	lock    sync.Mutex
 	changes map[int64]*themeChange // of chats whose new theme is on its way
+	rests   time.Time              // until when nobody asks what a chat wears
 }
 
 // themeChange remembers what a chat wore before, for the case that Messenger refuses.
@@ -440,7 +442,7 @@ func (e *Engine) LookForThemes() error {
 // LookAtTheme is called when a chat is opened. It finds out what the chat wears, if nobody has told yet, and how that looks.
 func (e *Engine) LookAtTheme(chat string) {
 	client, _ := e.clients()
-	if client == nil {
+	if client == nil && e.pretend == nil {
 		return
 	}
 	id := number(chat)
@@ -456,11 +458,17 @@ func (e *Engine) LookAtTheme(chat string) {
 	// Facebook often names a chat without describing it, above all an encrypted one. Its page asks for the description when somebody
 	// opens the chat, and so does Glassenger, each time: the others may have chosen another theme, and that is not always pushed.
 	now := time.Now().UnixMilli()
-	if task := e.themeQuestion(id); task != nil && now-asked > themeLook && !e.choosing(id) {
+	if task := e.themeQuestion(id); task != nil && now-asked > themeLook && !e.choosing(id) && !e.themesRest() {
 		before := theme
 		_, _ = e.store.db.Exec(`UPDATE glassenger_chats SET theme_asked = ? WHERE id = ?`, now, id)
-		if news, err := client.ExecuteTasks(ctx, task); err != nil {
+		if news, err := e.execute(ctx, task); err != nil {
 			e.log.Err(err).Msg("Could not ask what theme a chat has")
+			if !exhttp.IsNetworkError(err) && !errors.Is(err, errOffline) && !errors.Is(err, context.DeadlineExceeded) {
+				e.restThemes()
+			}
+		} else if refusal := refused(news); refusal != "" { // asking on and on is what gets accounts locked
+			e.log.Error().Msg("Messenger refused to tell what theme a chat has: " + refusal)
+			e.restThemes()
 		} else if read() == nil && theme == before && !e.choosing(id) { // or the answer may be older than what was chosen here meanwhile
 			e.take(news)
 		}
@@ -468,9 +476,21 @@ func (e *Engine) LookAtTheme(chat string) {
 			return
 		}
 	}
-	if theme != 0 {
+	if theme != 0 && client != nil {
 		_ = e.fetchThemes(ctx, client, theme)
 	}
+}
+
+func (e *Engine) themesRest() bool {
+	e.themes.lock.Lock()
+	defer e.themes.lock.Unlock()
+	return time.Now().Before(e.themes.rests)
+}
+
+func (e *Engine) restThemes() {
+	e.themes.lock.Lock()
+	defer e.themes.lock.Unlock()
+	e.themes.rests = time.Now().Add(themeRest)
 }
 
 // choosing tells whether a theme that was chosen here is still on its way.

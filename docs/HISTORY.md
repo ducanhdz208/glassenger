@@ -4,6 +4,12 @@ Newest first, moved here from `HANDOFF.md`. Nobody has to read this from top to 
 (`grep -n 'Root.kt' docs/HISTORY.md`) or a version (`grep -n '^## ' docs/HISTORY.md`). Each section says what had been tried when it was
 written. What holds today stands in `HANDOFF.md`.
 
+## New in 2.3.1
+
+Go tests and a run of the demo app. **Not tried with the real Facebook.**
+
+- The owner wants a new theme to show while the chat is open. So `ChatDress` asks every 30 seconds as long as the chat is on the screen (`THEME_AGAIN`), and not at all otherwise. After a refusal nobody asks for an hour (`themeRest`, "Messenger refused to tell what theme a chat has" in the log).
+
 ## New in 2.3.0
 
 The themes of a chat, which the owner reported as broken. Go and Kotlin tests, and the demo app on an emulator. **Not tried with the real Facebook**: whether it names the new theme of an encrypted chat when it is asked, and what its backup entries look like, is only known from the definitions in the libraries.
