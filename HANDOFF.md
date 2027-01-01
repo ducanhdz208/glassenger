@@ -1,6 +1,6 @@
 # Glassenger: state of the work, for whoever goes on with it
 
-As of 2.0.3 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
+As of 2.0.5 (1 January 2027). Read this first, then `README.md`. The code is the truth where the two differ.
 
 ## What it is
 
@@ -71,7 +71,7 @@ repository. Without this key no installed Glassenger can be updated, so keep a b
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
 
-## After 2.0.4, not released yet
+## New in 2.0.5
 
 Kotlin tests, and the two scripts in Chromium against pages that stand in for Facebook's. **Not tried with the real Facebook.**
 
