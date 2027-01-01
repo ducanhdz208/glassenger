@@ -4,6 +4,14 @@ Newest first, moved here from `HANDOFF.md`. Nobody has to read this from top to 
 (`grep -n 'Root.kt' docs/HISTORY.md`) or a version (`grep -n '^## ' docs/HISTORY.md`). Each section says what had been tried when it was
 written. What holds today stands in `HANDOFF.md`.
 
+## New in 2.3.3
+
+Kotlin and Go tests, and the demo app on an emulator, filmed five times slower than usual.
+
+- **Initials flashed for one frame when a chat was opened.** Somebody whose first picture address is dead has a spare one, but each new orb tried the dead one first. Now the address whose picture is in memory already comes first (`Orb`).
+- A picture that is in memory in a smaller size is shown until the right one is read (`placeholderMemoryCacheKey` in `rememberPicture`).
+- "12m" goes along into the chat and fades on the way, instead of vanishing at the tap (`Header`, `LiveOrb`).
+
 ## New in 2.3.2
 
 Kotlin and Go tests, and the demo app on an emulator, filmed five times slower than usual.

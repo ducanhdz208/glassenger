@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.memory.MemoryCache
 import coil3.network.HttpException
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -54,7 +56,11 @@ fun Orb(chat: Chat, size: Dp, modifier: Modifier = Modifier, lit: Boolean = fals
     val tint = tintOf(chat.id)
     val palette = LocalPalette.current
     val app = LocalContext.current.glassenger
-    val pictures = remember(chat.picture, chat.spare) { listOf(chat.picture, chat.spare).filter { it.isNotEmpty() }.distinct() }
+    // First the one that another orb has loaded already: trying a dead address before it would show the initials for a moment.
+    val pictures = remember(chat.picture, chat.spare) {
+        val known = SingletonImageLoader.get(app).memoryCache
+        listOf(chat.picture, chat.spare).filter { it.isNotEmpty() }.distinct().sortedByDescending { known?.get(MemoryCache.Key(pictureKey(it))) != null }
+    }
     var dead by remember(pictures) { mutableIntStateOf(0) }
     val picture = pictures.getOrNull(dead)
     // Without a network no picture comes, and that says nothing about its address.
@@ -162,11 +168,14 @@ private fun BasicInitials(name: String, size: Dp) {
 }
 
 /** Facebook's addresses change every few days while the picture stays the same, so the changing part is no part of the key. */
+private fun pictureKey(url: String) = url.substringBefore('?')
+
 @Composable
 fun rememberPicture(url: String, crossfade: Boolean = true): ImageRequest {
     val context = LocalContext.current
     return remember(url, crossfade) {
-        val key = url.substringBefore('?')
-        ImageRequest.Builder(context).data(url).memoryCacheKey(key).diskCacheKey(key).apply { if (crossfade) crossfade(120) }.build()
+        val key = pictureKey(url)
+        // The memory keeps one size of each picture, often a smaller one. That is still better than nothing while the right one is read.
+        ImageRequest.Builder(context).data(url).memoryCacheKey(key).placeholderMemoryCacheKey(key).diskCacheKey(key).apply { if (crossfade) crossfade(120) }.build()
     }
 }

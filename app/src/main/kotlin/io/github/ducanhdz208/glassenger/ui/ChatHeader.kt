@@ -21,8 +21,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,7 +85,11 @@ internal fun Header(chat: Chat, page: Backdrop, lower: Dp, calls: Boolean, onBac
                 val now = rememberNow()
                 val typing by context.glassenger.messenger.typing.collectAsStateWithLifecycle()
                 val typists by context.glassenger.messenger.typists.collectAsStateWithLifecycle()
-                Box(Modifier.padding(6.dp)) { LiveOrb(chat, 40.dp, now, around = Modifier.heroPlace(large = false).flies(chat.id)) }
+                // The "12m" of the list comes along and fades on the way. Saved, so that it does not come back when the phone is turned.
+                val flight = LocalFlight.current
+                var ago by rememberSaveable { mutableStateOf(flight != null) }
+                LaunchedEffect(Unit) { ago = false }
+                Box(Modifier.padding(6.dp)) { LiveOrb(chat, 40.dp, now, ago = ago, around = Modifier.heroPlace(large = false).flies(chat.id)) }
                 Column(Modifier.padding(start = 4.dp, end = 18.dp).padding(vertical = 5.dp)) {
                     Text(chat.title, style = Type.subheadStrong, maxLines = 1)
                     val busy = if (chat.id in typing) Talk.typing(typists[chat.id].orEmpty(), chat.group) ?: "typing…" else null

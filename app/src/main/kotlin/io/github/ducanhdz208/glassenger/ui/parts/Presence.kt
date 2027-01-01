@@ -1,7 +1,9 @@
 package io.github.ducanhdz208.glassenger.ui.parts
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -27,7 +28,6 @@ import io.github.ducanhdz208.glassenger.ui.theme.Type
 import androidx.compose.ui.unit.dp
 import io.github.ducanhdz208.glassenger.core.Chat
 import io.github.ducanhdz208.glassenger.core.Talk
-import io.github.ducanhdz208.glassenger.ui.LocalFlight
 import io.github.ducanhdz208.glassenger.ui.theme.LocalPalette
 import java.time.Instant
 import java.time.LocalDate
@@ -68,18 +68,17 @@ fun rememberToday(zone: ZoneId): LocalDate {
 fun LiveOrb(chat: Chat, size: Dp, now: Long, lit: Boolean = false, ago: Boolean = false, around: Modifier = Modifier, crossfade: Boolean = true) = Box(around.size(size)) {
     Orb(chat, size, Modifier.matchParentSize(), lit, crossfade)
     if (Talk.isHere(chat.seen, now)) HereDot()
-    else if (ago && chat.seen > 0 && now - chat.seen < 60 * 60_000L) Ago(chat.id, ((now - chat.seen) / 60_000).toInt())
+    else AnimatedVisibility(ago && chat.seen > 0 && now - chat.seen < 60 * 60_000L, Modifier.align(Alignment.BottomEnd), fadeIn(tween(260)), fadeOut(tween(260))) {
+        Ago(((now - chat.seen) / 60_000).toInt())
+    }
 }
 
 /** "13m" in the place of the dot, for somebody who has just left. */
 @Composable
-private fun BoxScope.Ago(chat: String, minutes: Int) {
+private fun Ago(minutes: Int) {
     val palette = LocalPalette.current
-    // The orb in the chat has none, so on the way back it comes gently.
-    val flight = LocalFlight.current
-    val shown = animateFloatAsState(if (flight == null || flight.chat != chat || flight.home) 1f else 0f, tween(260), label = "ago")
     Text(
-        "${minutes}m", Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = shown.value }.clip(CircleShape).background(palette.ground).padding(2.dp).clip(CircleShape)
+        "${minutes}m", Modifier.clip(CircleShape).background(palette.ground).padding(2.dp).clip(CircleShape)
             .background(if (palette.dark) Color(0xFF14361D) else Color(0xFFDFF5E4)).padding(horizontal = 5.dp),
         Type.tab, if (palette.dark) Color(0xFF7BE08F) else Color(0xFF1B6B30), maxLines = 1,
     )

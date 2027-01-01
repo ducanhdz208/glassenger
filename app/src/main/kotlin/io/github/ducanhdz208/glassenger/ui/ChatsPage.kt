@@ -368,7 +368,9 @@ fun ChatLine(chat: Chat, time: String, orb: Modifier = Modifier) {
 private fun ChatLineContent(chat: Chat, time: String, orb: Modifier, isTyping: Boolean, draft: String) {
     val palette = LocalPalette.current
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        LiveOrb(chat, 58.dp, rememberNow(), ago = true, around = orb)
+        // The orb in the chat has no "12m", so it fades in on the way back.
+        val flight = LocalFlight.current
+        LiveOrb(chat, 58.dp, rememberNow(), ago = flight == null || flight.chat != chat.id || flight.home, around = orb)
         Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(chat.title, Modifier.weight(1f, fill = false), if (chat.unread) Type.chatTitleUnread else Type.chatTitle, maxLines = 1)
