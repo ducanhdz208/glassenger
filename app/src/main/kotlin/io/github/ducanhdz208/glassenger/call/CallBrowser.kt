@@ -30,6 +30,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.annotation.Keep
 import androidx.webkit.ScriptHandler
+import androidx.webkit.Profile
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.github.ducanhdz208.glassenger.BuildConfig
@@ -346,6 +347,7 @@ class CallBrowser private constructor(
     /** Whatever needs no login yet. The first browser of a process takes a while to be made. */
     private fun prepare() {
         val first = window()
+        if (stand == null) greet(first)
         if (chat) {
             rang = first
             if (incoming && stand == null) ear = window()
@@ -358,6 +360,13 @@ class CallBrowser private constructor(
         }
         put(first)
         note("the browser is ${WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')} and says ${Regex("Chrome/([0-9]+)").find(first.settings.userAgentString)?.groupValues?.get(1)}")
+    }
+
+    /** Connects to Facebook while the login is still being unlocked. Nothing is asked for yet, and nothing is said of who calls. */
+    @androidx.annotation.OptIn(Profile.ExperimentalPreconnect::class)
+    private fun greet(window: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) || !WebViewFeature.isFeatureSupported(WebViewFeature.PRECONNECT)) return
+        runCatching { WebViewCompat.getProfile(window).run { CallPage.FIRST.forEach(::preconnect) } }.onFailure { note("no connection beforehand, ${it.javaClass.simpleName}") }
     }
 
     private fun sown() {

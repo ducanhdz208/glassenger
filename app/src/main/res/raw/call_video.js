@@ -4,7 +4,7 @@
 (function () {
   if (window.glassengerVideo || !navigator.mediaDevices) return;
   var media = navigator.mediaDevices, ask = media.getUserMedia.bind(media);
-  var allowed = false, side = 'user', offTimer = null, flipping = false;
+  var allowed = false, side = 'user', offTimer = null, onTimer = null, asking = 0, reopening = false, flipping = false;
   function stir() { if (window.glassengerStirs) glassengerStirs(); }
   // The page's own track of the camera, and the one that is really on: another after the camera was turned around.
   var camera = null;
@@ -15,6 +15,8 @@
 
   // What the page does to its track goes for the one that is on.
   function keep(track) {
+    // One that was opened again for the page is not needed any more, and nobody else would turn it off.
+    if (camera && camera.again && camera.on !== camera.page) camera.on.stop();
     var kept = camera = {page: track, on: track}, enabled = Object.getOwnPropertyDescriptor(MediaStreamTrack.prototype, 'enabled');
     Object.defineProperty(track, 'enabled', {configurable: true, get: function () { return enabled.get.call(track); }, set: function (yes) {
       enabled.set.call(track, yes);
@@ -24,6 +26,29 @@
       if (kept.on !== track) kept.on.stop();
       MediaStreamTrack.prototype.stop.call(track);
     };
+  }
+
+  // Gives the page its camera back, where its own button did not: off for a while it is really closed, which the page may not know.
+  function again() {
+    var kept = camera, was = kept && kept.on;
+    if (!allowed || !kept || asking || reopening || flipping) return;
+    if (was.readyState === 'live') {
+      was.enabled = true;
+      if (kept.page !== was) kept.page.enabled = true;
+      return;
+    }
+    reopening = true;
+    open().then(function (stream) {
+      reopening = false;
+      var next = stream.getVideoTracks()[0];
+      // Turned off meanwhile, or the page has opened one itself.
+      if (!allowed || kept !== camera) return next.stop();
+      swapSenderTrack(was, next);
+      if (kept.page !== was) swapSenderTrack(kept.page, next);
+      kept.on = next;
+      kept.again = true;
+      stir();
+    }, function () { reopening = false; });
   }
 
   function swapSenderTrack(oldTrack, nextTrack) {
@@ -63,10 +88,16 @@
     if (!allowed) return wanted.audio ? ask({audio: wanted.audio}) : Promise.reject(new DOMException('No camera', 'NotAllowedError'));
     if (early) return given(wanted).then(function (stream) { return stream || (rest(), media.getUserMedia(wanted)); });
     var both = Object.assign({}, wanted, {video: Object.assign({}, typeof wanted.video === 'object' ? wanted.video : {}, {deviceId: undefined, facingMode: side})});
+    asking++;
     return ask(both).then(function (stream) {
+      asking--;
       stream.getVideoTracks().forEach(keep);
+      if (!allowed) camera.page.enabled = false; // turned off while it opened
       stir();
       return stream;
+    }, function (problem) {
+      asking--;
+      throw problem;
     });
   };
 
@@ -235,7 +266,9 @@
     // Whether the app may use the camera. Turns off the track immediately as a fallback if the page button didn't.
     allow: function (yes) {
       allowed = !!yes;
-      if (offTimer) { clearTimeout(offTimer); offTimer = null; }
+      clearTimeout(offTimer);
+      clearTimeout(onTimer);
+      offTimer = onTimer = null;
       if (!allowed) {
         rest();
         if (camera && camera.on) {
@@ -253,19 +286,8 @@
         }
         return;
       }
-      if (camera && camera.on && camera.on.readyState === 'live') {
-        camera.on.enabled = true;
-        if (camera.page !== camera.on) camera.page.enabled = true;
-      } else if (camera) {
-        var kept = camera, was = kept.on;
-        open().then(function (stream) {
-          if (!allowed) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
-          var next = stream.getVideoTracks()[0];
-          next.enabled = true;
-          swapSenderTrack(was, next);
-          kept.on = next;
-        }, function () {});
-      }
+      // The page's own button comes first. Two that open the camera at once get in each other's way.
+      if (camera) onTimer = setTimeout(again, 400);
     },
     // The heights at the top and the bottom that the app draws over.
     edges: function (top, bottom) {

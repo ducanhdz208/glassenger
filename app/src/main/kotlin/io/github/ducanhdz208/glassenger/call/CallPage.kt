@@ -17,6 +17,9 @@ object CallPage {
     /** Where Facebook sends people instead in some countries, Vietnam among them. */
     const val WEB = "https://web.facebook.com/"
 
+    /** What every page of a call is fetched from before anything else: Facebook itself, and where it keeps its scripts. */
+    val FIRST = listOf(HOME, "https://static.xx.fbcdn.net/")
+
     /** In the order of a call. */
     enum class Phase { OPENING, CALLING, TALKING, ENDED }
 
@@ -68,7 +71,10 @@ object CallPage {
         val phase: Phase, val start: Boolean = false, val login: Boolean = false, val muted: Boolean = false, val reason: String? = null, val rings: Boolean = false,
         val camera: Boolean = false, val cameraReady: Boolean = false, val theirs: Boolean = false, val mine: Boolean = false, val sight: Sight = Sight(),
         val known: Boolean = false, val end: Boolean = false, val on: Boolean = false, val shape: Float = 0f,
-    )
+    ) {
+        /** Whether the other one is shown the camera. In a call that is what the page's button says: one's own picture can run here while they see nothing. */
+        val films get() = if ((end || on) && cameraReady) camera else camera || mine
+    }
 
     private val random = SecureRandom()
 

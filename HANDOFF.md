@@ -71,6 +71,17 @@ repository. Without this key no installed Glassenger can be updated, so keep a b
 
 | In-app multi-lens camera (`CameraSheet.kt`), smooth IME lift, lifted long-press menu, reply photo thumbnails, chat management (`AsideSheet`, archive, mark unread, delete, block, leave, message search, typing broadcast), voice recording, video/file/GIF sending, in-app video player, save/share media, lock-screen call overlay & camera-off fix (1.4.0) | tests and demo/release builds |
 
+## After 2.0.4, not released yet
+
+Kotlin tests, and the two scripts in Chromium against pages that stand in for Facebook's. **Not tried with the real Facebook.**
+
+- **The camera of a call stayed off for the other one after it was turned off and on** (reported by the owner). `call_page.js` said that the camera was on as soon as one's own ran, so a press that the page had missed was never made up for.
+  In a call the page's button decides now (`films`), and where the page won't turn it on, the camera goes off here too. The log then says "the page did not turn the camera on".
+- `call_video.js` opened the camera at the same moment as the page did. Where a phone gives it only once, the page's turn failed every time; elsewhere the second one stayed open after the camera was turned off. Now the page comes first, and
+  `again` only helps where it has not opened one 0.4 s later.
+- `misses` in `trycall` loses the first press that should turn the camera on again.
+- **Faster**: the browser connects to Facebook while the login is still being unlocked (`greet`), where the phone's WebView can. The page is also opened beforehand in the chat of somebody who called, and at once after a call that nobody took (`HeadStart.rang`).
+
 ## New in 2.0.1
 
 - **Smoother Chat → Chat Info avatar flight**: isolated `InfoOverlay` with `Animatable` in `Root.kt` so `Pages()` no longer recomposes per frame, moved `Travelling` in `Hero.kt` to sub-pixel draw-phase `graphicsLayer` with `LiveOrb(..., crossfade = false)`, wait one layout frame for `hero.large` before animating, and slightly deferred `ThemePicker` theme fetching.

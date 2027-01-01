@@ -68,7 +68,7 @@ data class CallState(
     val other: String = "", // a line about somebody else who calls meanwhile
 ) {
     /** Whether the camera is on, or is about to be. */
-    val filmed get() = film?.on ?: (now.camera || now.mine)
+    val filmed get() = film?.on ?: now.films
     val silent get() = mute?.on ?: muted
 
     /** Whether the call goes on in a small window when somebody leaves its screen: where there is something to see, or will be in a moment. */
@@ -242,7 +242,7 @@ class CallActivity : ComponentActivity() {
         unseen = !yes
         val now = state ?: return
         if (now.over != null || now.rings) return
-        if (yes && rests || !yes && now.filmed) {
+        if (yes && rests || !yes && (now.filmed || now.film == null && now.now.mine)) {
             rests = !yes
             film(yes)
         }
@@ -359,7 +359,7 @@ class CallActivity : ComponentActivity() {
             now = now.copy(sight = CallPage.Sight()), // nothing for the screen, which would only be drawn anew for it
             muted = now.muted, rung = if (was.rung == 0L && now.phase == CallPage.Phase.CALLING) SystemClock.elapsedRealtime() else was.rung,
             mute = was.mute?.follow(now.muted, talks) { line?.tap(if (it) CallPage.Tap.MUTE else CallPage.Tap.UNMUTE) },
-            film = was.film?.follow(now.camera || now.mine, talks && now.cameraReady) { line?.tap(if (it) CallPage.Tap.CAMERA_ON else CallPage.Tap.CAMERA_OFF) },
+            film = was.film?.follow(now.films, talks && now.cameraReady) { line?.tap(if (it) CallPage.Tap.CAMERA_ON else CallPage.Tap.CAMERA_OFF) },
         )
         if (now.phase == CallPage.Phase.TALKING && was.since == 0L) {
             next = next.copy(since = System.currentTimeMillis())
@@ -367,6 +367,12 @@ class CallActivity : ComponentActivity() {
             sounds?.comes()
         }
         state = next
+        // The page would not turn it on, so the other one sees nothing. Then it does not run here either.
+        if (was.film?.on == true && !next.filmed) {
+            camera = false
+            line?.camera(false)
+            CallReceiver.note(this, "the page did not turn the camera on")
+        }
         tell()
         wake()
         if (now.theirs != was.now.theirs || now.mine != was.now.mine) {
